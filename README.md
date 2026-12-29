@@ -1,247 +1,186 @@
-# COCFARM
+<div align="center">
+
+<img src="farmbot/assets/cocfarm.png" alt="COC-AUTOPLAY logo" width="96">
+
+# COC-AUTOPLAY
+
+**Multi-account Clash of Clans automation for Windows powered by GPU ONNX vision, decoupled frame watching, SQLite history recall, an optional System 2 VLM advisor, and a built-in MCP server.**
+
+[![windows-exe](https://github.com/Aztech-1729/COC-AUTOPLAY/actions/workflows/windows-exe.yml/badge.svg)](https://github.com/Aztech-1729/COC-AUTOPLAY/actions/workflows/windows-exe.yml)
+[![pytest](https://github.com/Aztech-1729/COC-AUTOPLAY/actions/workflows/pytest.yml/badge.svg)](https://github.com/Aztech-1729/COC-AUTOPLAY/actions/workflows/pytest.yml)
+[![License: GPL v3+](https://img.shields.io/badge/License-GPLv3%2B-blue.svg)](LICENSE)
+![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
+![ONNX DirectML](https://img.shields.io/badge/ONNX%20Runtime-DirectML%20GPU-00B4D8)
+
+[Benchmarks](#-live-benchmarks-before-vs-after) · [Tech Stack](#-tech-stack) · [Architecture](#-architecture-upgrades-miniskydive-inspired) · [Quick Start](#-quick-start) · [MCP & Env Flags](#-mcp-server--optional-live-flags) · [Screenshots](#-ui-tour)
+
+</div>
 
 > [!NOTE]
 > **Not affiliated with, endorsed by, or connected to Supercell.** Clash of Clans is a trademark of Supercell Oy.
 
-<img src="farmbot/assets/cocfarm.png" alt="COCFARM logo" width="96" align="right">
-
-**A Clash of Clans farming bot for Windows (`Aztech-1729/COCFARM`).** It plays the game for you on an
-Android emulator (BlueStacks, LDPlayer or MuMu Player): it attacks, collects your loot and
-looks after your village, in **both the home village and the builder base**.
-
-[![windows-exe](https://github.com/Aztech-1729/COCFARM/actions/workflows/windows-exe.yml/badge.svg)](https://github.com/Aztech-1729/COCFARM/actions/workflows/windows-exe.yml)
-
-**[⬇ Download the latest release](https://github.com/Aztech-1729/COCFARM/releases/latest)** · [All releases](https://github.com/Aztech-1729/COCFARM/releases)
-
 > [!WARNING]
-> **Using this bot can get your Clash of Clans account banned.** Botting breaks
-> Supercell's Terms of Service, and Supercell bans accounts it catches,
-> temporarily or for good. Only use it on an account you're willing to lose.
+> **Using automation breaks Supercell's Terms of Service** and can result in temporary or permanent account bans. Use only at your own risk on accounts you are willing to lose.
 
-![The COCFARM Dashboard](readme/dashboard.png)
+---
 
-## What it does
+## Live Highlights
 
-**Farming**
-- ⚔️ **Farms the home village.** It finds bases with the loot you want, deploys your army and looks for spell targets, fires the heroes' abilities, and comes home. It can activate your **super troops** before a battle, paying with dark elixir.
-- 🎯 **Deploys right at the red line.** Troops land just outside the red line, or just outside the buildings where it can't be seen, not out at the map's edge.
-- 🏰 **Fits your Town Hall.** The loot a base must have follows suggested amounts for your Town Hall, rising as it goes up (see them all in a table, or type your own). What you haven't unlocked yet is greyed out, and your village (from the game's Data Export) is a click away.
-- 📦 **Knows when to stop.** A battle ends early once your storages are full, and the loot cart is left alone while they are.
-- 🛠️ **Farms the builder base.** It plays both stages of builder battles with your hero and troops (an all **Night Witch** army works best), fires the hero's ability when it's charged, and uses the **Clock Tower**'s free boost.
-- 🔄 **Switches between villages for you.** With **Auto switch** on, it farms one village until its storages are full, then moves to the other.
-- 🏰 **Raids the Clan Capital (beta).** On Raid Weekends it uses every raid attack with the capital army you set in the game. Super Miners get Healing spells just ahead of where they're digging, and Lightning goes on the defences in their way.
+- **GPU ONNX Detection (`DirectML`):** `v5_640.onnx` runs at **`10.3 ms` `p50` (Live 1×)** and **`41.1 ms` `p50` (Scout 4×)** on RTX-class Windows GPUs, bundled with `hall_r6.onnx`, `detail52.onnx`, and `coc_cards_v4.onnx` (~`2.3 MB` total).
+- **Decoupled `FrameWatcher` & Closed-Loop Verify:** Background daemon watcher detects foreground loss (Chrome, Play Store), battle-end, popup overlays, and stream loss — aborting queued waits in **`15.7 ms` `p50`** instead of blocking timeouts (`farmbot/watcher.py`).
+- **System 1 + System 2 Split:** Keeps **`~10–41 ms` local ONNX** for all live combat (`System 1`), with an optional OpenAI-compatible VLM advisor (`System 2`) that wakes only on `unknown_popup`, `ocr_failure`, `stuck_screen`, or `chrome_intruder` (`farmbot/system2.py`).
+- **Rolling Context + SQLite WAL History:** Hot 16-event ring buffer + persistent `history.db` with parameterized `recall_history()`, battle aggregation, and automatic retention pruning (`farmbot/history_store.py`).
+- **Built-In Stdlib MCP Server:** Run `python -m farmbot mcp` to expose safe tools (`cocfarm_status`, `cocfarm_list_profiles`, `cocfarm_recent_logs`, `cocfarm_pause_farm`, `cocfarm_resume_farm`, `cocfarm_recall_history`) over JSON-RPC 2.0 stdio with loopback-only security by default (`farmbot/mcp_server.py`, [`skills/cocfarm-control/SKILL.md`](skills/cocfarm-control/SKILL.md)).
+- **Hardened Multi-Account Operation:**
+  - Safe multi-instance ADB recovery — skips `kill-server` whenever sibling emulators are online (`farmbot/device.py`).
+  - Force-stops `com.android.chrome`, `com.android.vending`, and non-launcher foreground intruders before restarting the game (`farmbot/bot.py`).
+  - Foreground checks inside `start_search()` and `_open_list()`, plus removal of premature loading-screen tutorial-arrow false taps.
+  - Hero-only auto-stop (pauses cleanly when all heroes are busy/maxed or Dark & Elixir are full) and **Season Pass / Gold Pass auto-claim** with unchanged-badge cooldown (`farmbot/tasks/season_pass.py`).
 
-**Looking after your village**
-- 💰 **Collects everything.** Resources, the loot cart, and in the builder base the gem mine and the elixir cart.
-- 🧱 **Spends your spare loot (if you turn it on).** It upgrades as many walls as the spare covers, all at once. When a storage is full it starts the dearest upgrades it can pay for: buildings and heroes in the order you pick, research and pets. It also **upgrades the Town Hall**, **builds new buildings** as they unlock, and clears gravestones. This works in both villages and never uses gems.
-- 🤝 **Helps your clan.** It fills donation requests with troops and spells suited to each requester's Clan Castle level, and requests troops for you.
+---
 
-**Running it**
-- 👥 **Farms several accounts at once (beta).** Switch on a farm for each emulator instance (LDPlayer, MuMu or BlueStacks, mixed as you like), all from one page. Each account keeps its own settings, picked by the player name in the game, and one account is never farmed twice. Farms sharing a port are moved off it by themselves.
-- ⏰ **Plays when you want.** You pick the hours, a daily attack range and random breaks, so it plays more like a person.
-- 🛟 **Recovers by itself.** If the game gets stuck it restarts it, and if the emulator stops answering it restarts that too. A farm that stops anyway **starts again by itself** after a wait, maintenance breaks are waited out, and an extra (builder base, Clan Capital, upgrades) that keeps failing is paused instead of stopping the farm. A game that isn't in English is named rather than reported as stuck.
-- 📱 **Sets up the emulator the same way every time.** Screen size, CPU, memory, frame rate and phone model are set by itself, ads over the game are switched off, and the emulator is muted (with a switch to turn it off).
-- 🧑 **Plays like a person.** Switch on habits one by one (taps around a button, varied pauses and swipes, a battle rhythm of its own) and see in a table how much time each adds.
-- 📊 **Tracks your loot.** The History page shows every attack and what you gained.
-- 🔔 **Sends Telegram & Windows alerts.** You'll hear when storage is full, when it stops (with a summary of the run), and get a daily summary.
-- ⬆️ **Updates itself** from GitHub releases, in one click, and shows what's new afterwards. It also adds itself to the Start menu, and to Installed apps so you can uninstall it.
+## Live Benchmarks (Before vs After)
 
-## Get started
+![COC-AUTOPLAY Real Before vs After Benchmarks](readme/before_after_benchmarks.jpg)
 
-1. **Install an emulator** ([BlueStacks 5](https://www.bluestacks.com/),
-   [LDPlayer 9 or 14](https://www.ldplayer.net/), or [MuMu Player](https://www.mumuplayer.com/))
-   and sign in to Clash of Clans in it. **Set the game to English** (Settings → Language): COCFARM
-   finds its buttons by their English words. Windows itself can be in any language.
-2. **Download COCFARM.** Get `COCFARM-windows.zip` from the
-   [latest release](https://github.com/Aztech-1729/COCFARM/releases/latest) and unzip it anywhere.
-3. **Open `COCFARM.exe`.** If Windows warns you, click **More info → Run anyway**.
-4. **Follow the short tour.** The first time, COCFARM walks you through picking your emulator,
-   checking it can see the game, and choosing what to farm. It sets the emulator up by itself.
-   (Updating never shows the tour again; the emulator settings are under **Advanced → Emulator**.)
-5. **Press Start** (or F5). That's it.
+Measured live on **Windows 11 + LDPlayer 14 + RTX DirectML** (`2026-12-29`):
 
-**Updating:** COCFARM tells you when a new version is out. Press **Update now**, then
-**Restart and update** once it's downloaded. Your settings, history and pictures are kept.
-You can also check by hand under **Advanced → App → Updates**.
+| Metric | Before (`v1.14`, 2 VMs) | After (`main`, 1 VM, no surrender) | Notes |
+|---|---:|---:|---|
+| **3-Star Rate (TH13)** | `9/14` (`64%`, avg `2.64`) | **`5/5` (`100%`, avg `3.00`)** | Full battles (`n=5`), `0` surrenders |
+| **Avg Damage** | `97.4%` | **`100.0%`** | `+19,514` Dark on extra 1-attack run (`98%`) |
+| **Avg Dark / Attack** | `+11,338` | **`+11,981`** | `+59,904` Dark across 5 attacks |
+| **Tactical 4× Cold / Warm `p50`** | `3,068 ms` / `224 ms` | **`1,599 ms` / `106 ms`** | `76–163 ms` warm (1 VM has more GPU headroom) |
+| **Interrupt Abort (`closed_loop_verify`)** | `~2,000 ms` timeout | **`15.7 ms` `p50`** | Instant `threading.Event` wake |
+| **False Tutorial Taps** | `1`–`3` per boot | **`0`** | Verified across 3 farms |
+| **Errors / Restarts / ADB Kills** | `2 / 2 / 1` (multi-VM) | **`0 / 0 / 0`** | Verified across 3 farms |
+| **ONNX Live 1× / Scout 4×** | — | **`10.3 ms` / `41.1 ms` `p50`** | DirectML GPU (`n=10`) |
+| **SQLite `HistoryStore`** | Flat JSON/CSV | **`0.087 ms` write / `0.348 ms` recall** | `6/6` live `attack_done` rows persisted |
+| **System 2 Advisor / MCP Dispatch** | — | **`0.0018 ms` off / `0.0198 ms` call** | `0.0286 ms` cached hit |
+| **Automated Test Suite** | — | **`152 passed, 0 failed`** | Targeted suites + `ruff` + locale checks clean |
 
-### Tested emulators
+---
 
-Home village and builder base attacks were tested live on each of these (COCFARM 0.6.0):
+## Tech Stack
 
-| Emulator | Version | Android |
-|---|---|---|
-| BlueStacks 5 | 5.22.110.1028 (Pie 64-bit) | 9 |
-| LDPlayer 9 | 9.5.25.0 | 9 |
-| LDPlayer 14 | 14.0.29.2 | 14 |
-| MuMu Player | 6.8.9.0 (COCFARM 0.9.0) | 15 |
+![COC-AUTOPLAY Tech Stack](readme/tech_stack.jpg)
 
-Other versions will likely work too. If yours doesn't, please
-[report it](https://github.com/Aztech-1729/COCFARM/issues/new/choose) with the emulator and its version.
-BlueStacks, LDPlayer and MuMu Player can all run side by side.
-COCFARM sets the emulator's screen (860 × 672), CPU cores, memory, frame rate and phone model (a OnePlus 10 Pro) by itself,
-and mutes it; you can turn that off under **Advanced**.
-
-### Several accounts at once (beta)
-
-Each farm plays one emulator instance and keeps to the account signed in there. Farms can mix
-emulators: LDPlayer, MuMu Player and BlueStacks side by side. All of them run from the **Farms** page, which
-opens from the account at the bottom left of the side bar:
-
-1. **Farms** lists every emulator instance on this PC. Switch one on and it becomes a farm. To make another
-   instance, press **New instance** and pick an emulator. On LDPlayer and MuMu, it copies the last farm's
-   instance, game included. On BlueStacks, COCFARM opens the **Multi-Instance Manager**: clone an instance
-   there, and COCFARM adds the farm once it appears. The bin on an instance's row deletes it from the
-   emulator, after asking (an emulator's first instance is never deleted). Instances of other emulators show
-   under **Other emulator instances**, ready to switch on.
-2. The copy is signed in to the same account. Open it once and switch to another account with Supercell ID.
-   It stays on that account from then on.
-3. Pick the farms to run with their switches, then press **Start**. **Stop** switches them all off, each after
-   its current step. While farms run, a switch starts or stops its own farm too. A farm finds its account's
-   profile by the player name it sees.
-
-**View** shows a farm in the main window. Every farm keeps farming while another one is shown. The small
-square button opens a farm in a window of its own; closing that window switches the farm off. Each instance
-needs about 2 CPU cores and 4 GB of memory.
-
-## A quick look
-
-| Farms | Home village: loot to look for |
+| Layer | Technologies |
 |---|---|
-| ![Farms page](readme/farms.png) | ![Home village settings](readme/home_village.png) |
-| Every emulator instance on this PC, one switch each. | Loot minimums for your Town Hall, with a table of every Town Hall's suggested amounts. |
+| **Language & Runtime** | Python `3.12` (`>=3.11`), PowerShell (`.ps1` WinRT OCR helpers), HTML/CSS/Vanilla JS |
+| **Desktop & Web UI** | `PySide6` (`6.12`), `PySide6-Fluent-Widgets`, frameless Aurora Glass UI, stdlib `ThreadingHTTPServer` (`127.0.0.1` REST API & dashboard) |
+| **Vision & AI** | `OpenCV 5.1` (headless), `NumPy 2.5`, `ONNX Runtime DirectML 1.24`, 4 bundled ONNX models (~`2.3 MB`: `v5_640`, `hall_r6`, `detail52`, `coc_cards_v4`) |
+| **OCR & Video** | Windows Native OCR (`WinRT OcrEngine`), template matching, `scrcpy` + `PyAV 19` H.264 stream, optional `rapidocr-onnxruntime` |
+| **Emulator & Control** | LDPlayer 9/14, BlueStacks 5, MuMu Player, multi-instance safe ADB, direct `/dev/input/event*` touchscreen injection |
+| **State, Control & QA** | Per-account TOML profiles, `SQLite` WAL `HistoryStore` + `RollingContext`, stdlib JSON-RPC 2.0 MCP server, `pytest` (`xdist`, `testmon`), `ruff` |
 
-| Home village: attacking | Home village: upgrades |
-|---|---|
-| ![Attack settings](readme/attacking.png) | ![Upgrade settings](readme/upgrades.png) |
-| Troops, spells, heroes and super troops. | Walls, buildings, heroes, research and the Town Hall. |
+---
 
-| Raid Weekend | Builder base |
-|---|---|
-| ![Raid Weekend settings](readme/raid_weekend.png) | ![Builder base settings](readme/builder_base.png) |
-| Clan Capital raids, with heals and Lightning for Super Miners. | How builder battles are played. |
+## Architecture Upgrades (MiniSkydive-Inspired)
 
-| History | When to play |
-|---|---|
-| ![History page](readme/history.png) | ![When to play page](readme/when_to_play.png) |
-| Every attack, daily totals, and a chart you can hover for exact numbers. | Playing hours, breaks, and when to stop. |
+Patterns adapted from [`MiG-NJU/MiniSkydive`](https://github.com/MiG-NJU/MiniSkydive) into zero-new-dependency Python modules:
 
-| Like a person | Alerts |
-|---|---|
-| ![Like a person page](readme/like_a_person.png) | ![Alerts settings](readme/alerts.png) |
-| Human habits, and the time each one adds. | Telegram and Windows alerts for full storages, stops and a daily summary. |
+![What to take from MiniSkydive into COC-AUTOPLAY](readme/miniskydive_upgrades.jpg)
 
-![Setup page](readme/setup.png)
+1. **[`farmbot/watcher.py`](farmbot/watcher.py):** Daemon `FrameWatcher` (`foreground_lost`, `battle_ended`, `popup_overlay`, `stream_lost`) + `frame_change_ratio()` + `closed_loop_verify()` with instant interrupt wakeup.
+2. **[`farmbot/system2.py`](farmbot/system2.py):** `System2Advisor` (env-configured OpenAI-compatible vision API for Ollama/vLLM/LM Studio/cloud) with action allowlist, coordinate bounds validation, per-hash cooldown cache, hourly cap, `_NoRedirectHandler`, CR/LF key rejection, loopback proxy bypass, and secret scrubbing.
+3. **[`farmbot/history_store.py`](farmbot/history_store.py):** Thread-safe 16-event `RollingContext` + WAL SQLite `HistoryStore` (`events` & `battles` tables, parameterized `LIKE` search with escaping, `summary()`, `prune()`).
+4. **[`farmbot/mcp_server.py`](farmbot/mcp_server.py) + [`skills/cocfarm-control/SKILL.md`](skills/cocfarm-control/SKILL.md):** Pure-stdlib MCP stdio server wrapping the local REST API (`127.0.0.1` enforced unless `COCFARM_MCP_ALLOW_REMOTE=1`), refusing HTTP redirects and redacting tokens from errors/output.
 
-## Tips
+---
 
-- **Spending loot is off by default:** turn on walls and upgrades under
-  **Home village → Village** (and **Builder base → Village**), and set how much to keep.
-- **Super troops:** switch on **Activate super troops** under **Home village → Attacking**.
-  It pays 25,000 dark elixir for each, and never uses a Super Potion or gems.
-- **Builder base army:** train only Night Witches.
-- **Spells** — In Auto mode with card pictures and `smart_spells`, `tactical_ai` and
-  `tactical_spells` enabled, home village battles outside league bonus farming can finish
-  with spells left. When health bars disappear, the tracker looks for sustained motion
-  between the deployment points and the core. This estimates where fighting is happening
-  and can mistake effects for troops. Rage favors the main group and Haste favors movement.
-  Heal looks for repeated damage or prolonged fighting near multiple defenses. Poison
-  needs nearby hostile bars. Freeze and Ice Block require a fresh defense scan. Without a working local defense
-  model those two spells stay in the bar. The first scan requests the model in the
-  background and verifies both files before use. Set `smart_spells = false` in the attack
-  section to use the previous casting behavior.
-- **Spell diagnostics** — Set the environment variable `COCFARM_SPELL_OVERLAY` to a
-  writable, dedicated JPEG path before launch. The bot replaces that file with the latest
-  annotated battle view. Arrows show movement, circles show proposed and recent effects,
-  and the text shows frame age and the decision. Leave it unset to save no overlays.
-- **Check what the bot sees:** scout a base in the game, then press
-  **What the bot sees** under **Advanced**.
-- **Keyboard shortcuts:** F5 starts, Esc pauses, and Ctrl+1 to Ctrl+8 switch pages.
+## Quick Start
 
-### Removing Home village obstacles
+### 1. Emulator setup
+Install [LDPlayer 9/14](https://www.ldplayer.net/), [BlueStacks 5](https://www.bluestacks.com/), or [MuMu Player](https://www.mumuplayer.com/), sign in to Clash of Clans, and **set the game language to English**. *(Each emulator instance uses ~`4 GB` RAM and ~`9–9.5 GB` disk.)*
 
-Start with **Remove obstacles** off under **Home village → Village → Collecting**.
-The current detector needs English game titles and the standard 860 × 672
-emulator view that COCFARM normalizes to 1177 × 920.
+### 2. Run from source (Windows)
 
-1. With the bot stopped, zoom out on the Home map. In **Advanced → Pictures**,
-   select the map entry for an ordinary obstacle, press **Take screenshot**,
-   draw a tight crop around the object, enter a variant name, and press **Save picture**.
-   Add a variant for each appearance you want the bot to recognize.
-2. Select an ordinary obstacle in the game without pressing Remove. Save its
-   full selected title in the matching title entry. Also save the shared
-   **Remove button**, **Gold removal cost icon**, and **Elixir removal cost icon**
-   from their selected panels. Use just the button or icon in each crop.
-3. Expand **Remove obstacles**, choose the types you want, and turn it on.
-   A type with missing pictures is skipped. The bot removes at most one per
-   Home round, keeping the configured matchmaking gold and wall elixir reserves.
-   The detector is designed for ordinary obstacles. Seasonal decorations can
-   look similar and are outside the supported set.
-
-Obstacle pictures go in `templates/obstacles/`. Templates in that folder can
-be tracked in Git and are included in Windows builds when present. Use
-**Advanced → Pictures** to add any missing pictures.
-
-### The Craft Event
-
-While the Crafting Station is in the village (the event, each December), the
-bot opens its Orders board every few hours. Once a material shows it's full
-(the red "!" by its count), it crafts every free order the materials allow in
-that one visit. It never taps Refresh (gems), Trade, the Craft Pass or the
-paid order. Turn it off with **Craft Event orders** (Home village).
-
-## Something went wrong?
-
-The Dashboard tells you what happened in plain words, with a button to fix it.
-If the game gets stuck, COCFARM restarts it by itself, and restarts the emulator if needed
-(up to three times). After three failed rounds in a row, it stops, says why, and starts
-again by itself after a wait (unless you pressed Stop or it isn't signed in).
-For more detail, check `logs/farmbot.log` and the screenshots in `screens/errors/` (`instances/<farm>/screens/errors/` for farms after the first)
-in the COCFARM folder.
-
-## Community
-
-Questions, ideas and results go in [**Discussions**](https://github.com/Aztech-1729/COCFARM/discussions):
-
-| Category | For |
-|---|---|
-| 📣 [Announcements](https://github.com/Aztech-1729/COCFARM/discussions/categories/announcements) | New releases and news |
-| 🙏 [Q&A](https://github.com/Aztech-1729/COCFARM/discussions/categories/q-a) | Questions about using COCFARM |
-| 🔌 [Setup and emulators](https://github.com/Aztech-1729/COCFARM/discussions/categories/setup-and-emulators) | Installing, connecting, the Setup page |
-| ⚔️ [Home village](https://github.com/Aztech-1729/COCFARM/discussions/categories/home-village) | Searching, attacking, collecting, walls, donations |
-| 🛠️ [Builder base](https://github.com/Aztech-1729/COCFARM/discussions/categories/builder-base) | Builder battles, the hero, the elixir cart |
-| 💡 [Ideas](https://github.com/Aztech-1729/COCFARM/discussions/categories/ideas) | Feature requests (upvote the ones you want) |
-| 🙌 [Show and tell](https://github.com/Aztech-1729/COCFARM/discussions/categories/show-and-tell) | Your loot, settings and army |
-| 💬 [General](https://github.com/Aztech-1729/COCFARM/discussions/categories/general) | Anything else |
-
-Found a bug? [Open an issue](https://github.com/Aztech-1729/COCFARM/issues/new/choose); the form asks for what's needed to fix it.
-
-<details>
-<summary><b>For developers</b></summary>
-
-COCFARM is written in Python. It controls the emulator over ADB, reads the
-screen with OpenCV, and has a [PySide6](https://doc.qt.io/qtforpython-6/) +
-[Fluent Widgets](https://github.com/zhiyiYo/PyQt-Fluent-Widgets) window.
-Every setting is listed in [`farmbot.example.toml`](farmbot.example.toml).
-See [the private V5.2 setup and replay guide](scripts/VISION_52.md) for GPU configuration and benchmarks.
-
-```sh
-# For Windows DirectML use .[vision-dml,stream] in a clean environment.
-pip install -e ".[vision,stream]"
-farmbot gui         # the window
-farmbot run         # farm without the window
-farmbot devices     # list emulator instances and their ADB ports
-farmbot inspect     # show the loot, troop cards and deploy points it sees
-farmbot pictures    # list the button pictures and which are missing
+```powershell
+git clone https://github.com/Aztech-1729/COC-AUTOPLAY.git
+cd COC-AUTOPLAY
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e ".[vision-dml,stream]"
 ```
 
-**Releases:** every push and pull request makes the
-[`windows-exe`](.github/workflows/windows-exe.yml) workflow build
-`COCFARM.exe` with PyInstaller and self-test it. Pushing a version tag like
-`v1.2.3` also publishes it as a GitHub release under that version.
+```powershell
+farmbot gui                  # Open the desktop app
+farmbot run --farm 1         # Run farm 1 headless
+farmbot run --farm 2 --max-attacks 5
+farmbot devices              # List emulator instances and ADB ports
+farmbot inspect              # Inspect detected loot, cards, and deploy points
+farmbot pictures             # Check template images
+farmbot mcp                  # Start the local MCP stdio server
+```
 
-**License & attribution:** Modified and maintained in `Aztech-1729/COCFARM` (V5.2 Precision R8 & Combat AI V2).
-COCFARM is free software under the [GNU GPL v3 or later](LICENSE).
-The libraries it bundles (Qt, Fluent Widgets, OpenCV and others) are listed with
-their licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+> **Note:** On non-Windows or CPU-only setups, install `pip install -e ".[vision,stream]"`. Every setting is documented in [`farmbot.example.toml`](farmbot.example.toml) and [`API.md`](API.md).
 
-</details>
+---
+
+## MCP Server & Optional Live Flags
+
+| Env Variable | Default | Purpose |
+|---|---|---|
+| `COCFARM_TACTICAL_MODEL` | `v52` | Enable V5.2 ONNX building/defense detector |
+| `COCFARM_VISION_PROVIDER` | `auto` | ONNX provider (`auto` picks `DmlExecutionProvider` on Windows GPU) |
+| `COCFARM_FRAME_WATCHER` | off | Set to `1` to enable background foreground interrupt watcher |
+| `COCFARM_DISABLE_HISTORY` | off | Set to `1` to disable local `history.db` writes |
+| `COCFARM_VLM_URL` | unset | Optional OpenAI-compatible endpoint (e.g. `http://127.0.0.1:11434`) |
+| `COCFARM_VLM_MODEL` | unset | Vision model name for System 2 advisor (disabled cleanly if unset) |
+| `COCFARM_VLM_API_KEY` | unset | Optional API key (never logged; CR/LF rejected) |
+| `COCFARM_VLM_COOLDOWN` | `30.0` | Seconds before re-analyzing the same screen hash |
+| `COCFARM_VLM_MAX_CALLS_PER_HOUR` | `20` | Hard hourly cap on System 2 calls |
+| `COCFARM_WEB_URL` | `http://127.0.0.1:8080` | Local dashboard REST URL for `farmbot mcp` |
+| `COCFARM_WEB_TOKEN` | unset | API token sent via `X-API-Key` header |
+| `COCFARM_HISTORY_DB` | unset | Path to `history.db` for `cocfarm_recall_history` |
+| `COCFARM_MCP_ALLOW_REMOTE` | off | Set to `1` only if intentionally pointing MCP at a non-loopback host |
+
+---
+
+## Core Game Automation Features
+
+- **Home Village Farming:** Smart loot search (Town Hall defaults or custom Gold/Elixir/Dark ranges), red-line deployment, Siege Machine deployment, smart spell timing (Rage, Freeze, Haste, Heal, Poison, Ice Block), hero abilities, and optional super-troop activation.
+- **Upgrades & Auto-Claim:** Separate toggles for heroes, buildings, Town Hall, walls, lab, pets, and Season Pass / Gold Pass reward claiming (with unchanged-badge cooldown). Hero-only mode pauses automatically once all heroes are busy/maxed or storages are full.
+- **Builder Base & Clan Capital:** Plays both Builder Base stages, Clock Tower boost, gem mine/elixir cart, and Raid Weekend attacks.
+- **Clan & Human Habits:** Fills/requests donations, configurable play hours, breaks, randomized tap habits, Telegram/Windows alerts, and self-recovery on stuck screens or crashes.
+- **Tested Emulators:** BlueStacks 5 (`5.22.110.1028`, Android 9), LDPlayer 9 (`9.5.25.0`, Android 9), LDPlayer 14 (`14.0.29.2`, Android 14), MuMu Player (`6.8.9.0`, Android 15).
+
+---
+
+## UI Tour
+
+![COC-AUTOPLAY Dashboard](readme/dashboard.png)
+
+| Farms | Loot Search |
+|---|---|
+| ![Farms page](readme/farms.png) | ![Home village settings](readme/home_village.png) |
+
+| Attacking | Upgrades |
+|---|---|
+| ![Attack settings](readme/attacking.png) | ![Upgrade settings](readme/upgrades.png) |
+
+| History | When to Play |
+|---|---|
+| ![History page](readme/history.png) | ![When to play page](readme/when_to_play.png) |
+
+| Like a Person | Alerts |
+|---|---|
+| ![Like a person page](readme/like_a_person.png) | ![Alerts settings](readme/alerts.png) |
+
+---
+
+## Repository Hygiene & Testing
+
+```powershell
+python -m ruff check .
+python packaging/locales.py --check
+python -m pytest -o addopts="" -q tests/test_watcher.py tests/test_system2.py tests/test_history_store.py tests/test_mcp_server.py tests/test_cli_mcp.py tests/test_bot_miniskydive_hooks.py
+```
+
+Local runtime state (`profiles/`, `instances/`, `screens/`, `logs/`, `farmbot.toml`, `village.json`, `upgradable.json`, `history.db*`, `attacks.csv`) is excluded via [`.gitignore`](.gitignore) and never committed.
+
+- **Issues & Feature Requests:** [GitHub Issues](https://github.com/Aztech-1729/COC-AUTOPLAY/issues)
+- **REST API Reference:** [`API.md`](API.md)
+- **MCP Agent Skill:** [`skills/cocfarm-control/SKILL.md`](skills/cocfarm-control/SKILL.md)
+- **License & Notices:** Licensed under [GNU GPL v3 or later](LICENSE). Third-party libraries are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
