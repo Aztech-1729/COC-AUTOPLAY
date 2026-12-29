@@ -488,7 +488,6 @@ def _stacked_qss(dark: bool) -> str:
         border: 1px solid {line};
         border-radius: 12px;
         padding: 9px 14px;
-        text-align: left;
         font-weight: 500;
     }}
     PushButton#auroraPreset:hover {{
@@ -4486,7 +4485,7 @@ class FarmbotWindow(FluentWindow):
         self.aurora_pills: dict[str, QPushButton] = {}
         row.addStretch(1)
         for name in PAGES:
-            btn = QPushButton(tr(name))
+            btn = QPushButton(tr(name).replace("&", "&&"))
             btn.setObjectName("auroraNavPill")
             btn.setCursor(Qt.PointingHandCursor)
             btn.setProperty("active", "true" if name == "Dashboard" else "false")
