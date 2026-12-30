@@ -1,0 +1,348 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="CocAutoplay.App.App"
+             RequestedThemeVariant="Dark">
+
+  <Application.Resources>
+    <!-- Aurora Glass Core Palette -->
+    <Color x:Key="AuroraBgDeep">#07131D</Color>
+    <Color x:Key="AuroraBgMid">#0B1F30</Color>
+    <Color x:Key="AuroraBgAbyss">#060E18</Color>
+    <Color x:Key="AuroraCyan">#38BDF8</Color>
+    <Color x:Key="AuroraEmerald">#34D399</Color>
+    <Color x:Key="AuroraGold">#FBBF24</Color>
+    <Color x:Key="AuroraViolet">#A78BFA</Color>
+    <Color x:Key="AuroraRose">#FB7185</Color>
+    <Color x:Key="AuroraTeal">#2DD4BF</Color>
+    <Color x:Key="AuroraTextPrimary">#F1F5F9</Color>
+    <Color x:Key="AuroraTextSecondary">#CBD5E1</Color>
+    <Color x:Key="AuroraTextMuted">#94A3B8</Color>
+
+    <SolidColorBrush x:Key="BgDeepBrush" Color="#07131D" />
+    <SolidColorBrush x:Key="CyanBrush" Color="#38BDF8" />
+    <SolidColorBrush x:Key="CyanSoftBrush" Color="#2438BDF8" />
+    <SolidColorBrush x:Key="CyanBorderBrush" Color="#4D38BDF8" />
+    <SolidColorBrush x:Key="EmeraldBrush" Color="#34D399" />
+    <SolidColorBrush x:Key="EmeraldSoftBrush" Color="#2434D399" />
+    <SolidColorBrush x:Key="EmeraldBorderBrush" Color="#5534D399" />
+    <SolidColorBrush x:Key="GoldBrush" Color="#FBBF24" />
+    <SolidColorBrush x:Key="GoldSoftBrush" Color="#24FBBF24" />
+    <SolidColorBrush x:Key="GoldBorderBrush" Color="#55FBBF24" />
+    <SolidColorBrush x:Key="VioletBrush" Color="#A78BFA" />
+    <SolidColorBrush x:Key="VioletSoftBrush" Color="#24A78BFA" />
+    <SolidColorBrush x:Key="RoseBrush" Color="#FB7185" />
+    <SolidColorBrush x:Key="RoseSoftBrush" Color="#24FB7185" />
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F1F5F9" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#CBD5E1" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="#94A3B8" />
+
+    <!-- Translucent Glass Surfaces -->
+    <LinearGradientBrush x:Key="GlassCardBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+      <GradientStop Color="#CC0F2236" Offset="0" />
+      <GradientStop Color="#B30A1828" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="GlassHeroBrush" StartPoint="0%,0%" EndPoint="100%,60%">
+      <GradientStop Color="#CC122B44" Offset="0" />
+      <GradientStop Color="#BD0B1F32" Offset="0.55" />
+      <GradientStop Color="#B313203C" Offset="1" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="GlassTileBrush" Color="#9E0B1829" />
+    <SolidColorBrush x:Key="GlassDockBrush" Color="#B0081626" />
+    <SolidColorBrush x:Key="GlassLogBrush" Color="#B8060F1B" />
+    <SolidColorBrush x:Key="GlassBorderBrush" Color="#2B94CBF8" />
+    <SolidColorBrush x:Key="GlassBorderStrongBrush" Color="#4794CBF8" />
+    <SolidColorBrush x:Key="GlassHoverBrush" Color="#1F38BDF8" />
+    <SolidColorBrush x:Key="GlassChipBrush" Color="#1B38BDF8" />
+
+    <!-- Accent Gradient for Primary Action -->
+    <LinearGradientBrush x:Key="PrimaryCtaBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+      <GradientStop Color="#38BDF8" Offset="0" />
+      <GradientStop Color="#0EA5E9" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="PrimaryCtaHoverBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+      <GradientStop Color="#7DD3FC" Offset="0" />
+      <GradientStop Color="#38BDF8" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="HeaderBarBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Color="#DE071423" Offset="0" />
+      <GradientStop Color="#B8081829" Offset="1" />
+    </LinearGradientBrush>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme />
+
+    <Style Selector="Window">
+      <Setter Property="Background" Value="{StaticResource BgDeepBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+      <Setter Property="FontFamily" Value="avares://Avalonia.Fonts.Inter/Assets#Inter, Segoe UI, sans-serif" />
+    </Style>
+
+    <!-- Frosted Glass Card with crisp specular border -->
+    <Style Selector="Border.glass-card">
+      <Setter Property="Background" Value="{StaticResource GlassCardBrush}" />
+      <Setter Property="BorderBrush">
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+          <GradientStop Color="#4894CBF8" Offset="0" />
+          <GradientStop Color="#2294CBF8" Offset="0.45" />
+          <GradientStop Color="#1694CBF8" Offset="1" />
+        </LinearGradientBrush>
+      </Setter>
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="18" />
+      <Setter Property="Padding" Value="18,16" />
+      <Setter Property="BoxShadow" Value="0 12 36 0 #55010710" />
+    </Style>
+
+    <Style Selector="Border.glass-hero">
+      <Setter Property="Background" Value="{StaticResource GlassHeroBrush}" />
+      <Setter Property="BorderBrush">
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+          <GradientStop Color="#6638BDF8" Offset="0" />
+          <GradientStop Color="#30A78BFA" Offset="0.55" />
+          <GradientStop Color="#3834D399" Offset="1" />
+        </LinearGradientBrush>
+      </Setter>
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="18" />
+      <Setter Property="Padding" Value="22,16" />
+      <Setter Property="BoxShadow" Value="0 16 44 0 #66020A14" />
+    </Style>
+
+    <Style Selector="Border.glass-tile">
+      <Setter Property="Background" Value="{StaticResource GlassTileBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource GlassBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="16,14" />
+    </Style>
+
+    <Style Selector="Border.glass-dock">
+      <Setter Property="Background" Value="{StaticResource GlassDockBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource GlassBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="6" />
+      <Setter Property="BoxShadow" Value="0 8 24 0 #40000000" />
+    </Style>
+
+    <!-- Badges / Pills -->
+    <Style Selector="Border.pill">
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- Nav Tab Button -->
+    <Style Selector="Button.nav-tab">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="18,8" />
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.nav-tab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1838BDF8" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="Button.nav-tab.active">
+      <Setter Property="Background">
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+          <GradientStop Color="#3838BDF8" Offset="0" />
+          <GradientStop Color="#220EA5E9" Offset="1" />
+        </LinearGradientBrush>
+      </Setter>
+      <Setter Property="BorderBrush" Value="#7038BDF8" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.nav-tab.active:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#3338BDF8" />
+      <Setter Property="BorderBrush" Value="{StaticResource CyanBorderBrush}" />
+    </Style>
+
+    <!-- Primary CTA Button -->
+    <Style Selector="Button.cta-primary">
+      <Setter Property="Background" Value="{StaticResource PrimaryCtaBrush}" />
+      <Setter Property="Foreground" Value="#041522" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="18,8" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.cta-primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource PrimaryCtaHoverBrush}" />
+      <Setter Property="Foreground" Value="#02101B" />
+    </Style>
+    <Style Selector="Button.cta-primary:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Opacity" Value="0.55" />
+    </Style>
+
+    <!-- Ghost / Glass Secondary Button -->
+    <Style Selector="Button.glass-btn">
+      <Setter Property="Background" Value="#1A94CBF8" />
+      <Setter Property="BorderBrush" Value="{StaticResource GlassBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="14,8" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.glass-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#2D38BDF8" />
+      <Setter Property="BorderBrush" Value="{StaticResource CyanBorderBrush}" />
+    </Style>
+    <Style Selector="Button.glass-btn:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Opacity" Value="0.78" />
+      <Setter Property="TextBlock.Foreground" Value="#CBD5E1" />
+      <Setter Property="Background" Value="#1894CBF8" />
+      <Setter Property="BorderBrush" Value="#3894CBF8" />
+    </Style>
+
+    <!-- Segmented Switch Pill Button -->
+    <Style Selector="Button.seg-tab">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="14,6" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.seg-tab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1A38BDF8" />
+      <Setter Property="Foreground" Value="#F8FAFC" />
+    </Style>
+    <Style Selector="Button.seg-tab.active">
+      <Setter Property="Background" Value="#2C38BDF8" />
+      <Setter Property="BorderBrush" Value="#6638BDF8" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <!-- Table Row Subtle Hover -->
+    <Style Selector="Border.table-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="#1994CBF8" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="Padding" Value="18,10" />
+    </Style>
+    <Style Selector="Border.table-row:pointerover">
+      <Setter Property="Background" Value="#1438BDF8" />
+    </Style>
+
+    <!-- Preset Action Row Button -->
+    <Style Selector="Button.preset-btn">
+      <Setter Property="Background" Value="#8F0E1D31" />
+      <Setter Property="BorderBrush" Value="{StaticResource GlassBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="14,11" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.preset-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#2638BDF8" />
+      <Setter Property="BorderBrush" Value="{StaticResource CyanBorderBrush}" />
+    </Style>
+    <Style Selector="Button.preset-btn.selected">
+      <Setter Property="Background" Value="#2938BDF8" />
+      <Setter Property="BorderBrush" Value="{StaticResource CyanBrush}" />
+    </Style>
+
+    <!-- Small Icon / Reorder Button -->
+    <Style Selector="Button.mini-btn">
+      <Setter Property="Background" Value="#1C94CBF8" />
+      <Setter Property="BorderBrush" Value="{StaticResource GlassBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="9,4" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.mini-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#3338BDF8" />
+      <Setter Property="BorderBrush" Value="{StaticResource CyanBorderBrush}" />
+    </Style>
+    <Style Selector="Button.mini-btn:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Opacity" Value="0.4" />
+    </Style>
+
+    <!-- Typography helpers -->
+    <Style Selector="TextBlock.page-title">
+      <Setter Property="FontSize" Value="26" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="#F8FAFC" />
+    </Style>
+    <Style Selector="TextBlock.page-subtitle">
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+    </Style>
+    <Style Selector="TextBlock.card-title">
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="#F8FAFC" />
+    </Style>
+    <Style Selector="TextBlock.kpi-label">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="LetterSpacing" Value="0.6" />
+      <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+    </Style>
+    <Style Selector="TextBlock.kpi-value">
+      <Setter Property="FontSize" Value="24" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="#F8FAFC" />
+    </Style>
+
+    <!-- ToggleSwitch Tint -->
+    <Style Selector="ToggleSwitch:checked /template/ Border#SwitchKnobBounds">
+      <Setter Property="Background" Value="#38BDF8" />
+      <Setter Property="BorderBrush" Value="#38BDF8" />
+    </Style>
+
+    <!-- TextBox Glass -->
+    <Style Selector="TextBox.glass-input">
+      <Setter Property="Background" Value="#99081525" />
+      <Setter Property="BorderBrush" Value="{StaticResource GlassBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Foreground" Value="#F1F5F9" />
+      <Setter Property="Padding" Value="12,8" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="TextBox.glass-input:focus /template/ Border#PART_BorderElement">
+      <Setter Property="BorderBrush" Value="{StaticResource CyanBrush}" />
+      <Setter Property="Background" Value="#B008182C" />
+    </Style>
+
+    <!-- ComboBox Glass -->
+    <Style Selector="ComboBox.glass-combo">
+      <Setter Property="Background" Value="#99081525" />
+      <Setter Property="BorderBrush" Value="{StaticResource GlassBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Foreground" Value="#F1F5F9" />
+      <Setter Property="Padding" Value="12,7" />
+      <Setter Property="FontSize" Value="12.5" />
+    </Style>
+    <Style Selector="ComboBox.glass-combo:pointerover /template/ Border#Background">
+      <Setter Property="BorderBrush" Value="{StaticResource CyanBorderBrush}" />
+      <Setter Property="Background" Value="#B00B1C31" />
+    </Style>
+  </Application.Styles>
+</Application>

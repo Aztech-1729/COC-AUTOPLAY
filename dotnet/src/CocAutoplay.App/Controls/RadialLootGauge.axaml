@@ -1,0 +1,78 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="CocAutoplay.App.Controls.RadialLootGauge"
+             x:Name="Root"
+             Width="118"
+             Height="142">
+  <StackPanel Spacing="6" HorizontalAlignment="Center">
+    <Grid Width="104" Height="104" HorizontalAlignment="Center">
+      <!-- Track Arc (270 deg sweep, open at bottom) -->
+      <Arc Width="94"
+           Height="94"
+           HorizontalAlignment="Center"
+           VerticalAlignment="Center"
+           StartAngle="135"
+           SweepAngle="270"
+           Stroke="#2E94A3B8"
+           StrokeThickness="8.5"
+           StrokeLineCap="Round" />
+
+      <!-- Soft Outer Glow Arc -->
+      <Arc x:Name="GlowArc"
+           Width="94"
+           Height="94"
+           HorizontalAlignment="Center"
+           VerticalAlignment="Center"
+           StartAngle="135"
+           SweepAngle="0"
+           StrokeThickness="13"
+           StrokeLineCap="Round"
+           Opacity="0.24" />
+
+      <!-- Active Value Arc -->
+      <Arc x:Name="ValueArc"
+           Width="94"
+           Height="94"
+           HorizontalAlignment="Center"
+           VerticalAlignment="Center"
+           StartAngle="135"
+           SweepAngle="0"
+           StrokeThickness="8.5"
+           StrokeLineCap="Round" />
+
+      <!-- Center Readout -->
+      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="1">
+        <TextBlock x:Name="ValueText"
+                   Text="0"
+                   FontSize="17"
+                   FontWeight="Bold"
+                   Foreground="#F8FAFC"
+                   HorizontalAlignment="Center" />
+        <TextBlock x:Name="PercentText"
+                   Text="0%"
+                   FontSize="10.5"
+                   FontWeight="SemiBold"
+                   Foreground="#94A3B8"
+                   HorizontalAlignment="Center" />
+      </StackPanel>
+    </Grid>
+
+    <!-- Bottom Resource Dot + Label -->
+    <StackPanel Spacing="2" HorizontalAlignment="Center">
+      <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+        <Ellipse x:Name="DotIndicator" Width="8" Height="8" VerticalAlignment="Center" />
+        <TextBlock x:Name="LabelText"
+                   Text="Resource"
+                   FontSize="12.5"
+                   FontWeight="SemiBold"
+                   Foreground="#E2E8F0"
+                   VerticalAlignment="Center" />
+      </StackPanel>
+      <TextBlock x:Name="SubText"
+                 Text="Today 0"
+                 FontSize="11"
+                 Foreground="#94A3B8"
+                 HorizontalAlignment="Center" />
+    </StackPanel>
+  </StackPanel>
+</UserControl>

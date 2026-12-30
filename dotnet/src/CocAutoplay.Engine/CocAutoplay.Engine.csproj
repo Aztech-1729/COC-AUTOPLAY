@@ -1,0 +1,15 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\CocAutoplay.Core\CocAutoplay.Core.csproj" />
+    <ProjectReference Include="..\CocAutoplay.Adb\CocAutoplay.Adb.csproj" />
+    <ProjectReference Include="..\CocAutoplay.Vision\CocAutoplay.Vision.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>
