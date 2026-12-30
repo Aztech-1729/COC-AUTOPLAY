@@ -61,6 +61,35 @@ Measured live on **Windows 11 + LDPlayer 14 + RTX DirectML** (`2026-12-29`):
 
 ---
 
+## C# (.NET 10 + Avalonia 11) Edition (`dotnet/`)
+
+A clean 6-project native C# rewrite lives alongside Python under [`dotnet/`](dotnet/CocAutoplay.sln) (`CocAutoplay.Core`, `CocAutoplay.Adb`, `CocAutoplay.Vision`, `CocAutoplay.Engine`, `CocAutoplay.App`, `CocAutoplay.Tests`). It reuses your existing `profiles/*.toml`, `history.db` SQLite schema, `templates/`, and `farmbot/assets/*.onnx` models directly.
+
+| Benchmark (same PC, same 10 `screens/results/*.png` frames) | Python 3.12 (`main`) | **C# `.NET 10`** | Delta |
+|---|---:|---:|---|
+| **ONNX DirectML Live 1× (`p50 / p95`)** | `10.3 / 10.7 ms` | **`8.8 / 9.8 ms`** | **`-15%` faster** |
+| **ONNX DirectML 4-view (`p50 / p95`)** | `41.1 / 43.9 ms` | **`32.7 / 34.9 ms`** | **`-20%` faster** |
+| **FrameDiff (`860×672` BGR, `n=100`)** | `10.5 ms` | **`1.174 ms`** | **`8.9×` faster** |
+| **SQLite WAL `RecordEvent` (`n=500`)** | `0.087 ms` (`92 KB`) | `0.108 ms` (**`84 KB`**) | Tie |
+| **Runtime / Publish Footprint** | `1,139 MB` (`.venv`) | **`141.7 MB`** | **`8×` smaller** |
+| **Live App RAM (startup)** | — | **`60.8 MB`** | — |
+| **Automated Tests** | `152 passed` (`pytest`) | **`196 passed`** (`xUnit`, `2s`) | `0` warnings / `0` errors |
+
+| Dashboard (`Avalonia 11`) | Settings & GPU Benchmark |
+|---|---|
+| ![C# Avalonia Dashboard](readme/dotnet_dashboard.png) | ![C# Avalonia Settings](readme/dotnet_settings.png) |
+
+![C# Avalonia Farms](readme/dotnet_farms.png)
+
+```powershell
+dotnet build dotnet\CocAutoplay.sln -c Release
+dotnet test dotnet\CocAutoplay.sln --no-build -c Release
+dotnet run --project dotnet\src\CocAutoplay.App\CocAutoplay.App.csproj
+dotnet publish dotnet\src\CocAutoplay.App\CocAutoplay.App.csproj -c Release -r win-x64 --self-contained false -o dotnet\publish
+```
+
+---
+
 ## Tech Stack
 
 ![COC-AUTOPLAY Tech Stack](readme/tech_stack.jpg)
