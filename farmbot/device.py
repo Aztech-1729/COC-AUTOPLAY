@@ -11,6 +11,7 @@ import contextlib
 import logging
 import ntpath
 import os
+import re
 import subprocess
 import tempfile
 import threading
@@ -126,6 +127,11 @@ DROPPED = (
     "reset by peer",
     "broken pipe",
 )  # adb errors when the link wedged or dropped (reconnect, retry)
+# Of those, the ones where the command never got to the emulator: safe to retry patiently.
+UNREACHED = re.compile(r"device (?:'[^']*' )?(?:not found|offline)|could not connect to|connection refused|actively refused")
+RECONNECT_FOR = 30.0  # s a connection that dropped is tried again, before the round fails
+RECONNECT_EVERY = 3.0  # s between the tries
+_clock = time.monotonic
 DRAG_FILE = "/data/local/tmp/farmbot_drag"
 RELEASE_FILE = "/data/local/tmp/farmbot_release"
 PINCH_STEPS = 12
@@ -162,6 +168,10 @@ class AdbDevice:
         self._direct = runner is _run
         self._shell_v2: bool | None = None  # the device's adbd has shell v2 (exit codes); old Android hasn't
         self._stream = None  # optional low-latency H264StreamReader started during battles
+        # A dropped connection is waited for (RECONNECT_FOR) only once the emulator is open.
+        self.patient = False
+        self.stop_asked: Callable[[], bool] = lambda: False  # (ends that wait)
+        self._gone = False  # waited for in vain: not again until it answers
 
     def _other_online_devices(self) -> list[str] | None:
         """Online serials on this ADB server other than ``self.serial``, or
@@ -237,27 +247,53 @@ class AdbDevice:
     def _adb(self, *args: str, retry: bool = True) -> bytes:
         command = [self.adb_path, *self._server, "-s", self.serial, *args]
         try:
-            return self._call(command, args)
+            out = self._call(command, args)
         except DeviceError as exc:
             # The connection dropped (the emulator restarting its network, or an
-            # adb server started afresh still finding it): reconnect once and retry.
+            # adb server started afresh still finding it): reconnect and retry.
             # Not for taps and typing (retry=False): a tap whose reply was lost
             # may already have landed, and replaying the burst would cast
             # spells and donate units twice. Those fail the round instead.
             if not retry or not any(s in str(exc) for s in DROPPED):
                 raise
-            log.info("Lost the connection to %s; reconnecting", self.serial)
-            time.sleep(1 if ":" in self.serial else 3)  # an emulator-NNNN serial is found again by itself
+            lost = exc
+        else:
+            self._gone = False
+            return out
+        log.info("Lost the connection to %s; reconnecting", self.serial)
+        since = _clock()
+        time.sleep(1 if ":" in self.serial else 3)  # an emulator-NNNN serial is found again by itself
+        afresh = "offline" in str(lost) or "timed out" in str(lost)
+        while True:
             try:
-                self.connect(afresh=("offline" in str(exc) or "timed out" in str(exc)))
-                return self._call(command, args)
+                self.connect(afresh=afresh)
+                out = self._call(command, args)
             except DeviceError as exc2:
                 if not any(s in str(exc2) for s in DROPPED):
                     raise
+                can_wait = self.patient and bool(UNREACHED.search(str(exc2))) and not self._gone and not self.stop_asked()
+                if can_wait and _clock() - since < RECONNECT_FOR:
+                    time.sleep(RECONNECT_EVERY)
+                    afresh = True  # (adb can go on calling a dead connection "already connected")
+                    continue
                 log.warning("ADB still unresponsive (%s)", exc2)
                 self._restart_adb_server()
-                self.connect(afresh=True)
-                return self._call(command, args)
+                try:
+                    self.connect(afresh=True)
+                    out = self._call(command, args)
+                except DeviceError as exc3:
+                    if self.patient and UNREACHED.search(str(exc3)):
+                        self._gone = True
+                        log.warning("No connection to %s for %.0fs", self.serial, _clock() - since)
+                    raise
+                else:
+                    self._gone = False
+                    return out
+            else:
+                self._gone = False
+                if _clock() - since >= RECONNECT_EVERY:
+                    log.info("Connected to %s again after %.0fs", self.serial, _clock() - since)
+                return out
 
     def _call(self, command: list[str], args: tuple[str, ...]) -> bytes:
         if self._direct and args and args[0] in ("shell", "exec-out"):

@@ -1552,6 +1552,14 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             log.info("The last attack's gain is unknown: the account changed before it was read")
             after = None
         record.after = after
+        if (after is not None and record.before is not None
+                and after.dark == 0 and record.before.dark > 0):
+            # When an event chest or popup covers the dark bar, own_resources() falls back to 0,
+            # which would log a bogus negative dark gain (e.g. -24,064). Keep valid gold/elixir gains.
+            log.warning("Ignoring unreadable dark elixir reading (0 vs %s before): keeping dark gain as 0",
+                        f"{record.before.dark:,}")
+            after = replace(after, dark=record.before.dark)
+            record.after = after
         if record.gained:
             self.gained = history.add(self.gained, record.gained)
             g = record.gained
@@ -2565,7 +2573,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             wanted = [k for k in wanted if k != "dark"]  # (there's none to fill yet)
         if wanted and set(wanted) <= self.full_storages(loot=before):
             return self._stop_storage_full(wanted)
-        if self.resting_full:
+        if self.resting_full and (waiting or not self._nowhere_for_loot(before)):
             self.resting_full = False
             log.info("Room in the storages again: attacking again")
         reached = [] if waiting else targets_reached(cfg.bot, before)
@@ -2594,6 +2602,10 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                 return False
         self.checkpoint()
         bonus = self._star_bonus_due()  # (read on the village: the battle menu covers the strip)
+        # (League bonus farming goes on: its bonus goes to the treasury.)
+        if (not waiting and bonus is None and not cfg.attack.league_bonus
+                and not self._games_fighting() and self._nowhere_for_loot(before)):
+            return self._rest_nowhere_for_loot()
         star_recipe = " ".join(getattr(cfg.attack, "star_bonus_recipe", "").split())
         if bonus is not None and star_recipe and star_recipe != self._recipe_done:
             if recipes.use_recipe(self.game, star_recipe):
@@ -2665,11 +2677,38 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             claimed = self._star_bonus_window()
             village.clear_popups(self.game)
             after = self._settled_resources() if claimed else self.read_resources()
+            if (after is not None and self._pending is not None and self._pending.before is not None
+                    and after.dark == 0 and self._pending.before.dark > 0):
+                # Dark bar temporarily hidden (e.g. bonus event chest/overlay): let the next clean home read settle it.
+                log.info("Post-battle dark elixir read as 0 (vs %s before); deferring gain settlement until next home read",
+                         f"{self._pending.before.dark:,}")
+                after = None
             if after is not None:  # otherwise the next round's reading settles it
                 self._settle_attack(after)
         self._ai_suggest()
         self.status(f"Attack {self.attacks} done")
         return True
+
+    def _nowhere_for_loot(self, before: Loot | None) -> bool:
+        """attack.end_when_full: every home storage is full, so a battle's loot
+        would all be lost. A storage whose size isn't known may have room."""
+        if not self.config.attack.end_when_full or before is None:
+            return False
+        kinds = {"gold", "elixir"} | (set() if "dark" in self.locked() else {"dark"})
+        return kinds <= self.full_storages(loot=before)
+
+    def _rest_nowhere_for_loot(self) -> bool:
+        """Every storage is full: on to the next account (switching on), or no
+        attacks until there's room, the rest going on. False: no attack this round."""
+        self._no_battle()
+        if self._switch_when_full():
+            return False
+        if not self.resting_full:
+            log.info("Every storage is full, so an attack would bring nothing home (Home village → Attacking → End "
+                     "when storages are full; turn it off to keep attacking)",
+                     extra=diag.links(("End when storages are full", "attack.end_when_full")))
+        self.rest_full("every storage")
+        return False
 
     def _stop_storage_full(self, wanted: list[str]) -> bool:
         """The ``wanted`` storages are full: on to the builder base (mode "auto"), or the run

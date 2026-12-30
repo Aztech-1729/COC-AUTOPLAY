@@ -1097,6 +1097,26 @@ def step_out(point: Point, center: Point, px: float) -> Point:
     return round(point[0] + dx / far * px), round(point[1] + dy / far * px)
 
 
+# The map's diamond on a zoomed-out battle screen (half width is 4/3 of half height,
+# matching upstream darkelixir.MIDDLE_Y / HALF_HEIGHT), and how far out a troop surely lands.
+DIAMOND_MIDDLE_Y = 0.449
+DIAMOND_HALF_HEIGHT = 0.436
+RIM = 0.93
+AT_RIM = 0.08  # no further past the rim than this counts as on it
+
+
+def back_to_rim(point: Point, size: tuple[int, int]) -> Point | None:
+    """The map's rim, on the line from the map's middle to ``point``, where that's past the rim, out in the trees
+    (further out is no better there). None for a point on the map."""
+    width, height = size
+    middle_x, middle_y, half = 0.5 * width - 1, DIAMOND_MIDDLE_Y * height, DIAMOND_HALF_HEIGHT * height
+    dx, dy = point[0] - middle_x, point[1] - middle_y
+    out = abs(dx) / (half * 4 / 3) + abs(dy) / half
+    if out <= RIM + AT_RIM:
+        return None
+    return round(middle_x + dx * RIM / out), round(middle_y + dy * RIM / out)
+
+
 def base_center(edges: dict[str, list[Point]]) -> Point:
     """The middle of the deploy points' extent (:func:`geometry.middle`)."""
     x, y = middle([p for pts in edges.values() for p in pts])
@@ -3010,10 +3030,12 @@ def place_singles(game: Game, cards: list[Card], points: Iterator[Point], cfg: C
         placed += out
         waiting = [c for c in waiting if c not in out]
         if stepped is not None:
-            # Refused: inside the red line. Out from the base along the same line, not off round the sides.
+            # Refused: inside the red line, or (for custom funnel/own points) past the map's edge in the trees.
             for card in waiting:
                 if card.left in aimed:
-                    stepped[card.left] = step_out(aimed.pop(card.left), points.center, step)
+                    refused = aimed.pop(card.left)
+                    rim = back_to_rim(refused, game.size) if card in own else None
+                    stepped[card.left] = rim if rim is not None else step_out(refused, points.center, step)
     for card in waiting:
         log.warning("Hero/siege/Clan Castle card at x=%d was not placed after %d tries", card.left, SINGLE_TRIES)
     return placed

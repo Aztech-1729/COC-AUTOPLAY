@@ -42,6 +42,9 @@ START_SLACK = 12  # the name starts at the left of the area
 ICON_START_SLACK = 24  # allow a leading colored emoji/symbol before the white letters
 ICON_SAT, ICON_VAL, ICON_MIN_PIXELS = 100, 180, 10  # saturated bright pixels marking a leading emoji
 WORD_GAP = 9  # wider gaps end the name (scenery further right)
+EMOJI_GAP = 48  # px: letters no further on than this are the name's too, an emoji or a few between
+REST_HEIGHT = 0.6  # ...at least this share of the letters before them tall
+REST_OFF = 3  # px: ...and on their line
 SAME = 0.85  # this alike: the same name (one letter apart in a short name is about 0.7-0.9)
 DIFFERENT = 0.7  # less alike than this: another name (in between: not sure)
 # Names one letter apart ("Ivan 1.0", "Ivan 2.0") are over 0.85 alike as a
@@ -78,7 +81,27 @@ def name_picture(screen: np.ndarray) -> np.ndarray | None:
     return found[1] if found else None
 
 
+def _rest(mask: np.ndarray, end: int, top: int, bottom: int) -> tuple[int, int] | None:
+    """The columns (first, last) of the letters that go on after the name's
+    first ones (which end at column ``end``, rows ``top`` to ``bottom``)."""
+    columns = np.flatnonzero(mask[:, end + 1:].any(axis=0)) + end + 1
+    if not len(columns) or columns[0] - end > EMOJI_GAP:
+        return None
+    last = columns[0]
+    for col in columns[1:]:
+        if col - last > WORD_GAP:
+            break
+        last = col
+    word = mask[:, columns[0]:last + 1]
+    rows = np.flatnonzero(word.any(axis=1))
+    if rows[0] < top - REST_OFF or rows[-1] > bottom + REST_OFF or rows[-1] - rows[0] + 1 < REST_HEIGHT * (bottom - top + 1):
+        return None  # (something white in the scenery)
+    return (int(columns[0]), int(last)) if LEAST_PIXELS <= np.count_nonzero(word) <= MOST_FILL * word.size else None
+
+
 def _name(screen: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
+    """The mask of the name's first letters, up to an emoji, and the picture
+    of the whole name, the letters after it too."""
     scale = screen.shape[0] / BASE_HEIGHT
     x, y, w, h = (round(v * scale) for v in NAME_AREA)
     area = screen[y:y + h, x:x + w]
@@ -97,7 +120,7 @@ def _name(screen: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
             break
         end = col
     left, right = columns[0], end + 1
-    mask = mask[:, left:right]
+    whole, mask = mask, mask[:, left:right]
     rows = np.flatnonzero(mask.any(axis=1))
     if rows[0] == 0 or rows[-1] == mask.shape[0] - 1:
         return None  # running off the area: a window or a white wall, not one line of letters
@@ -109,7 +132,13 @@ def _name(screen: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
     mask = mask[rows[0]:rows[-1] + 1]
     if not LEAST_PIXELS <= np.count_nonzero(mask) <= MOST_FILL * mask.size:
         return None
-    grey = cv2.cvtColor(area, cv2.COLOR_BGR2GRAY)[:, max(left - NAME_ROOM, 0):right + NAME_ROOM]
+    grey = cv2.cvtColor(area, cv2.COLOR_BGR2GRAY)
+    rest = _rest(whole, end, int(rows[0]), int(rows[-1]))
+    if rest is not None:
+        if rest[0] - 2 > right + 2:
+            grey[:, right + 2:rest[0] - 2] = round(float(np.median(grey[whole == 0])))  # (the emoji: read as a stray letter)
+        right = rest[1] + 1
+    grey = grey[:, max(left - NAME_ROOM, 0):right + NAME_ROOM]
     return mask, grey
 
 
