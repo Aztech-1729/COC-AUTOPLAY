@@ -130,7 +130,8 @@ internal static class Program
                 if (page == AppPage.AccountDetail && vm.SelectedAccountTile is null)
                 {
                     var sample = vm.LiveAccounts
-                        .OrderByDescending(static a => a.ActiveUpgradeRows.Count)
+                        .OrderByDescending(static a => a.Extras is not null)
+                        .ThenByDescending(static a => a.ActiveUpgradeRows.Count)
                         .ThenByDescending(static a => a.TotalAttacks)
                         .FirstOrDefault();
                     if (sample is not null)

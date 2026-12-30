@@ -55,6 +55,8 @@ def _make_bot(
 
 
 def test_init_no_stray_history_db_without_home(make_game, monkeypatch, tmp_path):
+    # Run from an empty cwd so a real repo-root history.db never masks regressions.
+    monkeypatch.chdir(tmp_path)
     # Default Config() has home=None -> no DB file even with a village_path lambda.
     missing_dir = tmp_path / "does_not_exist"
     bot, _, _ = _make_bot(make_game, monkeypatch, village_path=lambda _n: missing_dir / "village.json")

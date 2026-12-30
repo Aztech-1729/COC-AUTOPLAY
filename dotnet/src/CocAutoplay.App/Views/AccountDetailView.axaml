@@ -433,9 +433,9 @@
                     </ItemsControl>
 
                     <!-- Magic Items Full Chips -->
-                    <StackPanel IsVisible="{Binding HasMagicItemsFull}" Orientation="Horizontal" Spacing="5">
-                      <TextBlock Text="FULL:" FontSize="8.5" FontWeight="SemiBold" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#E78585" VerticalAlignment="Center" />
-                      <ItemsControl ItemsSource="{Binding MagicItemsFull}">
+                    <Grid IsVisible="{Binding HasMagicItemsFull}" ColumnDefinitions="Auto,*" ColumnSpacing="5">
+                      <TextBlock Grid.Column="0" Text="FULL:" FontSize="8.5" FontWeight="SemiBold" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#E78585" VerticalAlignment="Top" Margin="0,3,0,0" />
+                      <ItemsControl Grid.Column="1" ItemsSource="{Binding MagicItemsFull}">
                         <ItemsControl.ItemsPanel>
                           <ItemsPanelTemplate>
                             <WrapPanel Orientation="Horizontal" />
@@ -443,13 +443,13 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                           <DataTemplate x:DataType="x:String">
-                            <Border Background="#1FDB5B5B" BorderBrush="#55DB5B5B" BorderThickness="1" CornerRadius="3" Padding="5,1" Margin="0,0,4,2">
+                            <Border Background="#1FDB5B5B" BorderBrush="#55DB5B5B" BorderThickness="1" CornerRadius="3" Padding="5,1" Margin="0,0,4,3">
                               <TextBlock Text="{Binding}" FontSize="8.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#E78585" />
                             </Border>
                           </DataTemplate>
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>
-                    </StackPanel>
+                    </Grid>
 
                     <!-- Live Alerts Rows -->
                     <Border Background="#110F0D" BorderBrush="#26231F" BorderThickness="1" CornerRadius="5" Padding="7,3">
