@@ -182,3 +182,29 @@ public sealed class StrategyPresetViewModel : ViewModelBase
 
     public IBrush AccentBrush => new SolidColorBrush(Color.Parse(AccentHex));
 }
+
+public sealed class DiscoveredInstanceViewModel
+{
+    private static readonly IBrush RunningBg = new SolidColorBrush(Color.Parse("#2434D399"));
+    private static readonly IBrush RunningFg = new SolidColorBrush(Color.Parse("#6EE7B7"));
+    private static readonly IBrush StoppedBg = new SolidColorBrush(Color.Parse("#2464748B"));
+    private static readonly IBrush StoppedFg = new SolidColorBrush(Color.Parse("#CBD5E1"));
+
+    public required int Index { get; init; }
+    public required string Title { get; init; }
+    public required string Serial { get; init; }
+    public required bool IsRunning { get; init; }
+    public required int Pid { get; init; }
+    public required int Width { get; init; }
+    public required int Height { get; init; }
+    public required int Dpi { get; init; }
+
+    public string IndexLabel => $"#{Index}";
+    public string StateLabel => IsRunning ? "RUNNING" : "STOPPED";
+    public IBrush StateBackground => IsRunning ? RunningBg : StoppedBg;
+    public IBrush StateForeground => IsRunning ? RunningFg : StoppedFg;
+    public string ResolutionDisplay => Width > 0 && Height > 0
+        ? (Dpi > 0 ? $"{Width}×{Height} • {Dpi} DPI" : $"{Width}×{Height}")
+        : "—";
+    public string PidDisplay => IsRunning && Pid > 0 ? $"PID {Pid}" : "Idle";
+}

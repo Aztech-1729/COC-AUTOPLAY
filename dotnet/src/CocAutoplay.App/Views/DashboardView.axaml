@@ -39,7 +39,7 @@
           <Border Classes="pill" Background="#2438BDF8" BorderBrush="#5538BDF8" Padding="12,5">
             <TextBlock Text="{Binding SelectedPresetTitle}" FontSize="12" FontWeight="SemiBold" Foreground="#E0F2FE" />
           </Border>
-          <TextBlock Text="No live ADB invoked" FontSize="11" Foreground="#64748B" HorizontalAlignment="Right" />
+          <TextBlock Text="Read-only discovery • no ADB mutations" FontSize="11" Foreground="#64748B" HorizontalAlignment="Right" />
         </StackPanel>
       </Grid>
     </Border>
@@ -62,13 +62,18 @@
                   <Border Classes="glass-tile" Margin="0,0,0,8" Padding="12,10">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                       <StackPanel Spacing="2">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                          <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold" Foreground="#F1F5F9" />
-                          <Border Classes="pill" Padding="6,2" Background="{Binding HeroBadgeBackground}" BorderBrush="{Binding HeroBadgeBorder}">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                          <TextBlock Text="{Binding Name}"
+                                     FontSize="13.5"
+                                     FontWeight="SemiBold"
+                                     Foreground="#F1F5F9"
+                                     TextTrimming="CharacterEllipsis"
+                                     VerticalAlignment="Center" />
+                          <Border Grid.Column="1" Classes="pill" Padding="6,2" Background="{Binding HeroBadgeBackground}" BorderBrush="{Binding HeroBadgeBorder}">
                             <TextBlock Text="{Binding HeroBadgeText}" FontSize="9.5" FontWeight="Bold" Foreground="{Binding HeroBadgeForeground}" />
                           </Border>
-                        </StackPanel>
-                        <TextBlock Text="{Binding EmulatorLabel}" FontSize="11" Foreground="#94A3B8" />
+                        </Grid>
+                        <TextBlock Text="{Binding EmulatorLabel}" FontSize="11" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" />
                       </StackPanel>
                       <Border Grid.Column="1" Classes="pill" Padding="8,3" Background="{Binding StateBackground}" BorderBrush="Transparent">
                         <TextBlock Text="{Binding StateLabel}" FontSize="10" FontWeight="Bold" Foreground="{Binding StateForeground}" />
@@ -136,7 +141,7 @@
 
           <!-- 3 Radial Loot Gauges -->
           <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10" Margin="0,4,0,4">
-            <Border Grid.Column="0" Classes="glass-tile" Padding="8,14">
+            <Border Grid.Column="0" Classes="glass-tile" Padding="4,12">
               <controls:RadialLootGauge HorizontalAlignment="Center"
                                         Label="Gold"
                                         ValueDisplay="{Binding GoldGaugeText}"
@@ -144,7 +149,7 @@
                                         Fraction="{Binding GoldGaugeFraction}"
                                         AccentBrush="{StaticResource GoldBrush}" />
             </Border>
-            <Border Grid.Column="1" Classes="glass-tile" Padding="8,14">
+            <Border Grid.Column="1" Classes="glass-tile" Padding="4,12">
               <controls:RadialLootGauge HorizontalAlignment="Center"
                                         Label="Elixir"
                                         ValueDisplay="{Binding ElixirGaugeText}"
@@ -152,7 +157,7 @@
                                         Fraction="{Binding ElixirGaugeFraction}"
                                         AccentBrush="{StaticResource VioletBrush}" />
             </Border>
-            <Border Grid.Column="2" Classes="glass-tile" Padding="8,14">
+            <Border Grid.Column="2" Classes="glass-tile" Padding="4,12">
               <controls:RadialLootGauge HorizontalAlignment="Center"
                                         Label="Dark"
                                         ValueDisplay="{Binding DarkGaugeText}"
@@ -167,22 +172,22 @@
             <Border Grid.Column="0" Classes="glass-tile">
               <StackPanel Spacing="4">
                 <TextBlock Classes="kpi-label" Text="BATTLES RECORDED" />
-                <TextBlock Classes="kpi-value" Text="{Binding TotalBattlesText}" />
-                <TextBlock Text="{Binding TotalStarsHint}" FontSize="11.5" Foreground="#34D399" />
+                <TextBlock Classes="kpi-value" FontSize="22" Text="{Binding TotalBattlesText}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding TotalStarsHint}" FontSize="11.5" Foreground="#34D399" TextTrimming="CharacterEllipsis" />
               </StackPanel>
             </Border>
             <Border Grid.Column="1" Classes="glass-tile">
               <StackPanel Spacing="4">
                 <TextBlock Classes="kpi-label" Text="AVG DARK / RAID" />
-                <TextBlock Classes="kpi-value" Text="{Binding AvgDarkText}" Foreground="#7DD3FC" />
-                <TextBlock Text="From history.db" FontSize="11.5" Foreground="#94A3B8" />
+                <TextBlock Classes="kpi-value" FontSize="22" Text="{Binding AvgDarkText}" Foreground="#7DD3FC" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="From history.db" FontSize="11.5" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" />
               </StackPanel>
             </Border>
             <Border Grid.Column="2" Classes="glass-tile">
               <StackPanel Spacing="4">
                 <TextBlock Classes="kpi-label" Text="HERO HOLD" />
-                <TextBlock Classes="kpi-value" Text="{Binding HeroHoldStatusText}" Foreground="#C4B5FD" />
-                <TextBlock Text="Reserve gold safe" FontSize="11.5" Foreground="#94A3B8" />
+                <TextBlock Classes="kpi-value" FontSize="22" Text="{Binding HeroHoldStatusText}" Foreground="#C4B5FD" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="Reserve gold safe" FontSize="11.5" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" />
               </StackPanel>
             </Border>
           </Grid>

@@ -592,9 +592,25 @@ public sealed class OnnxDetector : IDisposable
             }
             catch (Exception) when (string.Equals(_executionProvider, DirectMlProvider, StringComparison.OrdinalIgnoreCase))
             {
-                // Fall back to CPU cleanly if DirectML hits a runtime driver/device failure.
-                _session.Dispose();
-                (_session, _executionProvider) = CreateSession(_modelPath, preferDirectMl: false, _directMlDeviceId, _intraOpThreads);
+                // Construct replacement CPU session BEFORE disposing the old DirectML session
+                // so a failed CPU fallback never leaves _session disposed.
+                (InferenceSession cpuSession, string cpuProvider) = CreateSession(
+                    _modelPath,
+                    preferDirectMl: false,
+                    _directMlDeviceId,
+                    _intraOpThreads);
+                InferenceSession oldSession = _session;
+                _session = cpuSession;
+                _executionProvider = cpuProvider;
+                try
+                {
+                    oldSession.Dispose();
+                }
+                catch
+                {
+                    // Best-effort cleanup of the failed DirectML session.
+                }
+
                 results = _session.Run(inputs);
             }
 

@@ -1,23 +1,44 @@
 using System.Collections.ObjectModel;
 using Avalonia.Media;
+using Avalonia.Threading;
 using CocAutoplay.App.Services;
+using CocAutoplay.Core;
 
 namespace CocAutoplay.App.ViewModels;
 
 public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 {
+    private static readonly IBrush EmeraldSoft = new SolidColorBrush(Color.Parse("#2434D399"));
+    private static readonly IBrush EmeraldBorder = new SolidColorBrush(Color.Parse("#5534D399"));
+    private static readonly IBrush EmeraldFg = new SolidColorBrush(Color.Parse("#6EE7B7"));
+    private static readonly IBrush CyanSoft = new SolidColorBrush(Color.Parse("#2438BDF8"));
+    private static readonly IBrush CyanBorder = new SolidColorBrush(Color.Parse("#5538BDF8"));
+    private static readonly IBrush CyanFg = new SolidColorBrush(Color.Parse("#7DD3FC"));
+    private static readonly IBrush GoldSoft = new SolidColorBrush(Color.Parse("#24FBBF24"));
+    private static readonly IBrush GoldBorder = new SolidColorBrush(Color.Parse("#55FBBF24"));
+    private static readonly IBrush GoldFg = new SolidColorBrush(Color.Parse("#FCD34D"));
+    private static readonly IBrush RoseSoft = new SolidColorBrush(Color.Parse("#24FB7185"));
+    private static readonly IBrush RoseBorder = new SolidColorBrush(Color.Parse("#66FB7185"));
+    private static readonly IBrush RoseFg = new SolidColorBrush(Color.Parse("#FDA4AF"));
+    private static readonly IBrush SlateSoft = new SolidColorBrush(Color.Parse("#2464748B"));
+    private static readonly IBrush SlateBorder = new SolidColorBrush(Color.Parse("#4494A3B8"));
+    private static readonly IBrush SlateFg = new SolidColorBrush(Color.Parse("#CBD5E1"));
+
     private readonly WorkspaceDataService _dataService;
     private readonly List<BattleRowViewModel> _allBattles = [];
+    private CancellationTokenSource? _discoveryCts;
+    private CancellationTokenSource? _benchmarkCts;
 
     private AppPage _activePage = AppPage.Dashboard;
     private string _botState = "Ready";
     private string _headerStatusText = "Idle — ready to run";
     private string _heroHeadline = "Ready to farm";
-    private string _heroDescription = "Aurora Glass console wired to local profiles and history.db. Start/Pause toggles simulated state only (no live ADB calls).";
+    private string _heroDescription = "Aurora Glass console wired to local profiles, history.db, read-only LDPlayer discovery, DirectML ONNX benchmark, and live FrameWatcher/RollingContext telemetry.";
     private string _selectedPresetTitle = "Hero-Only Dark Push";
     private string _historySearchText = string.Empty;
     private bool _heroOnlyMode = true;
     private bool _frameWatcherEnabled;
+    private string _frameWatcherLastInterruptLine = "Last interrupt: none";
     private string _copyMcpButtonText = "Copy Command";
 
     private long _sessionGold;
@@ -49,12 +70,28 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     private string _vlmEndpointDisplay = "Not configured (disabled — safe default)";
     private string _vlmModelDisplay = "Model: default (not set)";
     private string _vlmKeyPresenceDisplay = "API key env var: not set";
+
+    private bool _isDiscoveringLdPlayer;
+    private string _discoveryStatusBadgeText = "IDLE";
+    private string _discoveryStatusState = "idle";
+    private string _discoveryStatusMessage = "Click Discover LDPlayer to run a read-only ldconsole.exe list2 scan (never launches or modifies VMs).";
+    private string _discoveryConsolePathLine = string.Empty;
+
+    private bool _isBenchmarkRunning;
+    private string _benchmarkProviderBadgeText = "STANDBY";
+    private string _benchmarkBadgeState = "standby";
+    private string _benchmarkP50Text = "—";
+    private string _benchmarkP95Text = "—";
+    private string _benchmarkClassCountText = "—";
+    private string _benchmarkDetailLine = "Runs 1 warm-up + 5 timed v5_640.onnx frames on background Task.Run (skipped on startup/--smoke-test).";
+
     private bool _disposed;
 
     public Func<string, Task>? CopyToClipboardHandler { get; set; }
 
     public ObservableCollection<FarmCardViewModel> Farms { get; } = [];
     public ObservableCollection<FarmCardViewModel> FarmsPreview { get; } = [];
+    public ObservableCollection<DiscoveredInstanceViewModel> DiscoveredInstances { get; } = [];
     public ObservableCollection<StrategyPresetViewModel> StrategyPresets { get; } = [];
     public ObservableCollection<EventLogItemViewModel> EventLog { get; } = [];
     public ObservableCollection<BattleRowViewModel> FilteredBattles { get; } = [];
@@ -68,10 +105,14 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     public RelayCommand ClearLogCommand { get; }
     public RelayCommand AppendHeartbeatCommand { get; }
     public RelayCommand ReloadFarmsCommand { get; }
+    public RelayCommand DiscoverLdPlayerCommand { get; }
     public RelayCommand RefreshHistoryCommand { get; }
     public RelayCommand MovePriorityUpCommand { get; }
     public RelayCommand MovePriorityDownCommand { get; }
     public RelayCommand CopyMcpCommand { get; }
+    public RelayCommand RunBenchmarkCommand { get; }
+    public RelayCommand TestWatcherSignalCommand { get; }
+    public RelayCommand ClearWatcherInterruptCommand { get; }
 
     public MainWindowViewModel() : this(new WorkspaceDataService())
     {
@@ -80,6 +121,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     public MainWindowViewModel(WorkspaceDataService dataService)
     {
         _dataService = dataService;
+        _dataService.FrameWatcherInterrupt += OnFrameWatcherInterrupt;
 
         NavigateCommand = new RelayCommand(param =>
         {
@@ -104,6 +146,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             RecordEvent("ok", "console", "Manual heartbeat verified in RollingContext ring buffer.");
         });
         ReloadFarmsCommand = new RelayCommand(LoadFarms);
+        DiscoverLdPlayerCommand = new RelayCommand(() => _ = DiscoverLdPlayerAsync(), () => CanDiscoverLdPlayer);
         RefreshHistoryCommand = new RelayCommand(LoadHistory);
         MovePriorityUpCommand = new RelayCommand(param =>
         {
@@ -116,6 +159,9 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
                 MovePriority(item, 1);
         });
         CopyMcpCommand = new RelayCommand(() => _ = CopyMcpSnippetAsync());
+        RunBenchmarkCommand = new RelayCommand(() => _ = RunBenchmarkAsync(), () => CanRunBenchmark);
+        TestWatcherSignalCommand = new RelayCommand(SendTestWatcherSignal, () => CanTestWatcherSignal);
+        ClearWatcherInterruptCommand = new RelayCommand(ClearWatcherInterrupt, () => CanTestWatcherSignal);
 
         InitializePresets();
         InitializeUpgrades();
@@ -178,18 +224,18 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
     public IBrush StatusSoftBrush => BotState switch
     {
-        "Running" => new SolidColorBrush(Color.Parse("#2438BDF8")),
-        "Paused" => new SolidColorBrush(Color.Parse("#24FBBF24")),
-        "Stopped" => new SolidColorBrush(Color.Parse("#24FB7185")),
-        _ => new SolidColorBrush(Color.Parse("#2434D399"))
+        "Running" => CyanSoft,
+        "Paused" => GoldSoft,
+        "Stopped" => RoseSoft,
+        _ => EmeraldSoft
     };
 
     public IBrush StatusBorderBrush => BotState switch
     {
-        "Running" => new SolidColorBrush(Color.Parse("#6638BDF8")),
-        "Paused" => new SolidColorBrush(Color.Parse("#66FBBF24")),
-        "Stopped" => new SolidColorBrush(Color.Parse("#66FB7185")),
-        _ => new SolidColorBrush(Color.Parse("#6634D399"))
+        "Running" => CyanBorder,
+        "Paused" => GoldBorder,
+        "Stopped" => RoseBorder,
+        _ => EmeraldBorder
     };
 
     public string StartButtonText => BotState == "Running" ? "Running..." : BotState == "Paused" ? "Resume" : "Start";
@@ -226,7 +272,10 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         private set => SetProperty(ref _dbConnectionLine, value);
     }
 
-    public string WatcherBadgeLine => FrameWatcherEnabled ? "FrameWatcher: armed" : "FrameWatcher: standby";
+    public string WatcherBadgeLine => FrameWatcherEnabled
+        ? (_dataService.IsFrameWatcherRunning ? "FrameWatcher: running" : "FrameWatcher: armed")
+        : "FrameWatcher: standby";
+
     public string FarmsSourcePill
     {
         get => _farmsSourcePill;
@@ -239,6 +288,77 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
     public string FarmsSummaryCaption => $"{Farms.Count(f => f.IsEnabled)} of {Farms.Count} enabled • Toggle switches update view posture";
 
+    // LDPlayer read-only discovery properties
+    public bool IsDiscoveringLdPlayer
+    {
+        get => _isDiscoveringLdPlayer;
+        private set
+        {
+            if (!SetProperty(ref _isDiscoveringLdPlayer, value))
+                return;
+            OnPropertyChanged(nameof(CanDiscoverLdPlayer));
+            OnPropertyChanged(nameof(DiscoverLdPlayerButtonText));
+            DiscoverLdPlayerCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public bool CanDiscoverLdPlayer => !_isDiscoveringLdPlayer;
+    public string DiscoverLdPlayerButtonText => _isDiscoveringLdPlayer ? "Scanning..." : "Discover LDPlayer";
+
+    public string DiscoveryStatusBadgeText
+    {
+        get => _discoveryStatusBadgeText;
+        private set => SetProperty(ref _discoveryStatusBadgeText, value);
+    }
+
+    public IBrush DiscoveryBadgeBg => _discoveryStatusState switch
+    {
+        "found" => EmeraldSoft,
+        "scanning" => CyanSoft,
+        "error" => RoseSoft,
+        "empty" => GoldSoft,
+        _ => SlateSoft
+    };
+
+    public IBrush DiscoveryBadgeBorder => _discoveryStatusState switch
+    {
+        "found" => EmeraldBorder,
+        "scanning" => CyanBorder,
+        "error" => RoseBorder,
+        "empty" => GoldBorder,
+        _ => SlateBorder
+    };
+
+    public IBrush DiscoveryBadgeFg => _discoveryStatusState switch
+    {
+        "found" => EmeraldFg,
+        "scanning" => CyanFg,
+        "error" => RoseFg,
+        "empty" => GoldFg,
+        _ => SlateFg
+    };
+
+    public string DiscoveryStatusMessage
+    {
+        get => _discoveryStatusMessage;
+        private set => SetProperty(ref _discoveryStatusMessage, value);
+    }
+
+    public string DiscoveryConsolePathLine
+    {
+        get => _discoveryConsolePathLine;
+        private set
+        {
+            if (SetProperty(ref _discoveryConsolePathLine, value))
+                OnPropertyChanged(nameof(HasDiscoveryConsolePath));
+        }
+    }
+
+    public bool HasDiscoveryConsolePath => !string.IsNullOrWhiteSpace(_discoveryConsolePathLine);
+    public bool HasDiscoveredInstances => DiscoveredInstances.Count > 0;
+    public bool ShowDiscoveryEmptyMessage => DiscoveredInstances.Count == 0;
+
+    // Dashboard gauges & KPIs
     public string GoldGaugeText => FarmCardViewModel.FormatCompact((int)Math.Min(int.MaxValue, _sessionGold));
     public string ElixirGaugeText => FarmCardViewModel.FormatCompact((int)Math.Min(int.MaxValue, _sessionElixir));
     public string DarkGaugeText => FarmCardViewModel.FormatCompact((int)Math.Min(int.MaxValue, _sessionDark));
@@ -286,7 +406,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         private set => SetProperty(ref _lastAttackLoot, value);
     }
 
-    public string RollingCountCaption => $"{EventLog.Count} / 16 ring slots active";
+    public string RollingCountCaption => $"{EventLog.Count} / {CoreConstants.DefaultRollingLength} ring slots active";
 
     public string HistorySearchText
     {
@@ -335,14 +455,69 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
     public string VisionModelStatusLine { get => _visionModelStatusLine; private set => SetProperty(ref _visionModelStatusLine, value); }
     public string DirectMlBadgeText { get => _directMlBadgeText; private set => SetProperty(ref _directMlBadgeText, value); }
-    public IBrush DirectMlBadgeBg => _directMlReady ? new SolidColorBrush(Color.Parse("#2434D399")) : new SolidColorBrush(Color.Parse("#24FBBF24"));
-    public IBrush DirectMlBadgeBorder => _directMlReady ? new SolidColorBrush(Color.Parse("#5534D399")) : new SolidColorBrush(Color.Parse("#55FBBF24"));
-    public IBrush DirectMlBadgeFg => _directMlReady ? new SolidColorBrush(Color.Parse("#6EE7B7")) : new SolidColorBrush(Color.Parse("#FCD34D"));
+    public IBrush DirectMlBadgeBg => _directMlReady ? EmeraldSoft : GoldSoft;
+    public IBrush DirectMlBadgeBorder => _directMlReady ? EmeraldBorder : GoldBorder;
+    public IBrush DirectMlBadgeFg => _directMlReady ? EmeraldFg : GoldFg;
+
+    // DirectML ONNX benchmark properties
+    public bool IsBenchmarkRunning
+    {
+        get => _isBenchmarkRunning;
+        private set
+        {
+            if (!SetProperty(ref _isBenchmarkRunning, value))
+                return;
+            OnPropertyChanged(nameof(CanRunBenchmark));
+            OnPropertyChanged(nameof(BenchmarkButtonText));
+            RunBenchmarkCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public bool CanRunBenchmark => !_isBenchmarkRunning;
+    public string BenchmarkButtonText => _isBenchmarkRunning ? "Benchmarking..." : "Run 5-Frame Benchmark";
+
+    public string BenchmarkProviderBadgeText
+    {
+        get => _benchmarkProviderBadgeText;
+        private set => SetProperty(ref _benchmarkProviderBadgeText, value);
+    }
+
+    public IBrush BenchmarkBadgeBg => _benchmarkBadgeState switch
+    {
+        "dml" => EmeraldSoft,
+        "cpu" => GoldSoft,
+        "running" => CyanSoft,
+        "error" => RoseSoft,
+        _ => SlateSoft
+    };
+
+    public IBrush BenchmarkBadgeBorder => _benchmarkBadgeState switch
+    {
+        "dml" => EmeraldBorder,
+        "cpu" => GoldBorder,
+        "running" => CyanBorder,
+        "error" => RoseBorder,
+        _ => SlateBorder
+    };
+
+    public IBrush BenchmarkBadgeFg => _benchmarkBadgeState switch
+    {
+        "dml" => EmeraldFg,
+        "cpu" => GoldFg,
+        "running" => CyanFg,
+        "error" => RoseFg,
+        _ => SlateFg
+    };
+
+    public string BenchmarkP50Text { get => _benchmarkP50Text; private set => SetProperty(ref _benchmarkP50Text, value); }
+    public string BenchmarkP95Text { get => _benchmarkP95Text; private set => SetProperty(ref _benchmarkP95Text, value); }
+    public string BenchmarkClassCountText { get => _benchmarkClassCountText; private set => SetProperty(ref _benchmarkClassCountText, value); }
+    public string BenchmarkDetailLine { get => _benchmarkDetailLine; private set => SetProperty(ref _benchmarkDetailLine, value); }
 
     public string VlmBadgeText => _vlmConfigured ? "CONFIGURED" : "DISABLED (SAFE)";
-    public IBrush VlmBadgeBg => _vlmConfigured ? new SolidColorBrush(Color.Parse("#2438BDF8")) : new SolidColorBrush(Color.Parse("#2464748B"));
-    public IBrush VlmBadgeBorder => _vlmConfigured ? new SolidColorBrush(Color.Parse("#5538BDF8")) : new SolidColorBrush(Color.Parse("#4494A3B8"));
-    public IBrush VlmBadgeFg => _vlmConfigured ? new SolidColorBrush(Color.Parse("#7DD3FC")) : new SolidColorBrush(Color.Parse("#CBD5E1"));
+    public IBrush VlmBadgeBg => _vlmConfigured ? CyanSoft : SlateSoft;
+    public IBrush VlmBadgeBorder => _vlmConfigured ? CyanBorder : SlateBorder;
+    public IBrush VlmBadgeFg => _vlmConfigured ? CyanFg : SlateFg;
     public string VlmEndpointDisplay { get => _vlmEndpointDisplay; private set => SetProperty(ref _vlmEndpointDisplay, value); }
     public string VlmModelDisplay { get => _vlmModelDisplay; private set => SetProperty(ref _vlmModelDisplay, value); }
     public string VlmKeyPresenceDisplay { get => _vlmKeyPresenceDisplay; private set => SetProperty(ref _vlmKeyPresenceDisplay, value); }
@@ -357,21 +532,45 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         {
             if (!SetProperty(ref _frameWatcherEnabled, value))
                 return;
+
+            if (value)
+            {
+                _dataService.StartFrameWatcher();
+                RecordEvent("ok", "watcher",
+                    $"FrameWatcher loop started ({(int)WorkspaceDataService.WatcherPollInterval.TotalMilliseconds}ms interval; no ADB probes attached).");
+            }
+            else
+            {
+                _ = StopFrameWatcherSafeAsync();
+                FrameWatcherLastInterruptLine = "Last interrupt: none";
+                RecordEvent("info", "watcher", "FrameWatcher loop stopped and returned to standby.");
+            }
+
             OnPropertyChanged(nameof(WatcherBadgeLine));
             OnPropertyChanged(nameof(FrameWatcherBadgeText));
             OnPropertyChanged(nameof(FrameWatcherBadgeBg));
             OnPropertyChanged(nameof(FrameWatcherBadgeBorder));
             OnPropertyChanged(nameof(FrameWatcherBadgeFg));
-            RecordEvent("info", "watcher", value
-                ? "FrameWatcher toggle armed (foreground-only guard; idle until capture session attaches)."
-                : "FrameWatcher returned to standby.");
+            OnPropertyChanged(nameof(FrameWatcherLoopStatus));
+            OnPropertyChanged(nameof(CanTestWatcherSignal));
+            TestWatcherSignalCommand.RaiseCanExecuteChanged();
+            ClearWatcherInterruptCommand.RaiseCanExecuteChanged();
         }
     }
 
-    public string FrameWatcherBadgeText => FrameWatcherEnabled ? "ARMED" : "STANDBY";
-    public IBrush FrameWatcherBadgeBg => FrameWatcherEnabled ? new SolidColorBrush(Color.Parse("#2434D399")) : new SolidColorBrush(Color.Parse("#2464748B"));
-    public IBrush FrameWatcherBadgeBorder => FrameWatcherEnabled ? new SolidColorBrush(Color.Parse("#5534D399")) : new SolidColorBrush(Color.Parse("#4494A3B8"));
-    public IBrush FrameWatcherBadgeFg => FrameWatcherEnabled ? new SolidColorBrush(Color.Parse("#6EE7B7")) : new SolidColorBrush(Color.Parse("#CBD5E1"));
+    public bool CanTestWatcherSignal => FrameWatcherEnabled && !_disposed;
+    public string FrameWatcherBadgeText => FrameWatcherEnabled ? "RUNNING" : "STANDBY";
+    public IBrush FrameWatcherBadgeBg => FrameWatcherEnabled ? EmeraldSoft : SlateSoft;
+    public IBrush FrameWatcherBadgeBorder => FrameWatcherEnabled ? EmeraldBorder : SlateBorder;
+    public IBrush FrameWatcherBadgeFg => FrameWatcherEnabled ? EmeraldFg : SlateFg;
+    public string FrameWatcherLoopStatus => FrameWatcherEnabled
+        ? $"Loop: active ({(int)WorkspaceDataService.WatcherPollInterval.TotalMilliseconds}ms poll) • idle (no ADB capture)"
+        : "Loop: stopped (standby)";
+    public string FrameWatcherLastInterruptLine
+    {
+        get => _frameWatcherLastInterruptLine;
+        private set => SetProperty(ref _frameWatcherLastInterruptLine, value);
+    }
 
     private void InitializePresets()
     {
@@ -531,7 +730,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         BotState = "Running";
         HeaderStatusText = $"Active posture: {SelectedPresetTitle} (desktop preview)";
         HeroHeadline = "Telemetry active";
-        HeroDescription = "Monitoring RollingContext stream and local history.db. Live emulator/ADB execution remains safely decoupled from this desktop preview.";
+        HeroDescription = "Monitoring RollingContext stream, local history.db, and opt-in FrameWatcher loop. Emulator/ADB mutations remain decoupled.";
         RecordEvent("ok", "controller", $"Switched state to RUNNING ({SelectedPresetTitle}).");
     }
 
@@ -593,6 +792,222 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         FarmsSourcePill = result.SourceLabel;
         OnPropertyChanged(nameof(FarmsSummaryCaption));
         OnPropertyChanged(nameof(ActiveProfileLine));
+    }
+
+    private async Task DiscoverLdPlayerAsync()
+    {
+        if (_disposed || _isDiscoveringLdPlayer)
+            return;
+
+        _discoveryCts?.Cancel();
+        _discoveryCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        var token = cts.Token;
+        _discoveryCts = cts;
+
+        IsDiscoveringLdPlayer = true;
+        SetDiscoveryBadge("SCANNING", "scanning");
+        DiscoveryStatusMessage = "Running read-only ldconsole.exe list2 scan...";
+        HeaderStatusText = "Discovering LDPlayer instances (read-only)...";
+        RecordEvent("info", "ldplayer", "Started read-only LDPlayer discovery (ldconsole.exe list2).");
+
+        try
+        {
+            var result = await _dataService.DiscoverLdPlayerInstancesAsync(token);
+            if (_disposed || token.IsCancellationRequested)
+                return;
+
+            PostToUi(() =>
+            {
+                DiscoveredInstances.Clear();
+                foreach (var inst in result.Instances)
+                {
+                    DiscoveredInstances.Add(new DiscoveredInstanceViewModel
+                    {
+                        Index = inst.Index,
+                        Title = string.IsNullOrWhiteSpace(inst.Title) ? $"LDPlayer {inst.Index}" : inst.Title,
+                        Serial = inst.Serial,
+                        IsRunning = inst.IsRunning,
+                        Pid = inst.Pid,
+                        Width = inst.Width,
+                        Height = inst.Height,
+                        Dpi = inst.Dpi
+                    });
+                }
+
+                OnPropertyChanged(nameof(HasDiscoveredInstances));
+                OnPropertyChanged(nameof(ShowDiscoveryEmptyMessage));
+
+                DiscoveryConsolePathLine = result.ConsoleFound && !string.IsNullOrWhiteSpace(result.ConsolePath)
+                    ? result.ConsolePath
+                    : string.Empty;
+                DiscoveryStatusMessage = result.StatusMessage;
+
+                if (result.Failed)
+                {
+                    SetDiscoveryBadge("ERROR", "error");
+                    HeaderStatusText = "LDPlayer discovery failed";
+                    RecordEvent("error", "ldplayer", result.StatusMessage);
+                }
+                else if (result.Instances.Count > 0)
+                {
+                    SetDiscoveryBadge($"FOUND {result.Instances.Count}", "found");
+                    HeaderStatusText = $"Discovered {result.Instances.Count} LDPlayer instance(s)";
+                    RecordEvent("ok", "ldplayer", result.StatusMessage);
+                }
+                else
+                {
+                    SetDiscoveryBadge("NOT FOUND", "empty");
+                    HeaderStatusText = "No LDPlayer instances detected";
+                    RecordEvent("info", "ldplayer", result.StatusMessage);
+                }
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            // Disposed or superseded by a newer scan.
+        }
+        finally
+        {
+            if (!_disposed)
+            {
+                PostToUi(() => IsDiscoveringLdPlayer = false);
+            }
+        }
+    }
+
+    private async Task RunBenchmarkAsync()
+    {
+        if (_disposed || _isBenchmarkRunning)
+            return;
+
+        _benchmarkCts?.Cancel();
+        _benchmarkCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        var token = cts.Token;
+        _benchmarkCts = cts;
+
+        IsBenchmarkRunning = true;
+        SetBenchmarkBadge("RUNNING", "running");
+        BenchmarkP50Text = "—";
+        BenchmarkP95Text = "—";
+        BenchmarkClassCountText = "—";
+        BenchmarkDetailLine = "Loading v5_640.onnx and running 1 warm-up + 5 timed frames on background Task.Run...";
+        HeaderStatusText = "Running DirectML ONNX benchmark...";
+        RecordEvent("info", "vision", "Started DirectML ONNX benchmark (v5_640.onnx, 1 warm-up + 5 frames).");
+
+        try
+        {
+            var result = await _dataService.RunVisionBenchmarkAsync(token);
+            if (_disposed || token.IsCancellationRequested)
+                return;
+
+            PostToUi(() =>
+            {
+                BenchmarkDetailLine = result.SummaryMessage;
+                BenchmarkClassCountText = result.ClassCount > 0 ? result.ClassCount.ToString() : "—";
+
+                if (result.Success)
+                {
+                    var isDml = string.Equals(result.Provider, "DmlExecutionProvider", StringComparison.OrdinalIgnoreCase);
+                    SetBenchmarkBadge(result.Provider, isDml ? "dml" : "cpu");
+                    BenchmarkP50Text = $"{result.P50Ms:0.0} ms";
+                    BenchmarkP95Text = $"{result.P95Ms:0.0} ms";
+                    VisionModelStatusLine = $"v5_640.onnx • {result.Provider} • {result.ClassCount} classes ({result.InputWidth}×{result.InputHeight})";
+                    HeaderStatusText = $"Benchmark done: {result.Provider} p50 {result.P50Ms:0.0}ms / p95 {result.P95Ms:0.0}ms";
+                    RecordEvent("ok", "vision",
+                        $"ONNX benchmark complete: {result.Provider} | p50={result.P50Ms:0.0}ms | p95={result.P95Ms:0.0}ms | classes={result.ClassCount}.");
+                }
+                else
+                {
+                    var state = string.Equals(result.Provider, "Unavailable", StringComparison.OrdinalIgnoreCase) ? "standby" : "error";
+                    SetBenchmarkBadge(result.Provider.ToUpperInvariant(), state);
+                    BenchmarkP50Text = "—";
+                    BenchmarkP95Text = "—";
+                    HeaderStatusText = "ONNX benchmark unavailable";
+                    RecordEvent("error", "vision", result.SummaryMessage);
+                }
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            // Disposed or superseded by a newer benchmark.
+        }
+        finally
+        {
+            if (!_disposed)
+            {
+                PostToUi(() => IsBenchmarkRunning = false);
+            }
+        }
+    }
+
+    private void SendTestWatcherSignal()
+    {
+        if (!_dataService.TriggerTestWatcherSignal())
+        {
+            RecordEvent("info", "watcher", "FrameWatcher is not running; enable toggle first.");
+        }
+    }
+
+    private void ClearWatcherInterrupt()
+    {
+        _dataService.ClearWatcherInterrupt();
+        FrameWatcherLastInterruptLine = "Last interrupt: none";
+        RecordEvent("info", "watcher", "Cleared FrameWatcher interrupt latch.");
+    }
+
+    private void OnFrameWatcherInterrupt(InterruptEvent ev)
+    {
+        if (_disposed)
+            return;
+
+        PostToUi(() =>
+        {
+            FrameWatcherLastInterruptLine = $"Last interrupt: [{ev.Kind}] {ev.Reason}";
+            RefreshEventLogView();
+        });
+    }
+
+    private async Task StopFrameWatcherSafeAsync()
+    {
+        try
+        {
+            await _dataService.StopFrameWatcherAsync();
+            if (!_disposed)
+            {
+                PostToUi(() =>
+                {
+                    OnPropertyChanged(nameof(WatcherBadgeLine));
+                    OnPropertyChanged(nameof(FrameWatcherLoopStatus));
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_disposed)
+            {
+                RecordEvent("error", "watcher", $"FrameWatcher stop error: {ex.GetType().Name}");
+            }
+        }
+    }
+
+    private void SetDiscoveryBadge(string text, string state)
+    {
+        _discoveryStatusState = state;
+        DiscoveryStatusBadgeText = text;
+        OnPropertyChanged(nameof(DiscoveryBadgeBg));
+        OnPropertyChanged(nameof(DiscoveryBadgeBorder));
+        OnPropertyChanged(nameof(DiscoveryBadgeFg));
+    }
+
+    private void SetBenchmarkBadge(string text, string state)
+    {
+        _benchmarkBadgeState = state;
+        BenchmarkProviderBadgeText = text;
+        OnPropertyChanged(nameof(BenchmarkBadgeBg));
+        OnPropertyChanged(nameof(BenchmarkBadgeBorder));
+        OnPropertyChanged(nameof(BenchmarkBadgeFg));
     }
 
     private void LoadHistory()
@@ -691,7 +1106,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     private void RecordEvent(string kind, string farm, string message)
     {
         _dataService.AppendEvent(kind, farm, message);
-        RefreshEventLogView();
+        PostToUi(RefreshEventLogView);
     }
 
     private void RefreshEventLogView()
@@ -712,13 +1127,23 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
                 CopyMcpButtonText = "Copied!";
                 RecordEvent("ok", "mcp", "Copied stdio command: python -m farmbot mcp");
                 await Task.Delay(1600);
-                CopyMcpButtonText = "Copy Command";
+                if (!_disposed)
+                    CopyMcpButtonText = "Copy Command";
             }
         }
         catch (Exception ex)
         {
-            RecordEvent("error", "mcp", $"Clipboard copy failed: {ex.GetType().Name}");
+            if (!_disposed)
+                RecordEvent("error", "mcp", $"Clipboard copy failed: {ex.GetType().Name}");
         }
+    }
+
+    private static void PostToUi(Action action)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+            action();
+        else
+            Dispatcher.UIThread.Post(action);
     }
 
     public void Dispose()
@@ -726,6 +1151,17 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         if (_disposed)
             return;
         _disposed = true;
+
+        _dataService.FrameWatcherInterrupt -= OnFrameWatcherInterrupt;
+
+        _discoveryCts?.Cancel();
+        _discoveryCts?.Dispose();
+        _discoveryCts = null;
+
+        _benchmarkCts?.Cancel();
+        _benchmarkCts?.Dispose();
+        _benchmarkCts = null;
+
         _dataService.Dispose();
     }
 }

@@ -2,49 +2,49 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="CocAutoplay.App.Controls.RadialLootGauge"
              x:Name="Root"
-             Width="140"
-             Height="156">
+             Width="118"
+             Height="142">
   <StackPanel Spacing="6" HorizontalAlignment="Center">
-    <Grid Width="120" Height="120" HorizontalAlignment="Center">
+    <Grid Width="104" Height="104" HorizontalAlignment="Center">
       <!-- Track Arc (270 deg sweep, open at bottom) -->
-      <Arc Width="108"
-           Height="108"
+      <Arc Width="94"
+           Height="94"
            HorizontalAlignment="Center"
            VerticalAlignment="Center"
            StartAngle="135"
            SweepAngle="270"
            Stroke="#2E94A3B8"
-           StrokeThickness="9"
+           StrokeThickness="8.5"
            StrokeLineCap="Round" />
 
       <!-- Soft Outer Glow Arc -->
       <Arc x:Name="GlowArc"
-           Width="108"
-           Height="108"
+           Width="94"
+           Height="94"
            HorizontalAlignment="Center"
            VerticalAlignment="Center"
            StartAngle="135"
            SweepAngle="0"
-           StrokeThickness="14"
+           StrokeThickness="13"
            StrokeLineCap="Round"
            Opacity="0.24" />
 
       <!-- Active Value Arc -->
       <Arc x:Name="ValueArc"
-           Width="108"
-           Height="108"
+           Width="94"
+           Height="94"
            HorizontalAlignment="Center"
            VerticalAlignment="Center"
            StartAngle="135"
            SweepAngle="0"
-           StrokeThickness="9"
+           StrokeThickness="8.5"
            StrokeLineCap="Round" />
 
       <!-- Center Readout -->
       <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="1">
         <TextBlock x:Name="ValueText"
                    Text="0"
-                   FontSize="20"
+                   FontSize="17"
                    FontWeight="Bold"
                    Foreground="#F8FAFC"
                    HorizontalAlignment="Center" />

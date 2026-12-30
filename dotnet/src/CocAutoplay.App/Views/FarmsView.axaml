@@ -14,9 +14,77 @@
         <Border Classes="pill" Background="#2038BDF8" BorderBrush="#4438BDF8">
           <TextBlock Text="{Binding FarmsSourcePill}" FontSize="11.5" FontWeight="SemiBold" Foreground="#7DD3FC" />
         </Border>
+        <Button Classes="cta-primary"
+                Content="{Binding DiscoverLdPlayerButtonText}"
+                IsEnabled="{Binding CanDiscoverLdPlayer}"
+                Command="{Binding DiscoverLdPlayerCommand}" />
         <Button Classes="glass-btn" Content="Reload Profiles" Command="{Binding ReloadFarmsCommand}" />
       </StackPanel>
     </Grid>
+
+    <!-- Live Read-Only LDPlayer Discovery Card -->
+    <Border Classes="glass-card" Padding="18,14">
+      <StackPanel Spacing="10">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <StackPanel Spacing="2">
+            <WrapPanel Orientation="Horizontal">
+              <TextBlock Classes="card-title" Text="LDPlayer Discovery (Read-Only)" VerticalAlignment="Center" Margin="0,0,10,2" />
+              <Border Classes="pill" Background="{Binding DiscoveryBadgeBg}" BorderBrush="{Binding DiscoveryBadgeBorder}" Margin="0,0,0,2">
+                <TextBlock Text="{Binding DiscoveryStatusBadgeText}" FontSize="10.5" FontWeight="Bold" Foreground="{Binding DiscoveryBadgeFg}" />
+              </Border>
+            </WrapPanel>
+            <TextBlock Text="{Binding DiscoveryStatusMessage}" FontSize="12.5" Foreground="#CBD5E1" TextWrapping="Wrap" />
+            <TextBlock IsVisible="{Binding HasDiscoveryConsolePath}"
+                       Text="{Binding DiscoveryConsolePathLine}"
+                       FontSize="11"
+                       FontFamily="Consolas, monospace"
+                       Foreground="#64748B"
+                       TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </Grid>
+
+        <ItemsControl IsVisible="{Binding HasDiscoveredInstances}" ItemsSource="{Binding DiscoveredInstances}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:DiscoveredInstanceViewModel">
+              <Border Classes="glass-tile" Width="280" Margin="0,0,10,10" Padding="12,10">
+                <StackPanel Spacing="5">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                    <Border Classes="pill" Padding="6,2" Background="#2038BDF8" BorderBrush="#4438BDF8">
+                      <TextBlock Text="{Binding IndexLabel}" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" />
+                    </Border>
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding Title}"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="#F8FAFC"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+                    <Border Grid.Column="2" Classes="pill" Padding="7,2" Background="{Binding StateBackground}" BorderBrush="Transparent">
+                      <TextBlock Text="{Binding StateLabel}" FontSize="9.5" FontWeight="Bold" Foreground="{Binding StateForeground}" />
+                    </Border>
+                  </Grid>
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBlock Text="{Binding Serial}" FontSize="11.5" FontFamily="Consolas, monospace" Foreground="#94A3B8" />
+                    <TextBlock Grid.Column="1" Text="{Binding PidDisplay}" FontSize="11" Foreground="#64748B" />
+                  </Grid>
+                  <TextBlock Text="{Binding ResolutionDisplay}" FontSize="11" Foreground="#CBD5E1" />
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <TextBlock IsVisible="{Binding ShowDiscoveryEmptyMessage}"
+                   Text="Uses ldconsole.exe list2 only — never launches, stops, restarts VMs, or runs adb kill-server."
+                   FontSize="11.5"
+                   Foreground="#64748B" />
+      </StackPanel>
+    </Border>
 
     <!-- Farm Cards Grid -->
     <ItemsControl ItemsSource="{Binding Farms}">
@@ -74,18 +142,19 @@
               </Grid>
 
               <!-- Footer Metadata -->
-              <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Orientation="Horizontal" Spacing="10">
-                  <TextBlock Text="{Binding ActiveStrategy}" FontSize="12" Foreground="#CBD5E1" />
-                  <TextBlock Text="•" FontSize="12" Foreground="#475569" />
-                  <TextBlock Text="{Binding SourceBadge}" FontSize="12" Foreground="#94A3B8" />
-                </StackPanel>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <TextBlock FontSize="12" Foreground="#CBD5E1" TextWrapping="Wrap">
+                  <Run Text="{Binding ActiveStrategy}" />
+                  <Run Text="  •  " Foreground="#475569" />
+                  <Run Text="{Binding SourceBadge}" Foreground="#94A3B8" />
+                </TextBlock>
                 <TextBlock Grid.Column="1"
                            IsVisible="{Binding PauseWhenIdle}"
                            Text="Pause when idle"
                            FontSize="11.5"
                            FontWeight="SemiBold"
-                           Foreground="#34D399" />
+                           Foreground="#34D399"
+                           VerticalAlignment="Center" />
               </Grid>
             </StackPanel>
           </Border>
