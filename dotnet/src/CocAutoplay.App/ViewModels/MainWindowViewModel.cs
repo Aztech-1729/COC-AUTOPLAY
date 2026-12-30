@@ -210,7 +210,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
         LoadHistory();
         InitializeLiveCenter(enableLivePolling);
 
-        RecordEvent("ready", "system", "Forged Clash Pro Command Center initialized (.NET 10 + Avalonia 11).");
+        RecordEvent("ready", "system", "Desktop ready (.NET 10, Avalonia 11).");
         if (Farms.Count > 0)
             RecordEvent("info", "profiles", $"Loaded {Farms.Count} farm card(s) ({FarmsSourcePill}).");
         RecordEvent("info", "history", _dbConnectionLine);
@@ -229,8 +229,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
             OnPropertyChanged(nameof(IsHistoryActive));
             OnPropertyChanged(nameof(IsUpgradesActive));
             OnPropertyChanged(nameof(IsSettingsActive));
+            OnPropertyChanged(nameof(ActivePageTitle));
         }
     }
+
+    public string ActivePageTitle => ActivePage switch
+    {
+        AppPage.Dashboard => "Overview",
+        AppPage.Live => "Live Video",
+        AppPage.Farms => "Farms & Diagnostics",
+        AppPage.History => "History & Logs",
+        AppPage.Upgrades => "Upgrades",
+        AppPage.Settings => "Settings",
+        _ => "Overview"
+    };
 
     public bool IsDashboardActive => ActivePage == AppPage.Dashboard;
     public bool IsLiveActive => ActivePage == AppPage.Live;
@@ -262,10 +274,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
 
     public string StatusBadgeText => BotState.ToUpperInvariant();
 
-    private static readonly IBrush RunningAccentBrush = new SolidColorBrush(Color.Parse("#F5B935"));
-    private static readonly IBrush PausedAccentBrush = new SolidColorBrush(Color.Parse("#FBBF24"));
-    private static readonly IBrush StoppedAccentBrush = new SolidColorBrush(Color.Parse("#FB7185"));
-    private static readonly IBrush ReadyAccentBrush = new SolidColorBrush(Color.Parse("#4ADE80"));
+    private static readonly IBrush RunningAccentBrush = new SolidColorBrush(Color.Parse("#E0AC3A"));
+    private static readonly IBrush PausedAccentBrush = new SolidColorBrush(Color.Parse("#D99A2E"));
+    private static readonly IBrush StoppedAccentBrush = new SolidColorBrush(Color.Parse("#DB5B5B"));
+    private static readonly IBrush ReadyAccentBrush = new SolidColorBrush(Color.Parse("#3FB968"));
 
     public IBrush StatusAccentBrush => BotState switch
     {
@@ -431,9 +443,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
     public string GoldGaugeText => FarmCardViewModel.FormatLootCompact(_sessionGold);
     public string ElixirGaugeText => FarmCardViewModel.FormatLootCompact(_sessionElixir);
     public string DarkGaugeText => FarmCardViewModel.FormatLootCompact(_sessionDark);
-    public string GoldGaugeSubtitle => _sessionGold > 0 ? $"{_sessionGold:N0} total" : "Target 12M";
-    public string ElixirGaugeSubtitle => _sessionElixir > 0 ? $"{_sessionElixir:N0} total" : "Target 12M";
-    public string DarkGaugeSubtitle => _sessionDark > 0 ? $"{_sessionDark:N0} total" : "Target 180k";
+    public string GoldGaugeSubtitle => _sessionGold > 0 ? $"{_sessionGold.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} total" : "Target 12M";
+    public string ElixirGaugeSubtitle => _sessionElixir > 0 ? $"{_sessionElixir.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} total" : "Target 12M";
+    public string DarkGaugeSubtitle => _sessionDark > 0 ? $"{_sessionDark.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} total" : "Target 180k";
     public double GoldGaugeFraction => _goldFraction;
     public double ElixirGaugeFraction => _elixirFraction;
     public double DarkGaugeFraction => _darkFraction;
@@ -571,7 +583,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
     }
 
     public bool CanRunBenchmark => !_isBenchmarkRunning;
-    public string BenchmarkButtonText => _isBenchmarkRunning ? "Benchmarking..." : "Run 5-Frame Benchmark";
+    public string BenchmarkButtonText => _isBenchmarkRunning ? "Benchmarking..." : "Run Benchmark";
 
     public string BenchmarkProviderBadgeText
     {

@@ -6,21 +6,21 @@ namespace CocAutoplay.App.ViewModels;
 
 public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
 {
-    private static readonly IBrush OnlineBg = new SolidColorBrush(Color.Parse("#2434D399"));
-    private static readonly IBrush OnlineBorder = new SolidColorBrush(Color.Parse("#6634D399"));
-    private static readonly IBrush OnlineFg = new SolidColorBrush(Color.Parse("#6EE7B7"));
-    private static readonly IBrush AttackBg = new SolidColorBrush(Color.Parse("#2938BDF8"));
-    private static readonly IBrush AttackBorder = new SolidColorBrush(Color.Parse("#8038BDF8"));
-    private static readonly IBrush AttackFg = new SolidColorBrush(Color.Parse("#7DD3FC"));
-    private static readonly IBrush WarnBg = new SolidColorBrush(Color.Parse("#24FBBF24"));
-    private static readonly IBrush WarnBorder = new SolidColorBrush(Color.Parse("#66FBBF24"));
-    private static readonly IBrush WarnFg = new SolidColorBrush(Color.Parse("#FCD34D"));
-    private static readonly IBrush ErrBg = new SolidColorBrush(Color.Parse("#29FB7185"));
-    private static readonly IBrush ErrBorder = new SolidColorBrush(Color.Parse("#80FB7185"));
-    private static readonly IBrush ErrFg = new SolidColorBrush(Color.Parse("#FDA4AF"));
-    private static readonly IBrush OfflineBg = new SolidColorBrush(Color.Parse("#2464748B"));
-    private static readonly IBrush OfflineBorder = new SolidColorBrush(Color.Parse("#4494A3B8"));
-    private static readonly IBrush OfflineFg = new SolidColorBrush(Color.Parse("#CBD5E1"));
+    private static readonly IBrush OnlineBg = new SolidColorBrush(Color.Parse("#193FB968"));
+    private static readonly IBrush OnlineBorder = new SolidColorBrush(Color.Parse("#443FB968"));
+    private static readonly IBrush OnlineFg = new SolidColorBrush(Color.Parse("#6ED290"));
+    private static readonly IBrush AttackBg = new SolidColorBrush(Color.Parse("#1FE0AC3A"));
+    private static readonly IBrush AttackBorder = new SolidColorBrush(Color.Parse("#55E0AC3A"));
+    private static readonly IBrush AttackFg = new SolidColorBrush(Color.Parse("#E8BC54"));
+    private static readonly IBrush WarnBg = new SolidColorBrush(Color.Parse("#1FDC9A2E"));
+    private static readonly IBrush WarnBorder = new SolidColorBrush(Color.Parse("#4DDC9A2E"));
+    private static readonly IBrush WarnFg = new SolidColorBrush(Color.Parse("#E4B055"));
+    private static readonly IBrush ErrBg = new SolidColorBrush(Color.Parse("#1FDB5B5B"));
+    private static readonly IBrush ErrBorder = new SolidColorBrush(Color.Parse("#55DB5B5B"));
+    private static readonly IBrush ErrFg = new SolidColorBrush(Color.Parse("#E78585"));
+    private static readonly IBrush OfflineBg = new SolidColorBrush(Color.Parse("#1C1915"));
+    private static readonly IBrush OfflineBorder = new SolidColorBrush(Color.Parse("#2E2924"));
+    private static readonly IBrush OfflineFg = new SolidColorBrush(Color.Parse("#8C8277"));
 
     private bool _vmRunning;
     private int _vmPid = -1;
@@ -45,7 +45,10 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     private string _heroesCompact = "No village snapshot";
     private string _upgradableSummary = "—";
     private string _nextUpgradeLine = "No active timers";
+    private string _sidebarNextShort = "Idle";
     private string _exportAgeLine = "—";
+    private string _activeBreakdownLabel = "0 active";
+    private string _overflowTimersNote = string.Empty;
     private int _issueCount;
     private Bitmap? _liveFrame;
     private string _streamMeta = "Standby";
@@ -198,17 +201,27 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     public string HeroesCompact { get => _heroesCompact; set => SetProperty(ref _heroesCompact, value); }
     public string UpgradableSummary { get => _upgradableSummary; set => SetProperty(ref _upgradableSummary, value); }
     public string NextUpgradeLine { get => _nextUpgradeLine; set => SetProperty(ref _nextUpgradeLine, value); }
+    public string SidebarNextShort { get => _sidebarNextShort; set => SetProperty(ref _sidebarNextShort, value); }
     public string ExportAgeLine { get => _exportAgeLine; set => SetProperty(ref _exportAgeLine, value); }
+    public string ActiveBreakdownLabel { get => _activeBreakdownLabel; set => SetProperty(ref _activeBreakdownLabel, value); }
+    public string OverflowTimersNote { get => _overflowTimersNote; set => SetProperty(ref _overflowTimersNote, value); }
+    public bool HasOverflowTimers => !string.IsNullOrEmpty(_overflowTimersNote);
     public int IssueCount { get => _issueCount; set { if (SetProperty(ref _issueCount, value)) OnPropertyChanged(nameof(HasIssues)); } }
     public bool HasActiveUpgradeRows => ActiveUpgradeRows.Count > 0;
     public bool HasNoActiveUpgradeRows => ActiveUpgradeRows.Count == 0;
-    public string TotalTimersBadge => $"{ActiveUpgradeRows.Count} live";
+    public string TotalTimersBadge => ActiveUpgradeRows.Count == 1 ? "1 timer" : $"{ActiveUpgradeRows.Count} timers";
 
     public void NotifyUpgradeRowsChanged()
     {
+        var nonHelper = ActiveUpgradeRows.Count(static r => !r.IsHelperCooldown);
+        var helpers = ActiveUpgradeRows.Count(static r => r.IsHelperCooldown);
+        ActiveBreakdownLabel = helpers > 0 ? $"{nonHelper} active · {helpers} helper" : $"{nonHelper} active";
+        OverflowTimersNote = ActiveUpgradeRows.Count > 5 ? $"+{ActiveUpgradeRows.Count - 5} more below (scroll)" : string.Empty;
         OnPropertyChanged(nameof(HasActiveUpgradeRows));
         OnPropertyChanged(nameof(HasNoActiveUpgradeRows));
         OnPropertyChanged(nameof(TotalTimersBadge));
+        OnPropertyChanged(nameof(UpgradesCompact));
+        OnPropertyChanged(nameof(HasOverflowTimers));
     }
 
     public void TickUpgrades(DateTimeOffset nowUtc)
@@ -222,11 +235,20 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
         }
 
         if (soonest is not null)
-            NextUpgradeLine = $"Next: {LiveTelemetryServiceShort(soonest.Name)} {soonest.CurrentLevel}→{soonest.TargetLevel} • {soonest.RemainingDisplay}";
+        {
+            NextUpgradeLine = $"Next: {LiveTelemetryServiceShort(soonest.Name)} {soonest.CurrentLevel}→{soonest.TargetLevel} · {soonest.RemainingDisplay}";
+            SidebarNextShort = $"{LiveTelemetryServiceShort(soonest.Name)} {soonest.RemainingDisplay}";
+        }
         else if (ActiveUpgradeRows.Any(static r => r.IsDone && !r.IsHelperCooldown))
-            NextUpgradeLine = "Upgrade finished — builder ready!";
+        {
+            NextUpgradeLine = "Upgrade finished — builder ready";
+            SidebarNextShort = "Ready";
+        }
         else
+        {
             NextUpgradeLine = "No active timers";
+            SidebarNextShort = "No timers";
+        }
     }
 
     private static string LiveTelemetryServiceShort(string name) => name switch
@@ -333,7 +355,7 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     public string StoragesCompact => (GoldBefore > 0 || ElixirBefore > 0 || DarkBefore > 0)
         ? $"{FarmCardViewModel.FormatLootCompact(GoldBefore)} G • {FarmCardViewModel.FormatLootCompact(ElixirBefore)} E • {FarmCardViewModel.FormatLootCompact(DarkBefore)} D"
         : "No storage snapshot";
-    public string UpgradesCompact => $"{ActiveUpgrades} upgrading";
+    public string UpgradesCompact => ActiveUpgradeRows.Count > 0 ? ActiveBreakdownLabel : $"{ActiveUpgrades} active";
 
     public void Dispose()
     {
@@ -347,15 +369,15 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
 
 public sealed class DiagnosticIssueViewModel
 {
-    private static readonly IBrush ErrBg = new SolidColorBrush(Color.Parse("#26FB7185"));
-    private static readonly IBrush ErrBorder = new SolidColorBrush(Color.Parse("#66FB7185"));
-    private static readonly IBrush ErrFg = new SolidColorBrush(Color.Parse("#FDA4AF"));
-    private static readonly IBrush WarnBg = new SolidColorBrush(Color.Parse("#26FBBF24"));
-    private static readonly IBrush WarnBorder = new SolidColorBrush(Color.Parse("#66FBBF24"));
-    private static readonly IBrush WarnFg = new SolidColorBrush(Color.Parse("#FCD34D"));
-    private static readonly IBrush InfoBg = new SolidColorBrush(Color.Parse("#2238BDF8"));
-    private static readonly IBrush InfoBorder = new SolidColorBrush(Color.Parse("#5538BDF8"));
-    private static readonly IBrush InfoFg = new SolidColorBrush(Color.Parse("#7DD3FC"));
+    private static readonly IBrush ErrBg = new SolidColorBrush(Color.Parse("#1FDB5B5B"));
+    private static readonly IBrush ErrBorder = new SolidColorBrush(Color.Parse("#55DB5B5B"));
+    private static readonly IBrush ErrFg = new SolidColorBrush(Color.Parse("#E78585"));
+    private static readonly IBrush WarnBg = new SolidColorBrush(Color.Parse("#1FDC9A2E"));
+    private static readonly IBrush WarnBorder = new SolidColorBrush(Color.Parse("#4DDC9A2E"));
+    private static readonly IBrush WarnFg = new SolidColorBrush(Color.Parse("#E4B055"));
+    private static readonly IBrush InfoBg = new SolidColorBrush(Color.Parse("#1E1B17"));
+    private static readonly IBrush InfoBorder = new SolidColorBrush(Color.Parse("#36312B"));
+    private static readonly IBrush InfoFg = new SolidColorBrush(Color.Parse("#B5ABA0"));
 
     public required string Severity { get; init; }
     public required string AccountName { get; init; }

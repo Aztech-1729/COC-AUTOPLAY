@@ -2,76 +2,74 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="CocAutoplay.App.Controls.RadialLootGauge"
              x:Name="Root"
-             Width="112"
-             Height="134">
-  <StackPanel Spacing="5" HorizontalAlignment="Center">
-    <Grid Width="96" Height="96" HorizontalAlignment="Center">
-      <!-- Track Arc (270 deg sweep, open at bottom) -->
-      <Arc Width="86"
-           Height="86"
-           HorizontalAlignment="Center"
-           VerticalAlignment="Center"
-           StartAngle="135"
-           SweepAngle="270"
-           Stroke="#33D4A359"
-           StrokeThickness="8"
-           StrokeLineCap="Round" />
+             Width="106"
+             Height="126">
+  <StackPanel Spacing="6" HorizontalAlignment="Center">
+    <Grid Width="92" Height="92" HorizontalAlignment="Center">
+      <!-- Subtle inner guide ring -->
+      <Ellipse Width="68"
+               Height="68"
+               Stroke="#1F1C18"
+               StrokeThickness="1"
+               HorizontalAlignment="Center"
+               VerticalAlignment="Center" />
 
-      <!-- Soft Outer Glow Arc -->
-      <Arc x:Name="GlowArc"
-           Width="86"
-           Height="86"
+      <!-- Track Arc (260 deg sweep) -->
+      <Arc Width="82"
+           Height="82"
            HorizontalAlignment="Center"
            VerticalAlignment="Center"
-           StartAngle="135"
-           SweepAngle="0"
-           StrokeThickness="12.5"
-           StrokeLineCap="Round"
-           Opacity="0.26" />
+           StartAngle="140"
+           SweepAngle="260"
+           Stroke="#2A2622"
+           StrokeThickness="6.5"
+           StrokeLineCap="Flat" />
 
       <!-- Active Value Arc -->
       <Arc x:Name="ValueArc"
-           Width="86"
-           Height="86"
+           Width="82"
+           Height="82"
            HorizontalAlignment="Center"
            VerticalAlignment="Center"
-           StartAngle="135"
+           StartAngle="140"
            SweepAngle="0"
-           StrokeThickness="8"
-           StrokeLineCap="Round" />
+           StrokeThickness="6.5"
+           StrokeLineCap="Flat" />
 
       <!-- Center Readout -->
       <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="1">
         <TextBlock x:Name="ValueText"
                    Text="0"
-                   FontSize="15.5"
-                   FontWeight="Bold"
-                   Foreground="#FFF7ED"
+                   FontSize="15"
+                   FontWeight="SemiBold"
+                   FontFamily="Cascadia Mono, Consolas, monospace"
+                   Foreground="#EDE8E0"
                    HorizontalAlignment="Center" />
         <TextBlock x:Name="PercentText"
                    Text="0%"
-                   FontSize="10"
-                   FontWeight="SemiBold"
-                   Foreground="#A89580"
+                   FontSize="9.5"
+                   FontFamily="Cascadia Mono, Consolas, monospace"
+                   Foreground="#7D746A"
                    HorizontalAlignment="Center" />
       </StackPanel>
     </Grid>
 
-    <!-- Bottom Resource Dot + Label -->
+    <!-- Bottom Resource Indicator + Exact Total -->
     <StackPanel Spacing="1" HorizontalAlignment="Center">
       <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-        <Ellipse x:Name="DotIndicator" Width="7.5" Height="7.5" VerticalAlignment="Center" />
+        <Border x:Name="DotIndicator" Width="6" Height="6" CornerRadius="1" VerticalAlignment="Center" />
         <TextBlock x:Name="LabelText"
                    Text="Resource"
-                   FontSize="12"
+                   FontSize="11.5"
                    FontWeight="SemiBold"
-                   Foreground="#E7D8C5"
+                   Foreground="#D4C9BC"
                    VerticalAlignment="Center" />
       </StackPanel>
       <TextBlock x:Name="SubText"
-                 Text="Target 0"
-                 FontSize="10.5"
-                 Foreground="#A89580"
+                 Text="0 total"
+                 FontSize="9.5"
+                 FontFamily="Cascadia Mono, Consolas, monospace"
+                 Foreground="#7D746A"
                  HorizontalAlignment="Center" />
     </StackPanel>
   </StackPanel>

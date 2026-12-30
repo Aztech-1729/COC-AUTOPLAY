@@ -3,57 +3,15 @@
              x:Class="CocAutoplay.App.Controls.AuroraBackground"
              IsHitTestVisible="False">
   <Panel>
-    <!-- Base Deep Forged Obsidian-Espresso Gradient -->
+    <!-- Flat matte warm obsidian workspace canvas (no neon fog or dot grids) -->
+    <Rectangle Fill="#0E0D0B" />
     <Rectangle>
       <Rectangle.Fill>
-        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-          <GradientStop Color="#120D09" Offset="0" />
-          <GradientStop Color="#1B130C" Offset="0.48" />
-          <GradientStop Color="#120C14" Offset="1" />
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+          <GradientStop Color="#14120F" Offset="0" />
+          <GradientStop Color="#0E0D0B" Offset="0.28" />
+          <GradientStop Color="#0B0A09" Offset="1" />
         </LinearGradientBrush>
-      </Rectangle.Fill>
-    </Rectangle>
-
-    <!-- Torchlight Molten Gold Glow (Top-Left) -->
-    <Rectangle>
-      <Rectangle.Fill>
-        <RadialGradientBrush Center="12%,14%" GradientOrigin="12%,14%" RadiusX="55%" RadiusY="55%">
-          <GradientStop Color="#52D97706" Offset="0" />
-          <GradientStop Color="#00D97706" Offset="1" />
-        </RadialGradientBrush>
-      </Rectangle.Fill>
-    </Rectangle>
-
-    <!-- Elixir Magenta Glow (Top-Right) -->
-    <Rectangle>
-      <Rectangle.Fill>
-        <RadialGradientBrush Center="88%,16%" GradientOrigin="88%,16%" RadiusX="48%" RadiusY="48%">
-          <GradientStop Color="#36C026D3" Offset="0" />
-          <GradientStop Color="#00C026D3" Offset="1" />
-        </RadialGradientBrush>
-      </Rectangle.Fill>
-    </Rectangle>
-
-    <!-- Dark Elixir Royal Amethyst Glow (Bottom-Center) -->
-    <Rectangle>
-      <Rectangle.Fill>
-        <RadialGradientBrush Center="50%,96%" GradientOrigin="50%,96%" RadiusX="58%" RadiusY="46%">
-          <GradientStop Color="#447C3AED" Offset="0" />
-          <GradientStop Color="#007C3AED" Offset="1" />
-        </RadialGradientBrush>
-      </Rectangle.Fill>
-    </Rectangle>
-
-    <!-- Subtle Golden Forged Spark Grid -->
-    <Rectangle Opacity="0.14">
-      <Rectangle.Fill>
-        <VisualBrush TileMode="Tile" SourceRect="0,0,30,30" DestinationRect="0,0,30,30">
-          <VisualBrush.Visual>
-            <Canvas Width="30" Height="30">
-              <Ellipse Width="1.6" Height="1.6" Fill="#F5B935" Canvas.Left="14" Canvas.Top="14" />
-            </Canvas>
-          </VisualBrush.Visual>
-        </VisualBrush>
       </Rectangle.Fill>
     </Rectangle>
   </Panel>

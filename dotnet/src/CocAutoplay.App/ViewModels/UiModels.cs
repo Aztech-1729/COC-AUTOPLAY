@@ -106,28 +106,42 @@ public sealed class FarmCardViewModel : ViewModelBase
     public static string FormatCompact(int value)
     {
         if (value <= 0) return "Any";
-        if (value >= 1_000_000) return $"{value / 1_000_000.0:0.##}M";
-        if (value >= 1_000) return $"{value / 1_000.0:0.#}k";
-        return value.ToString("N0");
+        if (value >= 1_000_000) return $"{(value / 1_000_000.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}M";
+        if (value >= 1_000) return $"{(value / 1_000.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}k";
+        return value.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     public static string FormatLootCompact(long value)
     {
         if (value <= 0) return "0";
-        if (value >= 1_000_000_000) return $"{value / 1_000_000_000.0:0.##}B";
-        if (value >= 1_000_000) return $"{value / 1_000_000.0:0.##}M";
-        if (value >= 1_000) return $"{value / 1_000.0:0.#}k";
-        return value.ToString("N0");
+        if (value >= 1_000_000_000) return $"{(value / 1_000_000_000.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}B";
+        if (value >= 1_000_000) return $"{(value / 1_000_000.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}M";
+        if (value >= 1_000) return $"{(value / 1_000.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}k";
+        return value.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
     }
+}
+
+public sealed class RaidBarViewModel
+{
+    private static readonly IBrush ThreeStarBrush = new SolidColorBrush(Color.Parse("#3FB968"));
+    private static readonly IBrush MidStarBrush = new SolidColorBrush(Color.Parse("#D9A434"));
+    private static readonly IBrush ZeroStarBrush = new SolidColorBrush(Color.Parse("#A84747"));
+
+    public required int Stars { get; init; }
+    public required double Damage { get; init; }
+    public required double BarHeight { get; init; }
+    public required string TooltipText { get; init; }
+
+    public IBrush BarBrush => Stars >= 3 ? ThreeStarBrush : Stars == 0 ? ZeroStarBrush : MidStarBrush;
 }
 
 public sealed class EventLogItemViewModel
 {
-    private static readonly IBrush ErrorColor = new SolidColorBrush(Color.Parse("#FB7185"));
-    private static readonly IBrush HeroColor = new SolidColorBrush(Color.Parse("#A78BFA"));
-    private static readonly IBrush LootColor = new SolidColorBrush(Color.Parse("#FBBF24"));
-    private static readonly IBrush OkColor = new SolidColorBrush(Color.Parse("#34D399"));
-    private static readonly IBrush InfoColor = new SolidColorBrush(Color.Parse("#38BDF8"));
+    private static readonly IBrush ErrorColor = new SolidColorBrush(Color.Parse("#DB5B5B"));
+    private static readonly IBrush HeroColor = new SolidColorBrush(Color.Parse("#8E6EE6"));
+    private static readonly IBrush LootColor = new SolidColorBrush(Color.Parse("#E0AC3A"));
+    private static readonly IBrush OkColor = new SolidColorBrush(Color.Parse("#3FB968"));
+    private static readonly IBrush InfoColor = new SolidColorBrush(Color.Parse("#9B9186"));
 
     public required string Timestamp { get; init; }
     public required string Kind { get; init; }

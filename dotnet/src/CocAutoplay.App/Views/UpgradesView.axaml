@@ -3,16 +3,16 @@
              xmlns:vm="using:CocAutoplay.App.ViewModels"
              x:Class="CocAutoplay.App.Views.UpgradesView"
              x:DataType="vm:MainWindowViewModel">
-  <StackPanel Spacing="10">
-    <!-- Header + Segmented Switcher -->
+  <StackPanel Spacing="12">
+    <!-- Header + Tab Toggle -->
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-      <StackPanel Spacing="1">
-        <TextBlock Classes="page-title" Text="Upgrades &amp; Live Timers" />
-        <TextBlock Classes="page-subtitle" Text="Exact live countdowns, target levels, finish times, lab research &amp; helper cooldowns across all 4 accounts." />
+      <StackPanel Spacing="2">
+        <TextBlock Classes="page-title" Text="Upgrades" />
+        <TextBlock Classes="page-subtitle" Text="Live 1s countdowns, target levels, finish times, lab research, and helper cooldowns from village.json." />
       </StackPanel>
 
-      <Border Grid.Column="1" Classes="glass-dock" Padding="3" VerticalAlignment="Center">
-        <StackPanel Orientation="Horizontal" Spacing="3">
+      <Border Grid.Column="1" Classes="glass-dock" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" Spacing="2">
           <Button Classes="seg-tab"
                   Classes.active="{Binding ShowUpgradeTimers}"
                   Content="{Binding UpgradeTimersTabLabel}"
@@ -27,39 +27,41 @@
       </Border>
     </Grid>
 
-    <!-- 4-Card Live Upgrade Macro KPI Strip -->
-    <Grid ColumnDefinitions="*,*,*,1.55*" ColumnSpacing="10">
-      <Border Grid.Column="0" Classes="glass-card" Padding="14,10">
-        <StackPanel Spacing="1">
-          <TextBlock Classes="kpi-label" Text="ACTIVE UPGRADES" Foreground="#FACC15" />
-          <TextBlock Classes="kpi-value" Text="{Binding TotalActiveUpgradesText}" Foreground="#FEF08A" />
-          <TextBlock Text="Builders + Lab + Pets" FontSize="10" Foreground="#A89580" />
-        </StackPanel>
-      </Border>
-      <Border Grid.Column="1" Classes="glass-card" Padding="14,10">
-        <StackPanel Spacing="1">
-          <TextBlock Classes="kpi-label" Text="HEROES UPGRADING" Foreground="#A855F7" />
-          <TextBlock Classes="kpi-value" Text="{Binding HeroesUpgradingCountText}" Foreground="#D8B4FE" />
-          <TextBlock Text="Live 1s countdown" FontSize="10" Foreground="#A89580" />
-        </StackPanel>
-      </Border>
-      <Border Grid.Column="2" Classes="glass-card" Padding="14,10">
-        <StackPanel Spacing="1">
-          <TextBlock Classes="kpi-label" Text="LAB / RESEARCH" Foreground="#E879F9" />
-          <TextBlock Classes="kpi-value" Text="{Binding LabPetsUpgradingCountText}" Foreground="#F5D0FE" />
-          <TextBlock Text="Incl. Goblin slot" FontSize="10" Foreground="#A89580" />
-        </StackPanel>
-      </Border>
-      <Border Grid.Column="3" Classes="glass-card" Padding="14,10" BorderBrush="#664ADE80">
-        <StackPanel Spacing="1">
-          <TextBlock Classes="kpi-label" Text="SOONEST COMPLETION" Foreground="#4ADE80" />
-          <TextBlock Classes="kpi-value" FontSize="19.5" Text="{Binding SoonestUpgradeCountdown}" Foreground="#4ADE80" FontFamily="Consolas, monospace" />
-          <TextBlock Text="{Binding SoonestUpgradeTitle}" FontSize="10.5" Foreground="#E7D8C5" TextTrimming="CharacterEllipsis" />
-        </StackPanel>
-      </Border>
-    </Grid>
+    <!-- Hairline KPI Strip -->
+    <Border Classes="glass-card" Padding="0">
+      <Grid ColumnDefinitions="*,*,*,1.45*">
+        <Border Grid.Column="0" BorderBrush="#26231F" BorderThickness="0,0,1,0" Padding="15,10">
+          <StackPanel Spacing="2">
+            <TextBlock Classes="kpi-label" Text="ACTIVE UPGRADES" />
+            <TextBlock Classes="kpi-value" Text="{Binding TotalActiveUpgradesText}" Foreground="#E0AC3A" />
+            <TextBlock Text="Excl. helper cooldowns" FontSize="10" Foreground="#7D746A" />
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="1" BorderBrush="#26231F" BorderThickness="0,0,1,0" Padding="15,10">
+          <StackPanel Spacing="2">
+            <TextBlock Classes="kpi-label" Text="HEROES BUSY" />
+            <TextBlock Classes="kpi-value" Text="{Binding HeroesUpgradingCountText}" Foreground="#B8A2F0" />
+            <TextBlock Text="Live countdown" FontSize="10" Foreground="#7D746A" />
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="2" BorderBrush="#26231F" BorderThickness="0,0,1,0" Padding="15,10">
+          <StackPanel Spacing="2">
+            <TextBlock Classes="kpi-label" Text="LAB &amp; PETS" />
+            <TextBlock Classes="kpi-value" Text="{Binding LabPetsUpgradingCountText}" Foreground="#DF9FE8" />
+            <TextBlock Text="Incl. Goblin slot" FontSize="10" Foreground="#7D746A" />
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="3" Padding="15,10">
+          <StackPanel Spacing="2">
+            <TextBlock Classes="kpi-label" Text="NEXT COMPLETION" />
+            <TextBlock Classes="kpi-value" FontSize="19.5" Text="{Binding SoonestUpgradeCountdown}" Foreground="#3FB968" />
+            <TextBlock Text="{Binding SoonestUpgradeTitle}" FontSize="10.5" Foreground="#B5ABA0" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </Border>
+      </Grid>
+    </Border>
 
-    <!-- TAB 1: Live 2x2 Per-Account Upgrade Timers Matrix -->
+    <!-- TAB 1: 2x2 Account Upgrade Matrix -->
     <ItemsControl IsVisible="{Binding ShowUpgradeTimers}" ItemsSource="{Binding LiveAccounts}" Margin="-6,0,-6,0">
       <ItemsControl.ItemsPanel>
         <ItemsPanelTemplate>
@@ -68,66 +70,67 @@
       </ItemsControl.ItemsPanel>
       <ItemsControl.ItemTemplate>
         <DataTemplate x:DataType="vm:LiveAccountTileViewModel">
-          <Border Classes="glass-card" BorderBrush="{Binding CardBorderBrush}" Margin="6,0,6,9" Padding="13,10">
-            <StackPanel Spacing="7">
+          <Border Classes="glass-card" BorderBrush="{Binding CardBorderBrush}" Margin="6,0,6,11" Padding="13,10">
+            <StackPanel Spacing="8">
               <!-- Card Header -->
-              <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="7">
-                <Border Classes="pill" Padding="7,2" Background="#2BFACC15" BorderBrush="#66FACC15">
-                  <TextBlock Text="{Binding ThBadge}" FontSize="9.5" FontWeight="Bold" Foreground="#FEF08A" />
-                </Border>
-                <StackPanel Grid.Column="1" Spacing="0" VerticalAlignment="Center">
-                  <TextBlock Text="{Binding AccountName}" FontSize="14.5" FontWeight="Bold" Foreground="#FFF7ED" />
-                  <TextBlock Text="{Binding ExportAgeLine}" FontSize="10" Foreground="#A89580" />
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                <StackPanel Spacing="1">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <TextBlock Text="{Binding AccountName}" FontSize="14" FontWeight="SemiBold" Foreground="#EDE8E0" />
+                    <Border Classes="pill" Padding="5,1" Background="#1D1A16" BorderBrush="#332E29">
+                      <TextBlock Text="{Binding ThBadge}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#E0AC3A" />
+                    </Border>
+                  </StackPanel>
+                  <TextBlock Text="{Binding ExportAgeLine}" FontSize="10" Foreground="#7D746A" />
                 </StackPanel>
-                <Border Grid.Column="2" Classes="pill" Padding="7,2" Background="#26A855F7" BorderBrush="#55A855F7">
-                  <TextBlock Text="{Binding TotalTimersBadge}" FontSize="9.5" FontWeight="Bold" Foreground="#D8B4FE" />
+                <Border Grid.Column="1" Classes="pill" Background="#1D1A16" BorderBrush="#332E29">
+                  <TextBlock Text="{Binding TotalTimersBadge}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#B5ABA0" />
                 </Border>
-                <Border Grid.Column="3" Classes="pill" Padding="7,2" Background="{Binding StatusBg}" BorderBrush="{Binding StatusBorder}">
-                  <TextBlock Text="{Binding StatusText}" FontSize="9" FontWeight="Bold" Foreground="{Binding StatusFg}" />
+                <Border Grid.Column="2" Classes="pill" Background="{Binding StatusBg}" BorderBrush="{Binding StatusBorder}">
+                  <TextBlock Text="{Binding StatusText}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="{Binding StatusFg}" />
                 </Border>
               </Grid>
 
-              <!-- Active Upgrade Rows (Live 1s Ticking Countdowns + Progress Bars!) -->
-              <Border Background="#CC0E0A08" BorderBrush="{StaticResource GlassBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="8,6" Height="186">
+              <!-- Active Timers List -->
+              <Border Background="#110F0D" BorderBrush="#26231F" BorderThickness="1" CornerRadius="5" Padding="9,5" Height="214">
                 <Panel>
                   <TextBlock IsVisible="{Binding HasNoActiveUpgradeRows}"
-                             Text="No active timers in village.json — refresh after exporting village data."
+                             Text="No active timers in village.json."
                              FontSize="11.5"
-                             Foreground="#A89580"
+                             Foreground="#7D746A"
                              HorizontalAlignment="Center"
-                             VerticalAlignment="Center"
-                             TextWrapping="Wrap" />
+                             VerticalAlignment="Center" />
 
                   <ScrollViewer IsVisible="{Binding HasActiveUpgradeRows}" VerticalScrollBarVisibility="Auto">
-                    <ItemsControl ItemsSource="{Binding ActiveUpgradeRows}">
+                    <ItemsControl ItemsSource="{Binding ActiveUpgradeRows}" Margin="0,0,10,0">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:ActiveUpgradeRowViewModel">
-                          <Border BorderBrush="#1CD4A359" BorderThickness="0,0,0,1" Padding="3,4">
-                            <StackPanel Spacing="3">
-                              <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="7">
-                                <Border Classes="pill" Padding="6,1" Background="{Binding CategoryBg}" BorderBrush="{Binding CategoryBorder}">
-                                  <TextBlock Text="{Binding Category}" FontSize="8.5" FontWeight="Bold" Foreground="{Binding CategoryFg}" />
+                          <Border BorderBrush="#1C1915" BorderThickness="0,0,0,1" Padding="0,5">
+                            <StackPanel Spacing="4">
+                              <Grid ColumnDefinitions="36,*,Auto,Auto" ColumnSpacing="7">
+                                <Border CornerRadius="3" Padding="4,1" Background="{Binding CategoryBg}" BorderBrush="{Binding CategoryBorder}" BorderThickness="1" HorizontalAlignment="Stretch">
+                                  <TextBlock Text="{Binding ShortCategory}" FontSize="8.5" FontWeight="SemiBold" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="{Binding CategoryFg}" HorizontalAlignment="Center" />
                                 </Border>
-                                <TextBlock Grid.Column="1" FontSize="11.5" FontWeight="SemiBold" Foreground="#FFF7ED" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
-                                  <Run Text="{Binding DisplayName}" />
+                                <TextBlock Grid.Column="1" FontSize="11.5" Foreground="#EDE8E0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                                  <Run Text="{Binding DisplayName}" FontWeight="Medium" />
                                   <Run Text="  " />
-                                  <Run Text="{Binding LevelTransition}" Foreground="#F5B935" FontSize="10.5" />
+                                  <Run Text="{Binding LevelTransition}" Foreground="#B5ABA0" FontSize="10.5" FontFamily="Cascadia Mono, Consolas, monospace" />
                                 </TextBlock>
-                                <TextBlock Grid.Column="2" Text="{Binding FinishAtLocal}" FontSize="9.5" Foreground="#A89580" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="{Binding FinishAtLocal}" FontSize="9.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#6E655B" VerticalAlignment="Center" />
                                 <TextBlock Grid.Column="3"
                                            Text="{Binding RemainingDisplay}"
-                                           FontSize="11"
-                                           FontWeight="Bold"
-                                           FontFamily="Consolas, monospace"
+                                           FontSize="10.5"
+                                           FontWeight="SemiBold"
+                                           FontFamily="Cascadia Mono, Consolas, monospace"
                                            Foreground="{Binding TimeForeground}"
                                            VerticalAlignment="Center" />
                               </Grid>
                               <ProgressBar Minimum="0"
                                            Maximum="100"
                                            Value="{Binding ProgressPercent}"
-                                           Height="3.5"
-                                           CornerRadius="2"
-                                           Background="#22D4A359"
+                                           Height="2.5"
+                                           CornerRadius="1"
+                                           Background="#24201C"
                                            Foreground="{Binding ProgressBrush}" />
                             </StackPanel>
                           </Border>
@@ -138,10 +141,11 @@
                 </Panel>
               </Border>
 
-              <!-- Footer: Ready Heroes + Next Free -->
+              <!-- Accurate Footer -->
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBlock Text="{Binding UpgradableSummary}" FontSize="10.5" Foreground="#F5B935" TextTrimming="CharacterEllipsis" />
-                <TextBlock Grid.Column="1" Text="{Binding NextUpgradeLine}" FontSize="10" Foreground="#4ADE80" FontFamily="Consolas, monospace" />
+                <TextBlock Text="{Binding UpgradableSummary}" FontSize="10.5" Foreground="#B5ABA0" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="1" Text="{Binding OverflowTimersNote}" IsVisible="{Binding HasOverflowTimers}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#E0AC3A" />
+                <TextBlock Grid.Column="1" Text="{Binding NextUpgradeLine}" IsVisible="{Binding !HasOverflowTimers}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#3FB968" />
               </Grid>
             </StackPanel>
           </Border>
@@ -149,26 +153,25 @@
       </ItemsControl.ItemTemplate>
     </ItemsControl>
 
-    <!-- TAB 2: Hero-Only Mode, Category Toggles, Priority Order & TOML Preview -->
+    <!-- TAB 2: Strategy & Priority Controls -->
     <StackPanel IsVisible="{Binding ShowUpgradeStrategy}" Spacing="10">
-      <Border Classes="glass-hero" Padding="18,10">
+      <Border Classes="glass-hero" Padding="16,11">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
           <StackPanel Spacing="2" VerticalAlignment="Center">
-            <StackPanel Orientation="Horizontal" Spacing="9">
-              <TextBlock Text="Hero-Only Discipline" FontSize="17" FontWeight="Bold" Foreground="#FFF7ED" />
-              <Border Classes="pill" Padding="8,2" Background="#29A855F7" BorderBrush="#66A855F7">
-                <TextBlock Text="{Binding HeroOnlyModeBadge}" FontSize="10" FontWeight="Bold" Foreground="#D8B4FE" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="Hero-Only Discipline" FontSize="15.5" FontWeight="SemiBold" Foreground="#EDE8E0" />
+              <Border Classes="pill" Background="#1F8E6EE6" BorderBrush="#4D8E6EE6">
+                <TextBlock Text="{Binding HeroOnlyModeBadge}" FontSize="9.5" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="#B8A2F0" />
               </Border>
             </StackPanel>
-            <TextBlock Text="Reserve free builders strictly for Heroes (Dark/Elixir) while keeping search gold safe."
-                       FontSize="12" Foreground="#E7D8C5" TextWrapping="Wrap" />
+            <TextBlock Text="Reserve free builders strictly for Heroes while keeping search gold intact." FontSize="11.5" Foreground="#9B9186" />
           </StackPanel>
           <ToggleSwitch Grid.Column="1" IsChecked="{Binding HeroOnlyMode, Mode=TwoWay}" OnContent="Hero-Only" OffContent="Mixed" VerticalAlignment="Center" />
         </Grid>
       </Border>
 
-      <Grid ColumnDefinitions="1.35*,1*" ColumnSpacing="14">
-        <Border Grid.Column="0" Classes="glass-card" Padding="15,12">
+      <Grid ColumnDefinitions="1.35*,1*" ColumnSpacing="12">
+        <Border Grid.Column="0" Classes="glass-card" Padding="14,12">
           <StackPanel Spacing="7">
             <TextBlock Classes="card-title" Text="Upgrade Categories" />
             <ItemsControl ItemsSource="{Binding UpgradeToggles}">
@@ -177,13 +180,13 @@
                   <Border Classes="glass-tile" Margin="0,0,0,5" Padding="11,7">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                       <StackPanel Spacing="2">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                          <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" Foreground="#FFF7ED" />
-                          <Border Classes="pill" Padding="7,1" Background="{Binding TagBgBrush}" BorderBrush="Transparent">
-                            <TextBlock Text="{Binding Tag}" FontSize="9.5" FontWeight="Bold" Foreground="{Binding AccentBrush}" />
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                          <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold" Foreground="#EDE8E0" />
+                          <Border Classes="pill" Padding="5,1" Background="{Binding TagBgBrush}" BorderBrush="Transparent">
+                            <TextBlock Text="{Binding Tag}" FontSize="9" FontWeight="SemiBold" Foreground="{Binding AccentBrush}" />
                           </Border>
                         </StackPanel>
-                        <TextBlock Text="{Binding Description}" FontSize="11" Foreground="#A89580" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Description}" FontSize="10.5" Foreground="#7D746A" TextWrapping="Wrap" />
                       </StackPanel>
                       <ToggleSwitch Grid.Column="1" IsChecked="{Binding IsEnabled, Mode=TwoWay}" OnContent="On" OffContent="Off" VerticalAlignment="Center" />
                     </Grid>
@@ -194,12 +197,12 @@
           </StackPanel>
         </Border>
 
-        <Border Grid.Column="1" Classes="glass-card" Padding="15,12">
+        <Border Grid.Column="1" Classes="glass-card" Padding="14,12">
           <StackPanel Spacing="7">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
               <StackPanel Spacing="1">
-                <TextBlock Classes="card-title" Text="Priority Ordering" />
-                <TextBlock Text="Top ranks claim free builders first." FontSize="11" Foreground="#A89580" />
+                <TextBlock Classes="card-title" Text="Priority Order" />
+                <TextBlock Text="Top ranks claim free builders first." FontSize="10.5" Foreground="#7D746A" />
               </StackPanel>
               <Button Grid.Column="1" Classes="mini-btn" Content="Reset Hero-Only" Command="{Binding ResetHeroOnlyCommand}" />
             </Grid>
@@ -207,16 +210,16 @@
             <ItemsControl ItemsSource="{Binding UpgradePriorities}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:UpgradePriorityItemViewModel">
-                  <Border Classes="glass-tile" Margin="0,0,0,5" Padding="11,6" Opacity="{Binding OpacityValue}">
+                  <Border Classes="glass-tile" Margin="0,0,0,5" Padding="10,6" Opacity="{Binding OpacityValue}">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                      <Border Width="24" Height="24" CornerRadius="12" Background="#2BF59E0B" BorderBrush="#66FACC15" BorderThickness="1">
-                        <TextBlock Text="{Binding Rank}" FontSize="11.5" FontWeight="Bold" Foreground="#FEF08A" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      <Border Width="22" Height="22" CornerRadius="4" Background="#24201C" BorderBrush="#3D362D" BorderThickness="1">
+                        <TextBlock Text="{Binding Rank}" FontSize="11" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="#E0AC3A" HorizontalAlignment="Center" VerticalAlignment="Center" />
                       </Border>
                       <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding Label}" FontSize="12.5" FontWeight="SemiBold" Foreground="#FFF7ED" />
-                        <TextBlock Text="{Binding ResourceHint}" FontSize="10.5" Foreground="{Binding AccentBrush}" />
+                        <TextBlock Text="{Binding Label}" FontSize="12" FontWeight="SemiBold" Foreground="#EDE8E0" />
+                        <TextBlock Text="{Binding ResourceHint}" FontSize="10" Foreground="{Binding AccentBrush}" />
                       </StackPanel>
-                      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                         <Button Classes="mini-btn" Content="↑" IsEnabled="{Binding CanMoveUp}" Command="{Binding MoveUpCommand}" />
                         <Button Classes="mini-btn" Content="↓" IsEnabled="{Binding CanMoveDown}" Command="{Binding MoveDownCommand}" />
                       </StackPanel>
@@ -226,13 +229,13 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <Border Classes="glass-tile" Background="#CC120C08" Padding="11,8">
-              <StackPanel Spacing="5">
+            <Border Background="#110F0D" BorderBrush="#26231F" BorderThickness="1" CornerRadius="5" Padding="10,8">
+              <StackPanel Spacing="4">
                 <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock Classes="kpi-label" Text="CONFIG PREVIEW (TOML)" VerticalAlignment="Center" />
+                  <TextBlock Classes="kpi-label" Text="CONFIG (TOML)" VerticalAlignment="Center" />
                   <Button Grid.Column="1" Classes="mini-btn" Content="{Binding CopyTomlButtonText}" Command="{Binding CopyUpgradeOrderTomlCommand}" />
                 </Grid>
-                <SelectableTextBlock Text="{Binding PriorityOrderSummary}" FontSize="11.5" Foreground="#FDE047" FontFamily="Consolas, monospace" TextWrapping="Wrap" />
+                <SelectableTextBlock Text="{Binding PriorityOrderSummary}" FontSize="11" Foreground="#E0AC3A" FontFamily="Cascadia Mono, Consolas, monospace" TextWrapping="Wrap" />
               </StackPanel>
             </Border>
           </StackPanel>

@@ -3,68 +3,66 @@
              xmlns:vm="using:CocAutoplay.App.ViewModels"
              x:Class="CocAutoplay.App.Views.FarmsView"
              x:DataType="vm:MainWindowViewModel">
-  <StackPanel Spacing="10">
+  <StackPanel Spacing="12">
     <!-- Header Row -->
     <Grid ColumnDefinitions="*,Auto">
-      <StackPanel Spacing="1">
+      <StackPanel Spacing="2">
         <TextBlock Classes="page-title" Text="Farms &amp; Diagnostics" />
-        <TextBlock Classes="page-subtitle" Text="Auto-detected issues, hero timers, storages, and direct controls for all 4 accounts." />
+        <TextBlock Classes="page-subtitle" Text="Detected issues, hero levels, storage state, and emulator controls across all profiles." />
       </StackPanel>
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-        <Border Classes="pill" Background="#24F59E0B" BorderBrush="#66F59E0B">
-          <TextBlock Text="{Binding FarmsSourcePill}" FontSize="11" FontWeight="Bold" Foreground="#FDE047" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <Border Classes="pill" Background="#1D1A16" BorderBrush="#332E29">
+          <TextBlock Text="{Binding FarmsSourcePill}" FontSize="10.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#B5ABA0" />
         </Border>
         <Button Classes="cta-primary"
                 Content="{Binding DiscoverLdPlayerButtonText}"
                 IsEnabled="{Binding CanDiscoverLdPlayer}"
                 Command="{Binding DiscoverLdPlayerCommand}" />
-        <Button Classes="glass-btn" Content="Refresh All" Command="{Binding RefreshLiveCommand}" />
+        <Button Classes="glass-btn" Content="Refresh" Command="{Binding RefreshLiveCommand}" />
       </StackPanel>
     </Grid>
 
-    <!-- Compact 2-Column Diagnostics Queue (fits cleanly above the fold!) -->
-    <Border Classes="glass-card" Padding="13,10" IsVisible="{Binding HasDiagnosticIssues}">
-      <StackPanel Spacing="6">
-        <Grid ColumnDefinitions="*,Auto">
+    <!-- Diagnostics Queue -->
+    <Border Classes="glass-card" Padding="12,10" IsVisible="{Binding HasDiagnosticIssues}" ClipToBounds="True">
+      <StackPanel Spacing="7">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
           <StackPanel Orientation="Horizontal" Spacing="8">
-            <TextBlock Classes="card-title" Text="Live Issue Diagnostics" />
-            <Border Classes="pill" Padding="7,1" Background="#29FB7185" BorderBrush="#66FB7185">
-              <TextBlock Text="{Binding OpenIssuesCountText}" FontSize="10" FontWeight="Bold" Foreground="#FECDD3" />
+            <TextBlock Classes="card-title" Text="Diagnostics" />
+            <Border Classes="pill" Background="#1FDB5B5B" BorderBrush="#55DB5B5B">
+              <TextBlock Text="{Binding DiagnosticsBadgeText}" FontSize="9.5" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="#E78585" />
             </Border>
           </StackPanel>
-          <TextBlock Grid.Column="1" Text="Auto-detected from CSV, village.json &amp; LDPlayer" FontSize="10.5" Foreground="#A89580" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1" Text="CSV · village.json · LDPlayer" FontSize="10" Foreground="#6E655B" VerticalAlignment="Center" />
         </Grid>
 
-        <ScrollViewer MaxHeight="162" VerticalScrollBarVisibility="Auto">
-          <ItemsControl ItemsSource="{Binding DiagnosticIssues}" Margin="-3,0,-3,0">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <UniformGrid Columns="2" />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:DiagnosticIssueViewModel">
-                <Border Classes="glass-tile" Margin="3,0,3,5" Padding="9,6">
-                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                    <Border Classes="pill" Padding="6,1" Background="{Binding BadgeBg}" BorderBrush="{Binding BadgeBorder}">
-                      <TextBlock Text="{Binding Severity}" FontSize="9" FontWeight="Bold" Foreground="{Binding BadgeFg}" />
-                    </Border>
-                    <StackPanel Grid.Column="1" Spacing="0">
-                      <TextBlock Text="{Binding Title}" FontSize="11.5" FontWeight="SemiBold" Foreground="#FFF7ED" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Text="{Binding Detail}" FontSize="10" Foreground="#A89580" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                    <Button Grid.Column="2" Classes="mini-btn" Padding="7,2" FontSize="10" Content="Inspect" Command="{Binding InspectCommand}" />
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </ScrollViewer>
+        <ItemsControl ItemsSource="{Binding DiagnosticIssues}" Margin="-3,0,-3,-5">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <UniformGrid Columns="2" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:DiagnosticIssueViewModel">
+              <Border Background="#110F0D" BorderBrush="#26231F" BorderThickness="1" CornerRadius="5" Margin="3,0,3,5" Padding="7,5" ClipToBounds="True">
+                <Grid ColumnDefinitions="38,*,Auto" ColumnSpacing="6">
+                  <Border CornerRadius="3" Padding="3,1" Background="{Binding BadgeBg}" BorderBrush="{Binding BadgeBorder}" BorderThickness="1" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Severity}" FontSize="8" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="{Binding BadgeFg}" HorizontalAlignment="Center" />
+                  </Border>
+                  <StackPanel Grid.Column="1" Spacing="1">
+                    <TextBlock Text="{Binding Title}" FontSize="11" FontWeight="Medium" Foreground="#EDE8E0" TextTrimming="CharacterEllipsis" MaxWidth="350" />
+                    <TextBlock Text="{Binding Detail}" FontSize="9.5" Foreground="#7D746A" TextTrimming="CharacterEllipsis" MaxWidth="350" />
+                  </StackPanel>
+                  <Button Grid.Column="2" Classes="mini-btn" Padding="6,2" FontSize="9.5" Content="Inspect" Command="{Binding InspectCommand}" />
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
       </StackPanel>
     </Border>
 
-    <!-- 2x2 Live Account Detail Cards (all 4 visible above the fold!) -->
-    <ItemsControl ItemsSource="{Binding LiveAccounts}" Margin="-6,0,-6,0">
+    <!-- 2x2 Account Detail Panels -->
+    <ItemsControl ItemsSource="{Binding LiveAccounts}" Margin="0,0,-12,0">
       <ItemsControl.ItemsPanel>
         <ItemsPanelTemplate>
           <UniformGrid Columns="2" />
@@ -72,49 +70,53 @@
       </ItemsControl.ItemsPanel>
       <ItemsControl.ItemTemplate>
         <DataTemplate x:DataType="vm:LiveAccountTileViewModel">
-          <Border Classes="glass-card" BorderBrush="{Binding CardBorderBrush}" Margin="6,0,6,9" Padding="13,10">
-            <StackPanel Spacing="7">
+          <Border Classes="glass-card" BorderBrush="{Binding CardBorderBrush}" Margin="0,0,12,10" Padding="13,11">
+            <StackPanel Spacing="9">
               <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
-                <StackPanel Spacing="0">
-                  <StackPanel Orientation="Horizontal" Spacing="6">
-                    <TextBlock Text="{Binding AccountName}" FontSize="15" FontWeight="Bold" Foreground="#FFF7ED" />
-                    <Border Classes="pill" Padding="6,1" Background="#24FACC15" BorderBrush="#66FACC15">
-                      <TextBlock Text="{Binding ThBadge}" FontSize="9" FontWeight="Bold" Foreground="#FEF08A" />
+                <StackPanel Spacing="1">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <TextBlock Text="{Binding AccountName}" FontSize="14.5" FontWeight="SemiBold" Foreground="#EDE8E0" />
+                    <Border Classes="pill" Padding="5,1" Background="#1D1A16" BorderBrush="#332E29">
+                      <TextBlock Text="{Binding ThBadge}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#E0AC3A" />
                     </Border>
                   </StackPanel>
-                  <TextBlock Text="{Binding SubMeta}" FontSize="10.5" Foreground="#A89580" />
+                  <TextBlock Text="{Binding SubMeta}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#7D746A" />
                 </StackPanel>
-                <Border Grid.Column="1" Classes="pill" Padding="7,2" Background="{Binding VmBadgeBg}" BorderBrush="{Binding VmBadgeBorder}">
-                  <TextBlock Text="{Binding VmBadgeText}" FontSize="9" FontWeight="Bold" Foreground="{Binding VmBadgeFg}" />
+                <Border Grid.Column="1" Classes="pill" Background="{Binding VmBadgeBg}" BorderBrush="{Binding VmBadgeBorder}">
+                  <TextBlock Text="{Binding VmBadgeText}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="{Binding VmBadgeFg}" />
                 </Border>
-                <Border Grid.Column="2" Classes="pill" Padding="7,2" Background="{Binding StatusBg}" BorderBrush="{Binding StatusBorder}">
-                  <TextBlock Text="{Binding StatusText}" FontSize="9" FontWeight="Bold" Foreground="{Binding StatusFg}" />
-                </Border>
-              </Grid>
-
-              <Grid ColumnDefinitions="*,*,*" ColumnSpacing="7">
-                <Border Grid.Column="0" Classes="glass-tile" Padding="8,6">
-                  <StackPanel Spacing="1">
-                    <TextBlock Classes="kpi-label" Text="ATTACKS" />
-                    <TextBlock Text="{Binding AttacksCompact}" FontSize="12.5" FontWeight="Bold" Foreground="#FDE047" />
-                  </StackPanel>
-                </Border>
-                <Border Grid.Column="1" Classes="glass-tile" Padding="8,6">
-                  <StackPanel Spacing="1">
-                    <TextBlock Classes="kpi-label" Text="AVG DMG" />
-                    <TextBlock Text="{Binding AvgDamageLast20, StringFormat={}{0:0}%}" FontSize="12.5" FontWeight="Bold" Foreground="#4ADE80" />
-                  </StackPanel>
-                </Border>
-                <Border Grid.Column="2" Classes="glass-tile" Padding="8,6">
-                  <StackPanel Spacing="1">
-                    <TextBlock Classes="kpi-label" Text="ACTIVE" />
-                    <TextBlock Text="{Binding UpgradesCompact}" FontSize="12.5" FontWeight="Bold" Foreground="#D8B4FE" />
-                  </StackPanel>
+                <Border Grid.Column="2" Classes="pill" Background="{Binding StatusBg}" BorderBrush="{Binding StatusBorder}">
+                  <TextBlock Text="{Binding StatusText}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="{Binding StatusFg}" />
                 </Border>
               </Grid>
 
-              <TextBlock Text="{Binding HeroesCompact}" FontSize="11" Foreground="#E7D8C5" TextTrimming="CharacterEllipsis" />
-              <TextBlock Text="{Binding NextUpgradeLine}" FontSize="10.5" Foreground="#D8B4FE" FontFamily="Consolas, monospace" TextTrimming="CharacterEllipsis" />
+              <Border Background="#110F0D" BorderBrush="#26231F" BorderThickness="1" CornerRadius="5" Padding="0">
+                <Grid ColumnDefinitions="*,*,*">
+                  <Border Grid.Column="0" BorderBrush="#26231F" BorderThickness="0,0,1,0" Padding="10,7">
+                    <StackPanel Spacing="2">
+                      <TextBlock Classes="kpi-label" Text="ATTACKS" />
+                      <TextBlock Text="{Binding AttacksCompact}" FontSize="12" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="#E0AC3A" />
+                    </StackPanel>
+                  </Border>
+                  <Border Grid.Column="1" BorderBrush="#26231F" BorderThickness="0,0,1,0" Padding="10,7">
+                    <StackPanel Spacing="2">
+                      <TextBlock Classes="kpi-label" Text="AVG DMG" />
+                      <TextBlock Text="{Binding AvgDamageLast20, StringFormat={}{0:0}%}" FontSize="12" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="#3FB968" />
+                    </StackPanel>
+                  </Border>
+                  <Border Grid.Column="2" Padding="10,7">
+                    <StackPanel Spacing="2">
+                      <TextBlock Classes="kpi-label" Text="TIMERS" />
+                      <TextBlock Text="{Binding UpgradesCompact}" FontSize="11.5" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="#B8A2F0" />
+                    </StackPanel>
+                  </Border>
+                </Grid>
+              </Border>
+
+              <StackPanel Spacing="3">
+                <TextBlock Text="{Binding HeroesCompact}" FontSize="10.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#B5ABA0" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding NextUpgradeLine}" FontSize="10.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#7D746A" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
 
               <WrapPanel Orientation="Horizontal" ItemHeight="26">
                 <Button Classes="mini-btn" Content="Launch VM" Margin="0,0,5,0" Command="{Binding LaunchVmCommand}" IsVisible="{Binding !VmRunning}" />
@@ -131,6 +133,6 @@
       </ItemsControl.ItemTemplate>
     </ItemsControl>
 
-    <TextBlock Text="{Binding DiscoveryStatusMessage}" FontSize="10.5" Foreground="#A89580" />
+    <TextBlock Text="{Binding DiscoveryStatusMessage}" FontSize="10.5" Foreground="#6E655B" />
   </StackPanel>
 </UserControl>

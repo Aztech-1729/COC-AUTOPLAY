@@ -4,20 +4,20 @@ namespace CocAutoplay.App.ViewModels;
 
 public sealed class ActiveUpgradeRowViewModel : ViewModelBase
 {
-    private static readonly IBrush HeroBg = new SolidColorBrush(Color.Parse("#2AA855F7"));
-    private static readonly IBrush HeroBorder = new SolidColorBrush(Color.Parse("#77A855F7"));
-    private static readonly IBrush HeroFg = new SolidColorBrush(Color.Parse("#D8B4FE"));
-    private static readonly IBrush LabBg = new SolidColorBrush(Color.Parse("#2AE879F9"));
-    private static readonly IBrush LabBorder = new SolidColorBrush(Color.Parse("#77E879F9"));
-    private static readonly IBrush LabFg = new SolidColorBrush(Color.Parse("#F5D0FE"));
-    private static readonly IBrush BuildingBg = new SolidColorBrush(Color.Parse("#28FACC15"));
-    private static readonly IBrush BuildingBorder = new SolidColorBrush(Color.Parse("#66FACC15"));
-    private static readonly IBrush BuildingFg = new SolidColorBrush(Color.Parse("#FEF08A"));
-    private static readonly IBrush HelperBg = new SolidColorBrush(Color.Parse("#244ADE80"));
-    private static readonly IBrush HelperBorder = new SolidColorBrush(Color.Parse("#554ADE80"));
-    private static readonly IBrush HelperFg = new SolidColorBrush(Color.Parse("#86EFAC"));
-    private static readonly IBrush DoneFg = new SolidColorBrush(Color.Parse("#4ADE80"));
-    private static readonly IBrush ActiveTimeFg = new SolidColorBrush(Color.Parse("#FFF7ED"));
+    private static readonly IBrush HeroBg = new SolidColorBrush(Color.Parse("#1F8E6EE6"));
+    private static readonly IBrush HeroBorder = new SolidColorBrush(Color.Parse("#4D8E6EE6"));
+    private static readonly IBrush HeroFg = new SolidColorBrush(Color.Parse("#B8A2F0"));
+    private static readonly IBrush LabBg = new SolidColorBrush(Color.Parse("#1FC86AD4"));
+    private static readonly IBrush LabBorder = new SolidColorBrush(Color.Parse("#4DC86AD4"));
+    private static readonly IBrush LabFg = new SolidColorBrush(Color.Parse("#DF9FE8"));
+    private static readonly IBrush BuildingBg = new SolidColorBrush(Color.Parse("#1CE0AC3A"));
+    private static readonly IBrush BuildingBorder = new SolidColorBrush(Color.Parse("#48E0AC3A"));
+    private static readonly IBrush BuildingFg = new SolidColorBrush(Color.Parse("#E4BA5E"));
+    private static readonly IBrush HelperBg = new SolidColorBrush(Color.Parse("#193FB968"));
+    private static readonly IBrush HelperBorder = new SolidColorBrush(Color.Parse("#443FB968"));
+    private static readonly IBrush HelperFg = new SolidColorBrush(Color.Parse("#78D497"));
+    private static readonly IBrush DoneFg = new SolidColorBrush(Color.Parse("#3FB968"));
+    private static readonly IBrush ActiveTimeFg = new SolidColorBrush(Color.Parse("#EDE8E0"));
 
     private string _remainingDisplay = "—";
     private double _progressPercent;
@@ -36,7 +36,17 @@ public sealed class ActiveUpgradeRowViewModel : ViewModelBase
 
     public string LevelTransition => IsHelperCooldown
         ? $"Lv.{CurrentLevel} cooldown"
-        : $"Lv.{CurrentLevel} → Lv.{TargetLevel}";
+        : $"Lv.{CurrentLevel} → {TargetLevel}";
+
+    public string ShortCategory => Category switch
+    {
+        "Hero" => "HERO",
+        "Lab" => "LAB",
+        "Pet" => "PET",
+        "Helper" => "HLP",
+        "Builder Base" => "BB",
+        _ => "BLD"
+    };
 
     public string DisplayName => IsGoblinExtra ? $"{Name} (Goblin)" : Name;
     public string FinishAtLocal => IsDone ? "Ready now" : EndUtc.ToLocalTime().ToString("MMM dd, HH:mm");

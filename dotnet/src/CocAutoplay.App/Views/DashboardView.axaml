@@ -4,247 +4,276 @@
              xmlns:controls="using:CocAutoplay.App.Controls"
              x:Class="CocAutoplay.App.Views.DashboardView"
              x:DataType="vm:MainWindowViewModel">
-  <StackPanel Spacing="9">
-    <!-- Top 4-Card Live Macro KPI Strip -->
-    <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="11">
-      <Border Grid.Column="0" Classes="glass-card" Padding="14,10">
-        <StackPanel Spacing="2">
-          <TextBlock Classes="kpi-label" Text="TOTAL ACCOUNTS" Foreground="#F5B935" />
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <TextBlock Classes="kpi-value" Text="{Binding TotalAccountsText}" />
-            <Border Classes="pill" Padding="7,1" Background="#244ADE80" BorderBrush="#554ADE80">
-              <TextBlock Text="{Binding OnlineAccountsChipText}" FontSize="10" FontWeight="Bold" Foreground="#4ADE80" />
-            </Border>
-          </StackPanel>
-          <TextBlock Text="{Binding ActiveBotsHintText}" FontSize="10.5" Foreground="#A89580" />
-        </StackPanel>
-      </Border>
+  <StackPanel Spacing="12">
 
-      <Border Grid.Column="1" Classes="glass-card" Padding="14,10">
-        <StackPanel Spacing="2">
-          <TextBlock Classes="kpi-label" Text="TOTAL RAIDS (CSV + DB)" Foreground="#FACC15" />
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <TextBlock Classes="kpi-value" Text="{Binding TotalBattlesText}" Foreground="#FEF08A" />
-            <TextBlock Text="{Binding TodayRaidsBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="#4ADE80" VerticalAlignment="Center" />
-          </StackPanel>
-          <TextBlock Text="{Binding TotalStarsHint}" FontSize="10.5" Foreground="#A89580" />
-        </StackPanel>
-      </Border>
-
-      <Border Grid.Column="2" Classes="glass-card" Padding="14,10">
-        <StackPanel Spacing="2">
-          <TextBlock Classes="kpi-label" Text="3★ RATE (LAST 20)" Foreground="#E879F9" />
-          <TextBlock Classes="kpi-value" Text="{Binding LiveThreeStarRateText}" Foreground="#F5D0FE" />
-          <TextBlock Text="{Binding LiveAvgDamageHint}" FontSize="10.5" Foreground="#A89580" />
-        </StackPanel>
-      </Border>
-
-      <Border Grid.Column="3" Classes="glass-card" Padding="14,10">
-        <Grid ColumnDefinitions="*,Auto">
-          <StackPanel Spacing="2">
-            <TextBlock Classes="kpi-label" Text="OPEN ISSUES" Foreground="#FB7185" />
-            <TextBlock Classes="kpi-value" Text="{Binding OpenIssuesCountText}" Foreground="#FECDD3" />
-            <TextBlock Text="{Binding OpenIssuesHintText}" FontSize="10.5" Foreground="#A89580" TextTrimming="CharacterEllipsis" />
-          </StackPanel>
-          <Button Grid.Column="1" Classes="mini-btn" Content="Fix →" VerticalAlignment="Center"
-                  Command="{Binding NavigateCommand}" CommandParameter="Farms" />
-        </Grid>
-      </Border>
-    </Grid>
-
-    <!-- Main Dashboard 3-Column Bento Grid -->
-    <Grid ColumnDefinitions="1.15*,1.6*,1.1*" ColumnSpacing="12">
-      <!-- Left Column: All 4 Accounts Live Status -->
-      <Border Grid.Column="0" Classes="glass-card" Padding="13,12">
-        <StackPanel Spacing="8">
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Spacing="1">
-              <TextBlock Classes="card-title" Text="All Accounts Live" />
-              <TextBlock Text="Click Live Wall for video streams" FontSize="10.5" Foreground="#A89580" />
+    <!-- Unified Hairline KPI Bar (4-up metrics, calm typography) -->
+    <Border Classes="glass-card" Padding="0">
+      <Grid ColumnDefinitions="*,*,*,*">
+        <Border Grid.Column="0" BorderBrush="#26231F" BorderThickness="0,0,1,0" Padding="15,11">
+          <StackPanel Spacing="3">
+            <TextBlock Classes="kpi-label" Text="ACCOUNTS" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Classes="kpi-value" Text="{Binding TotalAccountsText}" />
+              <TextBlock Text="{Binding OnlineAccountsChipText}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#3FB968" VerticalAlignment="Center" />
             </StackPanel>
-            <Button Grid.Column="1" Classes="mini-btn" Content="Live Wall" Command="{Binding NavigateCommand}" CommandParameter="Live" />
-          </Grid>
+            <TextBlock Text="{Binding ActiveBotsHintText}" FontSize="10.5" Foreground="#7D746A" />
+          </StackPanel>
+        </Border>
 
-          <ItemsControl ItemsSource="{Binding LiveAccounts}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:LiveAccountTileViewModel">
-                <Border Classes="glass-tile" BorderBrush="{Binding CardBorderBrush}" Margin="0,0,0,7" Padding="10,8">
-                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="7">
-                    <StackPanel Spacing="2">
-                      <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock Text="{Binding AccountName}" FontSize="13" FontWeight="Bold" Foreground="#FFF7ED" />
-                        <Border Classes="pill" Padding="5,1" Background="#24FACC15" BorderBrush="#55FACC15">
-                          <TextBlock Text="{Binding ThBadge}" FontSize="9" FontWeight="Bold" Foreground="#FEF08A" />
-                        </Border>
-                      </StackPanel>
-                      <TextBlock Text="{Binding LastRaidSummary}" FontSize="10.5" Foreground="#E7D8C5" TextTrimming="CharacterEllipsis" />
-                      <TextBlock FontSize="10" Foreground="#A89580" TextTrimming="CharacterEllipsis">
-                        <Run Text="{Binding NextUpgradeLine}" Foreground="#D8B4FE" />
-                      </TextBlock>
-                    </StackPanel>
-
-                    <StackPanel Grid.Column="1" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center">
-                      <Border Classes="pill" Padding="7,2" Background="{Binding StatusBg}" BorderBrush="{Binding StatusBorder}" HorizontalAlignment="Right">
-                        <TextBlock Text="{Binding StatusText}" FontSize="9" FontWeight="Bold" Foreground="{Binding StatusFg}" />
-                      </Border>
-                      <Button Classes="mini-btn" Padding="7,2" FontSize="9.5" Content="Logs" HorizontalAlignment="Right"
-                              Command="{Binding ViewLogsCommand}" />
-                    </StackPanel>
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-
-          <TextBlock Text="{Binding DbConnectionLine}" FontSize="10.5" Foreground="#4ADE80" TextTrimming="CharacterEllipsis" />
-        </StackPanel>
-      </Border>
-
-      <!-- Center Column: Real Loot Radial Gauges + Last Raid Banner -->
-      <Border Grid.Column="1" Classes="glass-card" Padding="14,12">
-        <StackPanel Spacing="9">
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Spacing="1">
-              <TextBlock Classes="card-title" Text="Total Loot Collected" />
-              <TextBlock Text="{Binding LootSourceCaption}" FontSize="11" Foreground="#A89580" />
+        <Border Grid.Column="1" BorderBrush="#26231F" BorderThickness="0,0,1,0" Padding="15,11">
+          <StackPanel Spacing="3">
+            <TextBlock Classes="kpi-label" Text="RAIDS RECORDED" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Classes="kpi-value" Text="{Binding TotalBattlesText}" Foreground="#E0AC3A" />
+              <TextBlock Text="{Binding TodayRaidsBadgeText}" FontSize="10.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#3FB968" VerticalAlignment="Center" />
             </StackPanel>
-            <Border Grid.Column="1" Classes="glass-dock" Padding="3">
-              <StackPanel Orientation="Horizontal" Spacing="2">
-                <Button Classes="seg-tab" Padding="10,3" FontSize="11"
-                        Classes.active="{Binding ShowAllTimeLoot}"
-                        Content="All Time"
-                        Command="{Binding SetLootScopeCommand}"
-                        CommandParameter="all" />
-                <Button Classes="seg-tab" Padding="10,3" FontSize="11"
-                        Classes.active="{Binding ShowTodayLoot}"
-                        Content="Today"
-                        Command="{Binding SetLootScopeCommand}"
-                        CommandParameter="today" />
-              </StackPanel>
-            </Border>
-          </Grid>
+            <TextBlock Text="{Binding TotalStarsHint}" FontSize="10.5" Foreground="#7D746A" />
+          </StackPanel>
+        </Border>
 
-          <!-- 3 Real Radial Loot Gauges (Gold / Elixir / Dark Elixir) -->
-          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="9">
-            <Border Grid.Column="0" Classes="glass-tile" Padding="4,10">
-              <controls:RadialLootGauge HorizontalAlignment="Center"
-                                        Label="Gold"
-                                        ValueDisplay="{Binding GoldGaugeText}"
-                                        Subtitle="{Binding GoldGaugeSubtitle}"
-                                        Fraction="{Binding GoldGaugeFraction}"
-                                        AccentBrush="{StaticResource GoldBrush}" />
-            </Border>
-            <Border Grid.Column="1" Classes="glass-tile" Padding="4,10">
-              <controls:RadialLootGauge HorizontalAlignment="Center"
-                                        Label="Elixir"
-                                        ValueDisplay="{Binding ElixirGaugeText}"
-                                        Subtitle="{Binding ElixirGaugeSubtitle}"
-                                        Fraction="{Binding ElixirGaugeFraction}"
-                                        AccentBrush="{StaticResource VioletBrush}" />
-            </Border>
-            <Border Grid.Column="2" Classes="glass-tile" Padding="4,10">
-              <controls:RadialLootGauge HorizontalAlignment="Center"
-                                        Label="Dark"
-                                        ValueDisplay="{Binding DarkGaugeText}"
-                                        Subtitle="{Binding DarkGaugeSubtitle}"
-                                        Fraction="{Binding DarkGaugeFraction}"
-                                        AccentBrush="{StaticResource DarkElixirBrush}" />
-            </Border>
-          </Grid>
+        <Border Grid.Column="2" BorderBrush="#26231F" BorderThickness="0,0,1,0" Padding="15,11">
+          <StackPanel Spacing="3">
+            <TextBlock Classes="kpi-label" Text="3★ RATE (LAST 20)" />
+            <TextBlock Classes="kpi-value" Text="{Binding LiveThreeStarRateText}" />
+            <TextBlock Text="{Binding LiveAvgDamageHint}" FontSize="10.5" Foreground="#7D746A" />
+          </StackPanel>
+        </Border>
 
-          <!-- 3 KPI Mini-Tiles -->
-          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="9">
-            <Border Grid.Column="0" Classes="glass-tile" Padding="11,9">
-              <StackPanel Spacing="2">
-                <TextBlock Classes="kpi-label" Text="AVG DARK / RAID" />
-                <TextBlock Classes="kpi-value" FontSize="19" Text="{Binding AvgDarkText}" Foreground="#D8B4FE" />
-                <TextBlock Text="Real CSV loot" FontSize="10.5" Foreground="#A89580" />
-              </StackPanel>
-            </Border>
-            <Border Grid.Column="1" Classes="glass-tile" Padding="11,9">
-              <StackPanel Spacing="2">
-                <TextBlock Classes="kpi-label" Text="HERO HOLD" />
-                <TextBlock Classes="kpi-value" FontSize="19" Text="{Binding HeroHoldStatusText}" Foreground="#F5D0FE" />
-                <TextBlock Text="Reserve gold safe" FontSize="10.5" Foreground="#A89580" />
-              </StackPanel>
-            </Border>
-            <Border Grid.Column="2" Classes="glass-tile" Padding="11,9">
-              <StackPanel Spacing="2">
-                <TextBlock Classes="kpi-label" Text="DIRECTML GPU" />
-                <TextBlock Classes="kpi-value" FontSize="19" Text="READY" Foreground="#4ADE80" />
-                <TextBlock Text="{Binding StreamProbeBadgeText}" FontSize="10.5" Foreground="#FDE047" />
-              </StackPanel>
-            </Border>
+        <Border Grid.Column="3" Padding="15,11">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="3">
+              <TextBlock Classes="kpi-label" Text="OPEN ISSUES" />
+              <TextBlock Classes="kpi-value" Text="{Binding OpenIssuesCountText}" Foreground="#DB5B5B" />
+              <TextBlock Text="{Binding OpenIssuesHintText}" FontSize="10.5" Foreground="#7D746A" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <Button Grid.Column="1" Classes="mini-btn" Content="Inspect" VerticalAlignment="Center"
+                    Command="{Binding NavigateCommand}" CommandParameter="Farms" />
           </Grid>
+        </Border>
+      </Grid>
+    </Border>
 
-          <!-- Latest Live Raid Strip -->
-          <Border Classes="glass-tile" Background="#BB140E0A" BorderBrush="#44FACC15" Padding="11,9">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="9">
-              <Border Classes="pill" Background="#29FACC15" BorderBrush="#66FACC15" Padding="8,2">
-                <TextBlock Text="{Binding LastAttackLabel}" FontSize="9.5" FontWeight="Bold" Foreground="#FEF08A" />
+    <!-- Primary 2-Column Workspace -->
+    <Grid ColumnDefinitions="1.45*,1*" ColumnSpacing="12">
+
+      <!-- Left Column: Loot Collected + Recent Raid Damage Bar Chart -->
+      <StackPanel Grid.Column="0" Spacing="12">
+
+        <!-- Loot Gauges Card -->
+        <Border Classes="glass-card" Padding="15,12">
+          <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Spacing="1">
+                <TextBlock Classes="card-title" Text="Loot Collected" />
+                <TextBlock Text="{Binding LootSourceCaption}" FontSize="11" Foreground="#7D746A" />
+              </StackPanel>
+              <Border Grid.Column="1" Classes="glass-dock">
+                <StackPanel Orientation="Horizontal" Spacing="2">
+                  <Button Classes="seg-tab" Padding="9,3" FontSize="11"
+                          Classes.active="{Binding ShowAllTimeLoot}"
+                          Content="All Time"
+                          Command="{Binding SetLootScopeCommand}"
+                          CommandParameter="all" />
+                  <Button Classes="seg-tab" Padding="9,3" FontSize="11"
+                          Classes.active="{Binding ShowTodayLoot}"
+                          Content="Today"
+                          Command="{Binding SetLootScopeCommand}"
+                          CommandParameter="today" />
+                </StackPanel>
               </Border>
-              <TextBlock Grid.Column="1" Text="{Binding LastAttackSummary}" FontSize="12" Foreground="#FFF7ED"
-                         VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-              <TextBlock Grid.Column="2" Text="{Binding LastAttackLoot}" FontSize="11" FontWeight="SemiBold"
-                         Foreground="#4ADE80" FontFamily="Consolas, monospace" VerticalAlignment="Center" />
             </Grid>
-          </Border>
-        </StackPanel>
-      </Border>
 
-      <!-- Right Column: Live Activity & Worker Log Stream -->
-      <Border Grid.Column="2" Classes="glass-card" Padding="13,12">
-        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Spacing="1">
-              <TextBlock Classes="card-title" Text="Live Event Feed" />
-              <TextBlock Text="RollingContext + worker events" FontSize="10.5" Foreground="#A89580" />
-            </StackPanel>
-            <Button Grid.Column="1" Classes="mini-btn" Content="Clear" Command="{Binding ClearLogCommand}" />
-          </Grid>
+            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+              <Border Grid.Column="0" Classes="glass-tile" Padding="6,10">
+                <controls:RadialLootGauge HorizontalAlignment="Center"
+                                          Label="Gold"
+                                          ValueDisplay="{Binding GoldGaugeText}"
+                                          Subtitle="{Binding GoldGaugeSubtitle}"
+                                          Fraction="{Binding GoldGaugeFraction}"
+                                          AccentBrush="{StaticResource GoldBrush}" />
+              </Border>
+              <Border Grid.Column="1" Classes="glass-tile" Padding="6,10">
+                <controls:RadialLootGauge HorizontalAlignment="Center"
+                                          Label="Elixir"
+                                          ValueDisplay="{Binding ElixirGaugeText}"
+                                          Subtitle="{Binding ElixirGaugeSubtitle}"
+                                          Fraction="{Binding ElixirGaugeFraction}"
+                                          AccentBrush="{StaticResource VioletBrush}" />
+              </Border>
+              <Border Grid.Column="2" Classes="glass-tile" Padding="6,10">
+                <controls:RadialLootGauge HorizontalAlignment="Center"
+                                          Label="Dark Elixir"
+                                          ValueDisplay="{Binding DarkGaugeText}"
+                                          Subtitle="{Binding DarkGaugeSubtitle}"
+                                          Fraction="{Binding DarkGaugeFraction}"
+                                          AccentBrush="{StaticResource DarkElixirBrush}" />
+              </Border>
+            </Grid>
 
-          <Border Grid.Row="1" Background="{StaticResource GlassLogBrush}" BorderBrush="{StaticResource GlassBorderBrush}"
-                  BorderThickness="1" CornerRadius="12" Padding="9" MinHeight="210" MaxHeight="260">
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-              <ItemsControl ItemsSource="{Binding EventLog}">
+            <!-- Compact Metric Footer Strip -->
+            <Border Background="#110F0D" BorderBrush="#26231F" BorderThickness="1" CornerRadius="5" Padding="11,7">
+              <Grid ColumnDefinitions="Auto,*,Auto,*,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <TextBlock Text="AVG DARK" FontSize="9.5" FontWeight="SemiBold" Foreground="#7D746A" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding AvgDarkText}" FontSize="11.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#EDE8E0" VerticalAlignment="Center" />
+                </StackPanel>
+                <Rectangle Grid.Column="1" Width="1" Height="12" Fill="#2A2622" HorizontalAlignment="Center" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <TextBlock Text="HERO HOLD" FontSize="9.5" FontWeight="SemiBold" Foreground="#7D746A" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding HeroHoldStatusText}" FontSize="11.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#E0AC3A" VerticalAlignment="Center" />
+                </StackPanel>
+                <Rectangle Grid.Column="3" Width="1" Height="12" Fill="#2A2622" HorizontalAlignment="Center" />
+                <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <TextBlock Text="STREAM" FontSize="9.5" FontWeight="SemiBold" Foreground="#7D746A" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding StreamProbeBadgeText}" FontSize="11" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#3FB968" VerticalAlignment="Center" />
+                </StackPanel>
+              </Grid>
+            </Border>
+          </StackPanel>
+        </Border>
+
+        <!-- Real Recent 16 Raids Performance Chart + Latest Raid Row -->
+        <Border Classes="glass-card" Padding="15,12">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Spacing="1">
+                <TextBlock Classes="card-title" Text="Recent Raid Damage" />
+                <TextBlock Text="{Binding RecentRaidsCaption}" FontSize="11" Foreground="#7D746A" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Border Width="7" Height="7" CornerRadius="1" Background="#3FB968" VerticalAlignment="Center" />
+                  <TextBlock Text="3★" FontSize="10" Foreground="#7D746A" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Border Width="7" Height="7" CornerRadius="1" Background="#D9A434" VerticalAlignment="Center" />
+                  <TextBlock Text="1–2★" FontSize="10" Foreground="#7D746A" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Border Width="7" Height="7" CornerRadius="1" Background="#A84747" VerticalAlignment="Center" />
+                  <TextBlock Text="0★" FontSize="10" Foreground="#7D746A" />
+                </StackPanel>
+              </StackPanel>
+            </Grid>
+
+            <!-- Bar Sparkline -->
+            <Border Background="#110F0D" BorderBrush="#26231F" BorderThickness="1" CornerRadius="5" Padding="10,10,10,6" Height="74">
+              <ItemsControl ItemsSource="{Binding RecentRaidBars}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <UniformGrid Rows="1" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:EventLogItemViewModel">
-                    <Border BorderBrush="#1CD4A359" BorderThickness="0,0,0,1" Padding="3,6">
-                      <StackPanel Spacing="1">
-                        <Grid ColumnDefinitions="Auto,Auto,*">
-                          <TextBlock Text="{Binding Timestamp}" FontSize="10" Foreground="#A89580" FontFamily="Consolas, monospace" Margin="0,0,6,0" />
-                          <TextBlock Grid.Column="1" Text="{Binding Kind}" FontSize="10" FontWeight="Bold" Foreground="{Binding KindColor}" Margin="0,0,6,0" />
-                          <TextBlock Grid.Column="2" Text="{Binding Farm}" FontSize="10" Foreground="#D4A359" HorizontalAlignment="Right" />
-                        </Grid>
-                        <TextBlock Text="{Binding Message}" FontSize="11.5" Foreground="#E7D8C5" TextWrapping="Wrap" />
-                      </StackPanel>
-                    </Border>
+                  <DataTemplate x:DataType="vm:RaidBarViewModel">
+                    <Grid VerticalAlignment="Stretch" Margin="2,0" ToolTip.Tip="{Binding TooltipText}">
+                      <Border Width="18"
+                              Height="{Binding BarHeight}"
+                              Background="{Binding BarBrush}"
+                              CornerRadius="2,2,0,0"
+                              VerticalAlignment="Bottom"
+                              HorizontalAlignment="Center" />
+                    </Grid>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-            </ScrollViewer>
-          </Border>
+            </Border>
 
-          <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
-            <TextBlock Text="{Binding RollingCountCaption}" FontSize="10.5" Foreground="#A89580" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Classes="mini-btn" Content="Console →" Command="{Binding OpenConsoleCommand}" />
+            <!-- Latest Raid Line -->
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+              <TextBlock Text="{Binding LastAttackLabel}" FontSize="9.5" FontWeight="SemiBold" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#7D746A" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1" Text="{Binding LastAttackSummary}" FontSize="11.5" Foreground="#D4C9BC" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="2" Text="{Binding LastAttackLoot}" FontSize="11" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#3FB968" VerticalAlignment="Center" />
+            </Grid>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
+      <!-- Right Column: Upcoming Upgrades + Event Log -->
+      <StackPanel Grid.Column="1" Spacing="12">
+
+        <!-- Soonest Completing Upgrades (live 1s ticks) -->
+        <Border Classes="glass-card" Padding="14,12">
+          <StackPanel Spacing="9">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="card-title" Text="Next Completions" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Classes="mini-btn" Content="All timers" Command="{Binding NavigateCommand}" CommandParameter="Upgrades" />
+            </Grid>
+
+            <ItemsControl ItemsSource="{Binding SoonestUpgrades}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ActiveUpgradeRowViewModel">
+                  <Border BorderBrush="#211E1A" BorderThickness="0,0,0,1" Padding="0,6">
+                    <StackPanel Spacing="4">
+                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="7">
+                        <Border CornerRadius="3" Padding="4,1" Background="{Binding CategoryBg}" BorderBrush="{Binding CategoryBorder}" BorderThickness="1">
+                          <TextBlock Text="{Binding ShortCategory}" FontSize="8.5" FontWeight="SemiBold" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="{Binding CategoryFg}" />
+                        </Border>
+                        <TextBlock Grid.Column="1" FontSize="11.5" Foreground="#EDE8E0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                          <Run Text="{Binding AccountName}" Foreground="#9B9186" />
+                          <Run Text=" · " Foreground="#5E564E" />
+                          <Run Text="{Binding DisplayName}" FontWeight="Medium" />
+                        </TextBlock>
+                        <TextBlock Grid.Column="2" Text="{Binding RemainingDisplay}" FontSize="10.5" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="{Binding TimeForeground}" VerticalAlignment="Center" />
+                      </Grid>
+                      <ProgressBar Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" Height="2.5" CornerRadius="1" Background="#25211D" Foreground="{Binding ProgressBrush}" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBlock Text="{Binding DbConnectionLine}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#6E655B" />
+          </StackPanel>
+        </Border>
+
+        <!-- Compact Event Feed -->
+        <Border Classes="glass-card" Padding="14,12">
+          <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="card-title" Text="Event Log" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">
+                <Button Classes="mini-btn" Content="Console" Command="{Binding OpenConsoleCommand}" />
+                <Button Classes="mini-btn" Content="Clear" Command="{Binding ClearLogCommand}" />
+              </StackPanel>
+            </Grid>
+
+            <Border Grid.Row="1" Background="#110F0D" BorderBrush="#26231F" BorderThickness="1" CornerRadius="5" Padding="8,4" Height="156">
+              <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding EventLog}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:EventLogItemViewModel">
+                      <Border BorderBrush="#1C1915" BorderThickness="0,0,0,1" Padding="2,5">
+                        <StackPanel Spacing="1">
+                          <Grid ColumnDefinitions="Auto,Auto,*">
+                            <TextBlock Text="{Binding Timestamp}" FontSize="9.5" Foreground="#6E655B" FontFamily="Cascadia Mono, Consolas, monospace" Margin="0,0,6,0" />
+                            <TextBlock Grid.Column="1" Text="{Binding Kind}" FontSize="9.5" FontWeight="SemiBold" Foreground="{Binding KindColor}" Margin="0,0,6,0" />
+                            <TextBlock Grid.Column="2" Text="{Binding Farm}" FontSize="9.5" Foreground="#8C8277" HorizontalAlignment="Right" />
+                          </Grid>
+                          <TextBlock Text="{Binding Message}" FontSize="11" Foreground="#C8BEB3" TextWrapping="Wrap" />
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Border>
+
+            <TextBlock Grid.Row="2" Text="{Binding RollingCountCaption}" FontSize="9.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#6E655B" />
           </Grid>
-        </Grid>
-      </Border>
+        </Border>
+      </StackPanel>
     </Grid>
 
-    <!-- Full-Width One-Click Strategy Presets Bar -->
-    <Border Classes="glass-card" Padding="14,10">
-      <StackPanel Spacing="7">
+    <!-- Bottom Strategy Presets Strip -->
+    <Border Classes="glass-card" Padding="14,11">
+      <StackPanel Spacing="8">
         <Grid ColumnDefinitions="*,Auto">
-          <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
-            <TextBlock Classes="card-title" Text="One-Click Strategy Presets" />
-            <TextBlock Text="Switch farming posture instantly." FontSize="11.5" Foreground="#A89580" VerticalAlignment="Center" />
-          </StackPanel>
-          <TextBlock Grid.Column="1" Text="{Binding SelectedPresetTitle}" FontSize="11.5" FontWeight="SemiBold" Foreground="#FDE047" VerticalAlignment="Center" />
+          <TextBlock Classes="card-title" Text="Strategy Presets" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1" Text="{Binding SelectedPresetTitle}" FontSize="11" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#E0AC3A" VerticalAlignment="Center" />
         </Grid>
 
-        <ItemsControl ItemsSource="{Binding StrategyPresets}" Margin="-5,0,-5,0">
+        <ItemsControl ItemsSource="{Binding StrategyPresets}" Margin="-4,0,-4,0">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
               <UniformGrid Columns="4" />
@@ -254,19 +283,13 @@
             <DataTemplate x:DataType="vm:StrategyPresetViewModel">
               <Button Classes="preset-btn"
                       Classes.selected="{Binding IsSelected}"
-                      Margin="5,0,5,0"
-                      Padding="11,8"
+                      Margin="4,0"
+                      Padding="10,7"
                       Command="{Binding ApplyCommand}">
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9">
-                  <Border Width="26" Height="26" CornerRadius="8" Background="#2BF59E0B" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding IconGlyph}" FontSize="12.5" FontWeight="Bold" Foreground="{Binding AccentBrush}"
-                               HorizontalAlignment="Center" VerticalAlignment="Center" />
-                  </Border>
-                  <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" Foreground="#FFF7ED" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding Subtitle}" FontSize="10.5" Foreground="#A89580" TextTrimming="CharacterEllipsis" />
-                  </StackPanel>
-                </Grid>
+                <StackPanel Spacing="2">
+                  <TextBlock Text="{Binding Title}" FontSize="11.5" FontWeight="SemiBold" Foreground="#EDE8E0" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding Subtitle}" FontSize="10" Foreground="#7D746A" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
               </Button>
             </DataTemplate>
           </ItemsControl.ItemTemplate>

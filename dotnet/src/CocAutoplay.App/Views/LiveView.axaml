@@ -3,25 +3,25 @@
              xmlns:vm="using:CocAutoplay.App.ViewModels"
              x:Class="CocAutoplay.App.Views.LiveView"
              x:DataType="vm:MainWindowViewModel">
-  <StackPanel Spacing="10">
-    <!-- Top Live Stream Control Bar -->
+  <StackPanel Spacing="12">
+    <!-- Top Live Controls Bar -->
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-      <StackPanel Spacing="1">
-        <StackPanel Orientation="Horizontal" Spacing="10">
-          <TextBlock Classes="page-title" Text="Live Video Wall" />
-          <Border Classes="pill" Background="{Binding LiveStreamBadgeBg}" BorderBrush="{Binding LiveStreamBadgeBorder}" Padding="10,3">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <Ellipse Width="6.5" Height="6.5" Fill="{Binding LiveStreamBadgeFg}" VerticalAlignment="Center" />
-              <TextBlock Text="{Binding LiveStreamBadgeText}" FontSize="10" FontWeight="Bold" Foreground="{Binding LiveStreamBadgeFg}" />
+      <StackPanel Spacing="2">
+        <StackPanel Orientation="Horizontal" Spacing="9">
+          <TextBlock Classes="page-title" Text="Live Video" />
+          <Border Classes="pill" Background="{Binding LiveStreamBadgeBg}" BorderBrush="{Binding LiveStreamBadgeBorder}" Padding="7,2">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <Ellipse Width="6" Height="6" Fill="{Binding LiveStreamBadgeFg}" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding LiveStreamBadgeText}" FontSize="9.5" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="{Binding LiveStreamBadgeFg}" />
             </StackPanel>
           </Border>
         </StackPanel>
-        <TextBlock Classes="page-subtitle" Text="Watch all 4 accounts live simultaneously — stream video, run 1 attack, start/stop bots, and inspect logs A to Z." />
+        <TextBlock Classes="page-subtitle" Text="Native window mirror for all 4 emulators — monitor streams, run single attacks, and control workers." />
       </StackPanel>
 
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
         <ComboBox Classes="glass-combo"
-                  Width="105"
+                  Width="96"
                   ItemsSource="{Binding StreamSpeedOptions}"
                   SelectedItem="{Binding SelectedStreamSpeed, Mode=TwoWay}" />
         <Button Classes="cta-primary"
@@ -31,12 +31,12 @@
                 Content="Snapshot All"
                 Command="{Binding SnapshotAllVmsCommand}" />
         <Button Classes="cta-danger"
-                Content="Stop All Bots"
+                Content="Stop All"
                 Command="{Binding StopAllWorkersCommand}" />
       </StackPanel>
     </Grid>
 
-    <!-- 2x2 Edge-to-Edge Live Multi-Account Video Wall -->
+    <!-- 2x2 Monitor Grid -->
     <ItemsControl ItemsSource="{Binding LiveAccounts}" Margin="-6,0,-6,0">
       <ItemsControl.ItemsPanel>
         <ItemsPanelTemplate>
@@ -47,31 +47,31 @@
         <DataTemplate x:DataType="vm:LiveAccountTileViewModel">
           <Border Classes="glass-card"
                   BorderBrush="{Binding CardBorderBrush}"
-                  Margin="6,0,6,10"
+                  Margin="6,0,6,11"
                   Padding="11,9">
             <StackPanel Spacing="7">
-              <!-- Account Header Strip -->
-              <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="7">
-                <Border Classes="pill" Padding="7,2" Background="#2BFACC15" BorderBrush="#66FACC15">
-                  <TextBlock Text="{Binding ThBadge}" FontSize="10" FontWeight="Bold" Foreground="#FEF08A" />
-                </Border>
-                <StackPanel Grid.Column="1" Spacing="0" VerticalAlignment="Center">
-                  <TextBlock Text="{Binding TitleLine}" FontSize="13.5" FontWeight="Bold" Foreground="#FFF7ED" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Text="{Binding SubMeta}" FontSize="10" Foreground="#A89580" TextTrimming="CharacterEllipsis" />
+              <!-- Account Header -->
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding TitleLine}" FontSize="13.5" FontWeight="SemiBold" Foreground="#EDE8E0" TextTrimming="CharacterEllipsis" />
+                  <Border Classes="pill" Padding="5,1" Background="#1D1A16" BorderBrush="#332E29">
+                    <TextBlock Text="{Binding ThBadge}" FontSize="9.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#E0AC3A" />
+                  </Border>
+                  <TextBlock Text="{Binding PlayerTag}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#6E655B" VerticalAlignment="Center" />
                 </StackPanel>
-                <Border Grid.Column="2" Classes="pill" Padding="7,2" Background="{Binding VmBadgeBg}" BorderBrush="{Binding VmBadgeBorder}">
-                  <TextBlock Text="{Binding VmBadgeText}" FontSize="9.5" FontWeight="Bold" Foreground="{Binding VmBadgeFg}" />
+                <Border Grid.Column="1" Classes="pill" Background="{Binding VmBadgeBg}" BorderBrush="{Binding VmBadgeBorder}">
+                  <TextBlock Text="{Binding VmBadgeText}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="{Binding VmBadgeFg}" />
                 </Border>
-                <Border Grid.Column="3" Classes="pill" Padding="7,2" Background="{Binding StatusBg}" BorderBrush="{Binding StatusBorder}">
-                  <TextBlock Text="{Binding StatusText}" FontSize="9.5" FontWeight="Bold" Foreground="{Binding StatusFg}" />
+                <Border Grid.Column="2" Classes="pill" Background="{Binding StatusBg}" BorderBrush="{Binding StatusBorder}">
+                  <TextBlock Text="{Binding StatusText}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="{Binding StatusFg}" />
                 </Border>
               </Grid>
 
-              <!-- Live Video Screen Surface -->
-              <Border Height="194"
-                      CornerRadius="10"
-                      Background="#0B0806"
-                      BorderBrush="#33D4A359"
+              <!-- Monitor Viewport -->
+              <Border Height="222"
+                      CornerRadius="5"
+                      Background="#0A0908"
+                      BorderBrush="#26231F"
                       BorderThickness="1"
                       ClipToBounds="True">
                 <Panel>
@@ -81,97 +81,67 @@
                          HorizontalAlignment="Center"
                          VerticalAlignment="Center" />
 
-                  <!-- Clean Offline / Standby Overlay -->
-                  <StackPanel IsVisible="{Binding ShowOfflinePlaceholder}"
-                              Spacing="5"
-                              HorizontalAlignment="Center"
-                              VerticalAlignment="Center">
-                    <Border Width="38" Height="38" CornerRadius="19" Background="#22D4A359" BorderBrush="#44D4A359" BorderThickness="1" HorizontalAlignment="Center">
-                      <TextBlock Text="⚔" FontSize="17" Foreground="#F5B935" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
-                    <TextBlock Text="{Binding LastRaidSummary}" FontSize="12" FontWeight="SemiBold" Foreground="#E7D8C5" HorizontalAlignment="Center" />
-                    <TextBlock Text="{Binding StreamMeta}" FontSize="10.5" Foreground="#A89580" HorizontalAlignment="Center" />
-                  </StackPanel>
+                  <!-- Clean Technical Standby Screen (corner ticks + heroes + last raid) -->
+                  <Panel IsVisible="{Binding ShowOfflinePlaceholder}">
+                    <Border BorderBrush="#35302A" BorderThickness="1,1,0,0" Width="12" Height="12" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" />
+                    <Border BorderBrush="#35302A" BorderThickness="0,1,1,0" Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10" />
+                    <Border BorderBrush="#35302A" BorderThickness="1,0,0,1" Width="12" Height="12" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" />
+                    <Border BorderBrush="#35302A" BorderThickness="0,0,1,1" Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="10" />
 
-                  <!-- Bottom-Left Live Latency Tag -->
+                    <StackPanel Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20,0">
+                      <TextBlock Text="NO SIGNAL" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" LetterSpacing="1.6" Foreground="#5E564E" HorizontalAlignment="Center" />
+                      <TextBlock Text="{Binding LastRaidSummary}" FontSize="12.5" FontWeight="SemiBold" Foreground="#D4C9BC" HorizontalAlignment="Center" />
+                      <TextBlock Text="{Binding HeroesCompact}" FontSize="10.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#8C8277" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding StreamMeta}" FontSize="10" Foreground="#6E655B" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                    </StackPanel>
+                  </Panel>
+
+                  <!-- Live Frame Overlay Tags -->
                   <Border IsVisible="{Binding HasLiveFrame}"
                           HorizontalAlignment="Left"
                           VerticalAlignment="Bottom"
                           Margin="7"
-                          CornerRadius="6"
-                          Padding="7,2"
-                          Background="#BB0E0A08"
-                          BorderBrush="#44FACC15"
+                          CornerRadius="4"
+                          Padding="6,2"
+                          Background="#CC0E0D0B"
+                          BorderBrush="#3D362D"
                           BorderThickness="1">
-                    <TextBlock Text="{Binding StreamMeta}" FontSize="10" FontFamily="Consolas, monospace" Foreground="#FDE047" />
+                    <TextBlock Text="{Binding StreamMeta}" FontSize="9.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#E0AC3A" />
                   </Border>
-
-                  <!-- Bottom-Right Last Raid Badge -->
                   <Border IsVisible="{Binding HasLiveFrame}"
                           HorizontalAlignment="Right"
                           VerticalAlignment="Bottom"
                           Margin="7"
-                          CornerRadius="6"
-                          Padding="7,2"
-                          Background="#BB0E0A08"
-                          BorderBrush="#444ADE80"
+                          CornerRadius="4"
+                          Padding="6,2"
+                          Background="#CC0E0D0B"
+                          BorderBrush="#3D362D"
                           BorderThickness="1">
-                    <TextBlock Text="{Binding LastRaidSummary}" FontSize="10" FontWeight="SemiBold" Foreground="#4ADE80" />
+                    <TextBlock Text="{Binding LastRaidSummary}" FontSize="9.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#6ED290" />
                   </Border>
                 </Panel>
               </Border>
 
-              <!-- Compact Live Telemetry Line -->
+              <!-- Compact Footer Line -->
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBlock Text="{Binding NextUpgradeLine}" FontSize="10.5" Foreground="#D8B4FE" FontFamily="Consolas, monospace" TextTrimming="CharacterEllipsis" />
-                <TextBlock Grid.Column="1" FontSize="10.5" Foreground="#F5B935" FontWeight="SemiBold">
-                  <Run Text="{Binding AttacksCompact}" />
-                  <Run Text=" • " Foreground="#6E5D4E" />
-                  <Run Text="{Binding UpgradesCompact}" Foreground="#4ADE80" />
+                <TextBlock Text="{Binding NextUpgradeLine}" FontSize="10.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#B5ABA0" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="1" FontSize="10.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#8C8277">
+                  <Run Text="{Binding AttacksCompact}" Foreground="#E0AC3A" />
+                  <Run Text=" · " Foreground="#5E564E" />
+                  <Run Text="{Binding UpgradesCompact}" />
                 </TextBlock>
               </Grid>
 
-              <!-- Per-Account A-to-Z Action Buttons -->
-              <WrapPanel Orientation="Horizontal" ItemHeight="27">
-                <Button Classes="mini-btn"
-                        Content="Launch VM"
-                        IsVisible="{Binding !VmRunning}"
-                        Margin="0,0,5,0"
-                        Command="{Binding LaunchVmCommand}" />
-                <Button Classes="mini-btn"
-                        Content="Quit VM"
-                        IsVisible="{Binding VmRunning}"
-                        Margin="0,0,5,0"
-                        Command="{Binding QuitVmCommand}" />
-                <Button Classes="mini-btn"
-                        Content="Snap"
-                        IsEnabled="{Binding VmRunning}"
-                        Margin="0,0,5,0"
-                        Command="{Binding SnapshotCommand}" />
-                <Button Classes="cta-battle"
-                        Content="1 Attack"
-                        IsEnabled="{Binding !WorkerRunning}"
-                        Margin="0,0,5,0"
-                        Command="{Binding RunOneAttackCommand}" />
-                <Button Classes="cta-primary"
-                        Padding="10,4"
-                        FontSize="11.5"
-                        Content="Start Bot"
-                        IsVisible="{Binding !WorkerRunning}"
-                        Margin="0,0,5,0"
-                        Command="{Binding StartBotCommand}" />
-                <Button Classes="cta-danger"
-                        Content="Stop"
-                        IsVisible="{Binding WorkerRunning}"
-                        Margin="0,0,5,0"
-                        Command="{Binding StopBotCommand}" />
-                <Button Classes="mini-btn"
-                        Content="Logs"
-                        Margin="0,0,5,0"
-                        Command="{Binding ViewLogsCommand}" />
-                <Button Classes="mini-btn"
-                        Content="Folder"
-                        Command="{Binding OpenFolderCommand}" />
+              <!-- Action Row -->
+              <WrapPanel Orientation="Horizontal" ItemHeight="26">
+                <Button Classes="mini-btn" Content="Launch VM" IsVisible="{Binding !VmRunning}" Margin="0,0,5,0" Command="{Binding LaunchVmCommand}" />
+                <Button Classes="mini-btn" Content="Quit VM" IsVisible="{Binding VmRunning}" Margin="0,0,5,0" Command="{Binding QuitVmCommand}" />
+                <Button Classes="mini-btn" Content="Snap" IsEnabled="{Binding VmRunning}" Margin="0,0,5,0" Command="{Binding SnapshotCommand}" />
+                <Button Classes="cta-battle" Content="1 Attack" IsEnabled="{Binding !WorkerRunning}" Margin="0,0,5,0" Command="{Binding RunOneAttackCommand}" />
+                <Button Classes="cta-primary" Padding="10,4" FontSize="11" Content="Start Bot" IsVisible="{Binding !WorkerRunning}" Margin="0,0,5,0" Command="{Binding StartBotCommand}" />
+                <Button Classes="cta-danger" Content="Stop" IsVisible="{Binding WorkerRunning}" Margin="0,0,5,0" Command="{Binding StopBotCommand}" />
+                <Button Classes="mini-btn" Content="Logs" Margin="0,0,5,0" Command="{Binding ViewLogsCommand}" />
+                <Button Classes="mini-btn" Content="Folder" Command="{Binding OpenFolderCommand}" />
               </WrapPanel>
             </StackPanel>
           </Border>

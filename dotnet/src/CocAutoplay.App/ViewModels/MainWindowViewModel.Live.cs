@@ -48,7 +48,18 @@ public sealed partial class MainWindowViewModel
     public ObservableCollection<LiveAccountTileViewModel> LiveAccounts { get; } = [];
     public ObservableCollection<DiagnosticIssueViewModel> DiagnosticIssues { get; } = [];
     public ObservableCollection<ConsoleLogRowViewModel> FilteredConsoleLogs { get; } = [];
+    public ObservableCollection<RaidBarViewModel> RecentRaidBars { get; } = [];
+    public ObservableCollection<ActiveUpgradeRowViewModel> SoonestUpgrades { get; } = [];
     public IReadOnlyList<string> StreamSpeedOptions { get; } = ["60 FPS", "30 FPS", "15 FPS", "5 FPS"];
+
+    private string _diagnosticsBadgeText = "0 issues";
+    private string _historyPageSubtitle = "All raids from attacks.csv and history.db";
+    private string _recentRaidsCaption = "Last 16 raids";
+    private string _sidebarFooterSummary = "4 acc · 0 online";
+    public string DiagnosticsBadgeText { get => _diagnosticsBadgeText; private set => SetProperty(ref _diagnosticsBadgeText, value); }
+    public string HistoryPageSubtitle { get => _historyPageSubtitle; private set => SetProperty(ref _historyPageSubtitle, value); }
+    public string RecentRaidsCaption { get => _recentRaidsCaption; private set => SetProperty(ref _recentRaidsCaption, value); }
+    public string SidebarFooterSummary { get => _sidebarFooterSummary; private set => SetProperty(ref _sidebarFooterSummary, value); }
 
     public RelayCommand RefreshLiveCommand { get; private set; } = null!;
     public RelayCommand ToggleLivePollingCommand { get; private set; } = null!;
@@ -328,7 +339,15 @@ public sealed partial class MainWindowViewModel
 
             if (acc.LatestBattle is { } lb)
             {
-                tile.LastRaidSummary = $"{lb.Stars}★ {lb.Damage:0}% • {FarmCardViewModel.FormatLootCompact(Math.Max(0, lb.GoldGained))}G / {FarmCardViewModel.FormatLootCompact(Math.Max(0, lb.ElixirGained))}E";
+                var g = Math.Max(0, lb.GoldGained);
+                var e = Math.Max(0, lb.ElixirGained);
+                var d = Math.Max(0, lb.DarkGained);
+                var lootText = (g == 0 && e == 0 && d == 0)
+                    ? "no loot diff"
+                    : d > 0 && g == 0 && e == 0
+                        ? $"{FarmCardViewModel.FormatLootCompact(d)}D"
+                        : $"{FarmCardViewModel.FormatLootCompact(g)}G / {FarmCardViewModel.FormatLootCompact(e)}E";
+                tile.LastRaidSummary = $"{lb.Stars}★ {lb.Damage:0}% · {lootText}";
                 tile.LastRaidTime = lb.Timestamp.LocalDateTime.ToString("MM-dd HH:mm");
             }
             else
@@ -339,27 +358,38 @@ public sealed partial class MainWindowViewModel
 
             if (acc.Heroes.Count > 0)
             {
-                tile.HeroesCompact = "Heroes: " + string.Join("  ",
-                    acc.Heroes.Select(h => $"{h.Name} {h.Level}{(h.TimerSeconds > 0 ? "↑" : "")}"));
+                tile.HeroesCompact = string.Join("   ",
+                    acc.Heroes.Select(h => $"{LiveTelemetryService.ShortHeroLabel(h.Name)} {h.Level}{(h.TimerSeconds > 0 ? "↑" : "")}"));
             }
             else
             {
-                tile.HeroesCompact = "No village.json hero export yet";
+                tile.HeroesCompact = "No village.json hero export";
             }
 
             if (acc.UpgradableNames.Count > 0)
             {
+                var upgradingHeroLabels = acc.ActiveUpgrades
+                    .Where(static u => u.Category == "Hero")
+                    .Select(static u => LiveTelemetryService.ShortHeroLabel(u.Name))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
                 var heroesReady = acc.UpgradableNames
                     .Where(LiveTelemetryService.IsHeroName)
                     .Select(LiveTelemetryService.ShortHeroLabel)
+                    .Where(label => !upgradingHeroLabels.Contains(label))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
+
+                var heroesUpgradingCount = upgradingHeroLabels.Count;
                 tile.UpgradableSummary = heroesReady.Count > 0
-                    ? $"Ready heroes: {string.Join(", ", heroesReady)}"
-                    : $"{acc.UpgradableNames.Count} upgradable ({acc.UpgradableDate})";
+                    ? $"Free heroes: {string.Join(", ", heroesReady)}"
+                    : heroesUpgradingCount > 0
+                        ? $"All {heroesUpgradingCount} listed heroes busy"
+                        : $"{acc.UpgradableNames.Count} upgradable ({acc.UpgradableDate})";
             }
             else
             {
-                tile.UpgradableSummary = "No upgradable.json yet";
+                tile.UpgradableSummary = "No upgradable.json";
             }
 
             if (!acc.VmRunning && !tile.HasLiveFrame)
@@ -464,7 +494,7 @@ public sealed partial class MainWindowViewModel
         var runningBots = _workerManager.RunningWorkerCount;
         TotalAccountsText = snap.TotalAccounts.ToString("N0");
         OnlineAccountsChipText = $"{snap.OnlineVms} ONLINE";
-        ActiveBotsHintText = $"{runningBots} active bot worker(s)";
+        ActiveBotsHintText = runningBots == 1 ? "1 active worker" : $"{runningBots} active workers";
         TodayRaidsBadgeText = $"{snap.TotalAttacksToday} today";
         LiveThreeStarRateText = snap.TotalLast20Sample > 0
             ? $"{Math.Round(100.0 * snap.TotalThreeStarLast20 / snap.TotalLast20Sample):0}%"
@@ -474,12 +504,15 @@ public sealed partial class MainWindowViewModel
             : "Avg damage: —";
 
         var issueCount = snap.Issues.Count(i => i.Severity is "ERROR" or "WARN");
-        OpenIssuesCountText = issueCount.ToString("N0");
+        var infoCount = snap.Issues.Count - issueCount;
+        OpenIssuesCountText = issueCount.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+        DiagnosticsBadgeText = infoCount > 0 ? $"{issueCount} issues · {infoCount} info" : $"{issueCount} issues";
         OpenIssuesHintText = issueCount > 0
             ? snap.Issues.First(i => i.Severity is "ERROR" or "WARN").AccountName + " needs review"
             : snap.Issues.Count > 0 ? $"{snap.Issues.Count} info note(s)" : "All systems healthy";
 
-        HeaderSummaryBadgeText = $"{snap.TotalAccounts} Accounts • {snap.OnlineVms} Online • {snap.TotalAttacksAllTime} Raids";
+        HeaderSummaryBadgeText = $"{snap.TotalAccounts} accounts · {snap.OnlineVms} online · {snap.TotalAttacksAllTime.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} raids";
+        SidebarFooterSummary = $"{snap.TotalAccounts} acc · {snap.OnlineVms} live · {snap.TotalAttacksAllTime.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} raids";
         WorkerRuntimeStatusLine = snap.PythonVenvPath is not null
             ? $"Python .venv ready • ADB: {(snap.AdbPath is not null ? "OK" : "missing")}"
             : "Python .venv missing — read-only mode";
@@ -563,8 +596,28 @@ public sealed partial class MainWindowViewModel
             });
         }
 
-        TotalBattlesText = _allBattles.Count.ToString("N0");
-        HistoryTotalBattles = _allBattles.Count.ToString("N0");
+        TotalBattlesText = _allBattles.Count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+        HistoryTotalBattles = _allBattles.Count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+        HistoryPageSubtitle = $"{_allBattles.Count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} raids across attacks.csv and history.db, plus live worker output.";
+
+        RecentRaidBars.Clear();
+        var recent = _csvBattles.Take(16).Reverse().ToList();
+        foreach (var b in recent)
+        {
+            var clampedDmg = Math.Clamp(b.Damage, 0.0, 100.0);
+            var h = Math.Max(4.0, (clampedDmg / 100.0) * 52.0);
+            RecentRaidBars.Add(new RaidBarViewModel
+            {
+                Stars = b.Stars,
+                Damage = clampedDmg,
+                BarHeight = h,
+                TooltipText = $"{b.Account} · {b.Stars}★ {clampedDmg:0}% · {b.Timestamp.LocalDateTime:MM-dd HH:mm} ({FarmCardViewModel.FormatLootCompact(Math.Max(0, b.GoldGained))}G / {FarmCardViewModel.FormatLootCompact(Math.Max(0, b.ElixirGained))}E)"
+            });
+        }
+        RecentRaidsCaption = recent.Count > 0
+            ? $"Last {recent.Count} raids · {recent.Count(static r => r.Stars >= 3)} 3★ · avg {recent.Average(static r => r.Damage):0}%"
+            : "No raids yet";
+
         OnPropertyChanged(nameof(BattlesTabLabel));
         OnPropertyChanged(nameof(EventsTabLabel));
     }
@@ -612,7 +665,7 @@ public sealed partial class MainWindowViewModel
         HistoryTotalGold = FarmCardViewModel.FormatLootCompact(snap.AllTimeGold);
         HistoryTotalElixir = FarmCardViewModel.FormatLootCompact(snap.AllTimeElixir);
         HistoryTotalDark = FarmCardViewModel.FormatLootCompact(snap.AllTimeDark);
-        TotalStarsHint = $"{snap.Accounts.Sum(static a => a.TotalStars):N0} total stars";
+        TotalStarsHint = $"{snap.Accounts.Sum(static a => a.TotalStars).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} total stars";
         AvgDarkText = snap.TotalAttacksAllTime > 0
             ? FarmCardViewModel.FormatLootCompact(snap.AllTimeDark / Math.Max(1, snap.TotalAttacksAllTime))
             : "0";
@@ -1062,6 +1115,7 @@ public sealed partial class MainWindowViewModel
         var heroActive = 0;
         var labPetActive = 0;
         ActiveUpgradeRowViewModel? soonest = null;
+        var upcoming = new List<ActiveUpgradeRowViewModel>();
 
         foreach (var tile in LiveAccounts)
         {
@@ -1076,9 +1130,34 @@ public sealed partial class MainWindowViewModel
                 else if (row.Category is "Lab" or "Pet")
                     labPetActive++;
 
-                if (!row.IsDone && (soonest is null || row.EndUtc < soonest.EndUtc))
-                    soonest = row;
+                if (!row.IsDone)
+                {
+                    upcoming.Add(row);
+                    if (soonest is null || row.EndUtc < soonest.EndUtc)
+                        soonest = row;
+                }
             }
+        }
+
+        // Refresh top 4 upcoming completions list only when order/membership changes (zero GC churn per second).
+        var top4 = upcoming.OrderBy(static r => r.EndUtc).Take(4).ToList();
+        var listChanged = top4.Count != SoonestUpgrades.Count;
+        if (!listChanged)
+        {
+            for (var i = 0; i < top4.Count; i++)
+            {
+                if (!ReferenceEquals(top4[i], SoonestUpgrades[i]))
+                {
+                    listChanged = true;
+                    break;
+                }
+            }
+        }
+        if (listChanged)
+        {
+            SoonestUpgrades.Clear();
+            foreach (var row in top4)
+                SoonestUpgrades.Add(row);
         }
 
         TotalActiveUpgradesText = totalActive.ToString("N0");
