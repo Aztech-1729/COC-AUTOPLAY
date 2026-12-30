@@ -5,6 +5,7 @@
     <RootNamespace>CocAutoplay.App</RootNamespace>
     <AssemblyName>CocAutoplay.App</AssemblyName>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <ApplicationIcon>Assets\logo.ico</ApplicationIcon>
     <ApplicationManifest Condition="Exists('app.manifest')">app.manifest</ApplicationManifest>
   </PropertyGroup>
 
@@ -16,7 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <AvaloniaResource Include="Assets\**" />
+    <AvaloniaResource Include="Assets\**" Exclude="Assets\logo.ico" />
   </ItemGroup>
 
   <ItemGroup>
