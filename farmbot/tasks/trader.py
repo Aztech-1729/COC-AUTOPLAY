@@ -4,8 +4,11 @@ Safety invariants:
 - Only interacts when the ``Weekly Deals`` window header (``trader/title``) is visible.
 - Only targets a ``FREE`` slot matching ``trader/free_label`` inside the left-upper
   card grid whose surrounding card pixels are predominantly bright green.
-- On the ``Buy Deal?`` confirmation dialog, verifies NO gem icon is present AND
+- If a ``Buy Deal?`` confirmation dialog appears, verifies NO gem icon is present AND
   ``trader/free_label`` is visible inside the button region; otherwise closes via ``X``.
+- If no ``Buy Deal?`` modal appears (current CoC client claims FREE deals directly to
+  ``Sold Out!``), confirms ``Weekly Deals`` is still open and the tapped green ``FREE``
+  card is now gone / no longer green / shows ``Sold Out!``.
 - Always leaves the village with no Trader dialog open.
 """
 
@@ -39,6 +42,8 @@ FREE_GREEN_HIGH = (75, 255, 255)
 MIN_GREEN_SHARE = 0.35
 
 SETTLE_WAIT = 0.9
+SAME_SLOT_RADIUS = 45
+SOLD_OUT_RE = re.compile(r"\bsold\s*out\b", re.IGNORECASE)
 # Weekly Deals card grid (excludes left tab rail and bottom bar).
 DEALS_GRID = Rect(300, 195, 815, 595)
 
@@ -103,11 +108,50 @@ def confirm_is_free(game: Game) -> Match | None:
     return game.find(T.TRADER_FREE, FREE_LIKENESS, region=btn_region)
 
 
+def _buy_deal_open(game: Game) -> bool:
+    return bool(game.has(T.BUY_DEAL_TITLE) and game.find(T.BUY_DEAL_TITLE, TITLE_LIKENESS) is not None)
+
+
+def _same_slot(a: Match, b: Match, radius: int = SAME_SLOT_RADIUS) -> bool:
+    return abs(a.x - b.x) <= radius and abs(a.y - b.y) <= radius
+
+
+def _has_sold_out_near(screen: np.ndarray, deal: Match) -> bool:
+    if screen is None or screen.size == 0:
+        return False
+    h, w = screen.shape[:2]
+    x0 = max(deal.x - 110, 0)
+    x1 = min(deal.x + 110, w)
+    y0 = max(deal.y - 220, 0)
+    y1 = min(deal.y + 40, h)
+    if x1 <= x0 or y1 <= y0:
+        return False
+    try:
+        lines = wordbuttons.read(screen[y0:y1, x0:x1])
+    except Exception:
+        return False
+    return any(SOLD_OUT_RE.search(text) for _, text in lines)
+
+
+def _deal_is_claimed(game: Game, deal: Match) -> bool:
+    """True when ``Weekly Deals`` is open and the tapped green ``FREE`` card turned claimed/Sold Out."""
+    if not is_open(game):
+        return False
+    hits = (
+        game.find_all(T.TRADER_FREE, FREE_LIKENESS, region=game.region(DEALS_GRID))
+        if game.has(T.TRADER_FREE)
+        else []
+    )
+    if any(_same_slot(hit, deal) and _card_is_green(game.screen, hit) for hit in hits):
+        return False
+    return not _card_is_green(game.screen, deal) or _has_sold_out_near(game.screen, deal)
+
+
 def close(game: Game) -> None:
     """Close ``Buy Deal?`` and/or ``Weekly Deals`` via red ``X`` buttons only."""
     for _ in range(3):
         game.refresh()
-        has_buy = game.has(T.BUY_DEAL_TITLE) and game.find(T.BUY_DEAL_TITLE, TITLE_LIKENESS) is not None
+        has_buy = _buy_deal_open(game)
         if not has_buy and not is_open(game):
             return
         closes = game.find_all(T.CLOSE, CLOSE_LIKENESS) if game.has(T.CLOSE) else []
@@ -122,7 +166,8 @@ def close(game: Game) -> None:
 def claim_free_on_open_trader(game: Game) -> bool:
     """Claim the free weekly item when ``Weekly Deals`` is already open.
 
-    Strictly verifies green FREE card AND zero-gem FREE confirmation modal;
+    Strictly verifies green FREE card and handles both the ``Buy Deal?`` zero-gem
+    confirmation modal and the direct-to-``Sold Out!`` fast path on current CoC;
     always closes the Trader window before returning.
     """
     if not available(game) or not is_open(game):
@@ -135,13 +180,19 @@ def claim_free_on_open_trader(game: Game) -> bool:
         game.tap_match(deal)
         game.wait(SETTLE_WAIT)
         game.refresh()
-        free_btn = confirm_is_free(game)
-        if free_btn is None:
-            log.info("Trader: confirmation dialog wasn't verified strictly FREE; cancelling")
-            return False
-        game.tap_match(free_btn)
-        game.wait(SETTLE_WAIT)
-        return True
+        if _buy_deal_open(game):
+            free_btn = confirm_is_free(game)
+            if free_btn is None:
+                log.info("Trader: confirmation dialog wasn't verified strictly FREE; cancelling")
+                return False
+            game.tap_match(free_btn)
+            game.wait(SETTLE_WAIT)
+            return True
+        if _deal_is_claimed(game, deal):
+            log.info("Trader: FREE weekly deal at (%d, %d) claimed directly (Sold Out!)", deal.x, deal.y)
+            return True
+        log.info("Trader: no Buy Deal? modal and FREE deal at (%d, %d) is still unclaimed", deal.x, deal.y)
+        return False
     finally:
         close(game)
 
