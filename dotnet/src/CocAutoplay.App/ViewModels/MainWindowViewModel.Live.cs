@@ -37,7 +37,17 @@ public sealed partial class MainWindowViewModel
     private FullLiveTelemetry? _latestTelemetry;
     private int _lastBattleCount = -1;
     private LiveAccountTileViewModel[] _runningTileSnapshot = [];
+    private LiveAccountTileViewModel? _selectedAccountTile;
     private readonly Dictionary<int, NativeWindowCapture> _nativeCaptures = [];
+
+    private static readonly (string ShortName, string FullName)[] AllHeroRoster =
+    [
+        ("King", "Barbarian King"),
+        ("Queen", "Archer Queen"),
+        ("Warden", "Grand Warden"),
+        ("RC", "Royal Champion"),
+        ("MP", "Minion Prince")
+    ];
 
     private string _totalActiveUpgradesText = "0";
     private string _heroesUpgradingCountText = "0";
@@ -83,6 +93,37 @@ public sealed partial class MainWindowViewModel
     public RelayCommand OpenConsoleCommand { get; private set; } = null!;
     public RelayCommand SetUpgradesTabCommand { get; private set; } = null!;
     public RelayCommand ResetBreakersCommand { get; private set; } = null!;
+    public RelayCommand BackToOverviewCommand { get; private set; } = null!;
+
+    public LiveAccountTileViewModel? SelectedAccountTile
+    {
+        get => _selectedAccountTile;
+        set
+        {
+            if (!SetProperty(ref _selectedAccountTile, value))
+                return;
+            UpdateSidebarAccountSelection();
+            if (ActivePage == AppPage.AccountDetail)
+                OnPropertyChanged(nameof(ActivePageTitle));
+        }
+    }
+
+    private void UpdateSidebarAccountSelection()
+    {
+        var highlightActive = ActivePage == AppPage.AccountDetail;
+        for (var i = 0; i < LiveAccounts.Count; i++)
+        {
+            var tile = LiveAccounts[i];
+            tile.IsSelected = highlightActive && ReferenceEquals(tile, _selectedAccountTile);
+        }
+    }
+
+    public void SelectAccount(LiveAccountTileViewModel tile)
+    {
+        SelectedAccountTile = tile;
+        ActivePage = AppPage.AccountDetail;
+        UpdateSidebarAccountSelection();
+    }
 
     public IReadOnlyList<int> MaxVmOptions { get; } = [1, 2, 3, 4];
 
@@ -284,6 +325,7 @@ public sealed partial class MainWindowViewModel
             if (AutoRotateEnabled)
                 _ = EvaluateAutonomousSchedulerAsync();
         });
+        BackToOverviewCommand = new RelayCommand(() => ActivePage = AppPage.Dashboard);
         UpdateMemoryReadout();
 
         _workerManager.LogLineReceived += OnWorkerLogLine;
@@ -410,6 +452,16 @@ public sealed partial class MainWindowViewModel
             tile.GoldBefore = acc.GoldBefore;
             tile.ElixirBefore = acc.ElixirBefore;
             tile.DarkBefore = acc.DarkBefore;
+            tile.Heroes = acc.Heroes;
+            tile.RecentBattles = acc.RecentBattles;
+            tile.TotalUpgradableCount = acc.UpgradableNames.Count;
+            tile.UpgradableDate = acc.UpgradableDate;
+            tile.HasConfigSnapshot = acc.HasConfigSnapshot;
+            tile.UpgradeEnabled = acc.UpgradeEnabled;
+            tile.HeroOnlyConfig = acc.HeroOnlyConfig;
+            tile.SearchMinDark = acc.SearchMinDark;
+            tile.BuildersBusyCount = acc.ActiveUpgrades.Count(static u =>
+                !u.IsHelperCooldown && u.Category is "Hero" or "Building" or "Trap");
             tile.WorkerRunning = _workerManager.IsFarmWorkerRunning(acc.FarmNumber);
             tile.BotPhase = _workerManager.GetFarmPhase(acc.FarmNumber);
             tile.IssueCount = snap.Issues.Count(i => i.FarmNumber == acc.FarmNumber);
@@ -458,6 +510,7 @@ public sealed partial class MainWindowViewModel
                     .ToList();
 
                 var heroesUpgradingCount = upgradingHeroLabels.Count;
+                tile.FreeHeroesCount = heroesReady.Count;
                 tile.UpgradableSummary = heroesReady.Count > 0
                     ? $"Free heroes: {string.Join(", ", heroesReady)}"
                     : heroesUpgradingCount > 0
@@ -466,13 +519,20 @@ public sealed partial class MainWindowViewModel
             }
             else
             {
+                tile.FreeHeroesCount = 0;
                 tile.UpgradableSummary = "No upgradable.json";
             }
 
-            if (!acc.VmRunning && !tile.HasLiveFrame)
+            if (!acc.VmRunning)
+            {
+                if (tile.HasLiveFrame)
+                    tile.SetPooledLiveFrame(null);
                 tile.StreamMeta = "VM offline — click Launch VM";
-            else if (acc.VmRunning && !tile.HasLiveFrame)
+            }
+            else if (!tile.HasLiveFrame)
+            {
                 tile.StreamMeta = "VM online — click Start Live Video";
+            }
 
             // Sync active upgrade countdown rows only when export timestamp or count changed (preserves zero-flicker ticking).
             var exportAge = acc.ExportUtc is { } eu
@@ -521,6 +581,9 @@ public sealed partial class MainWindowViewModel
                 }
                 tile.NotifyUpgradeRowsChanged();
             }
+
+            RebuildHeroCardsIfNeeded(tile, acc);
+            RebuildAccountRecentRaidsIfNeeded(tile, acc);
         }
 
         TickAllUpgradeCountdowns();
@@ -530,10 +593,17 @@ public sealed partial class MainWindowViewModel
             if (!seen.Contains(LiveAccounts[i].FarmNumber))
             {
                 var removed = LiveAccounts[i];
+                if (ReferenceEquals(removed, _selectedAccountTile))
+                {
+                    SelectedAccountTile = null;
+                    if (ActivePage == AppPage.AccountDetail)
+                        ActivePage = AppPage.Dashboard;
+                }
                 LiveAccounts.RemoveAt(i);
                 removed.Dispose();
             }
         }
+        UpdateSidebarAccountSelection();
 
         DiagnosticIssues.Clear();
         foreach (var issue in snap.Issues)
@@ -612,12 +682,15 @@ public sealed partial class MainWindowViewModel
         var name = acc.AccountName;
         var serial = acc.Serial;
 
-        return new LiveAccountTileViewModel
+        LiveAccountTileViewModel? tile = null;
+        tile = new LiveAccountTileViewModel
         {
             FarmNumber = farmNum,
             LdPlayerIndex = ldIdx,
             AccountName = name,
             Serial = serial,
+            SelectCommand = new RelayCommand(() => SelectAccount(tile!)),
+            BackToOverviewCommand = BackToOverviewCommand,
             LaunchVmCommand = new RelayCommand(() => _ = LaunchVmForTileAsync(ldIdx, name)),
             QuitVmCommand = new RelayCommand(() => _ = QuitVmForTileAsync(ldIdx, name)),
             StartBotCommand = new RelayCommand(
@@ -644,6 +717,161 @@ public sealed partial class MainWindowViewModel
             }),
             OpenFolderCommand = new RelayCommand(() => OpenInstanceFolder(farmNum, name))
         };
+        return tile;
+    }
+
+    private static void RebuildHeroCardsIfNeeded(LiveAccountTileViewModel tile, AccountLiveSnapshot acc)
+    {
+        var nowUtc = DateTimeOffset.UtcNow;
+        var needsRebuild = tile.HeroCards.Count != AllHeroRoster.Length;
+        if (!needsRebuild)
+        {
+            for (var i = 0; i < AllHeroRoster.Length; i++)
+            {
+                var (shortName, fullName) = AllHeroRoster[i];
+                var existing = tile.HeroCards[i];
+                var src = FindHeroInfo(acc.Heroes, shortName, fullName);
+                var linked = FindMatchingHeroUpgrade(tile, shortName, fullName);
+                var expectedPresent = src is not null;
+                var expectedLevel = src?.Level ?? 0;
+                var expectedLocked = src is null && acc.TownHall > 0 && acc.TownHall < 13 && shortName == "RC";
+                var expectedUpgrading = (src?.TimerSeconds ?? 0) > 0 || (linked is not null && !linked.IsDone);
+                if (existing.IsPresent != expectedPresent ||
+                    existing.Level != expectedLevel ||
+                    existing.IsLocked != expectedLocked ||
+                    existing.IsUpgrading != expectedUpgrading ||
+                    !ReferenceEquals(existing.LinkedUpgrade, linked))
+                {
+                    needsRebuild = true;
+                    break;
+                }
+            }
+        }
+
+        if (!needsRebuild)
+            return;
+
+        tile.HeroCards.Clear();
+        var fallbackExportUtc = acc.ExportUtc ?? nowUtc;
+        foreach (var (shortName, fullName) in AllHeroRoster)
+        {
+            var src = FindHeroInfo(acc.Heroes, shortName, fullName);
+            var linked = FindMatchingHeroUpgrade(tile, shortName, fullName);
+            var isPresent = src is not null;
+            var isLocked = !isPresent && acc.TownHall > 0 && acc.TownHall < 13 && shortName == "RC";
+            var timerSec = src?.TimerSeconds ?? 0;
+            var isUpgrading = timerSec > 0 || linked is not null;
+
+            var card = new HeroCardViewModel
+            {
+                ShortName = shortName,
+                FullName = fullName,
+                Level = src?.Level ?? 0,
+                IsPresent = isPresent,
+                IsLocked = isLocked,
+                IsUpgrading = isUpgrading,
+                LinkedUpgrade = linked,
+                FallbackExportUtc = timerSec > 0 ? fallbackExportUtc : null,
+                FallbackEndUtc = timerSec > 0 ? fallbackExportUtc.AddSeconds(timerSec) : null,
+                FallbackDurationSeconds = timerSec
+            };
+            card.SyncTick(nowUtc);
+            tile.HeroCards.Add(card);
+        }
+    }
+
+    private static HeroStatusInfo? FindHeroInfo(IReadOnlyList<HeroStatusInfo> heroes, string shortName, string fullName)
+    {
+        for (var i = 0; i < heroes.Count; i++)
+        {
+            var h = heroes[i];
+            if (string.Equals(h.Name, shortName, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(h.Name, fullName, StringComparison.OrdinalIgnoreCase))
+            {
+                return h;
+            }
+        }
+        return null;
+    }
+
+    private static ActiveUpgradeRowViewModel? FindMatchingHeroUpgrade(
+        LiveAccountTileViewModel tile,
+        string shortName,
+        string fullName)
+    {
+        for (var i = 0; i < tile.ActiveUpgradeRows.Count; i++)
+        {
+            var row = tile.ActiveUpgradeRows[i];
+            if (row.Category == "Hero" && !row.IsHelperCooldown &&
+                (string.Equals(row.Name, fullName, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(row.Name, shortName, StringComparison.OrdinalIgnoreCase)))
+            {
+                return row;
+            }
+        }
+        return null;
+    }
+
+    private static void RebuildAccountRecentRaidsIfNeeded(LiveAccountTileViewModel tile, AccountLiveSnapshot acc)
+    {
+        var latestTs = acc.RecentBattles.Count > 0 ? acc.RecentBattles[0].Timestamp : (DateTimeOffset?)null;
+        if (tile.LastSyncedBattleCount == acc.TotalAttacks && tile.LastSyncedBattleTimestamp == latestTs)
+            return;
+
+        tile.LastSyncedBattleCount = acc.TotalAttacks;
+        tile.LastSyncedBattleTimestamp = latestTs;
+
+        tile.RecentRaidRows.Clear();
+        var rowLimit = Math.Min(8, acc.RecentBattles.Count);
+        for (var i = 0; i < rowLimit; i++)
+        {
+            var b = acc.RecentBattles[i];
+            var note = b.HasNegativeAnomaly
+                ? "⚠ Negative OCR loot read"
+                : b.Stars >= 3 ? "Clean 3★" : b.Stars == 0 ? "0★ raid" : "Recorded";
+
+            tile.RecentRaidRows.Add(new BattleRowViewModel
+            {
+                TimeDisplay = b.Timestamp.LocalDateTime.ToString("MM-dd HH:mm"),
+                Farm = b.SourceLabel,
+                Account = b.Account,
+                Gold = b.GoldGained,
+                Elixir = b.ElixirGained,
+                Dark = b.DarkGained,
+                StarsDisplay = $"{b.Stars}★",
+                DamageDisplay = $"{b.Damage:0}%",
+                DurationDisplay = $"{b.Searches}",
+                Result = note,
+                Notes = b.HasNegativeAnomaly ? "anomaly" : string.Empty,
+                HasAnomaly = b.HasNegativeAnomaly,
+                StarsValue = b.Stars
+            });
+        }
+
+        tile.RecentRaidBars.Clear();
+        var barCount = acc.RecentBattles.Count;
+        var threeStars = 0;
+        var dmgSum = 0.0;
+        for (var i = barCount - 1; i >= 0; i--)
+        {
+            var b = acc.RecentBattles[i];
+            var clampedDmg = Math.Clamp(b.Damage, 0.0, 100.0);
+            if (b.Stars >= 3) threeStars++;
+            dmgSum += clampedDmg;
+            var h = Math.Max(4.0, (clampedDmg / 100.0) * 86.0);
+            tile.RecentRaidBars.Add(new RaidBarViewModel
+            {
+                Stars = b.Stars,
+                Damage = clampedDmg,
+                BarHeight = h,
+                TooltipText = $"{b.Stars}★ {clampedDmg:0}% · {b.Timestamp.LocalDateTime:MM-dd HH:mm} ({FarmCardViewModel.FormatLootCompact(Math.Max(0, b.GoldGained))}G / {FarmCardViewModel.FormatLootCompact(Math.Max(0, b.DarkGained))}D)"
+            });
+        }
+
+        tile.RecentRaidsCaption = barCount > 0
+            ? $"Last {barCount} raids · {threeStars} 3★ · avg {dmgSum / barCount:0}%"
+            : "No raids recorded";
+        tile.NotifyRecentRaidsChanged();
     }
 
     private void ApplyLiveBattleAggregation()

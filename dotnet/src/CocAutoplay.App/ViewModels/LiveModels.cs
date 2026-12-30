@@ -1,8 +1,119 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using CocAutoplay.App.Services;
 
 namespace CocAutoplay.App.ViewModels;
+
+public sealed class HeroCardViewModel : ViewModelBase
+{
+    private static readonly IBrush ReadyBg = new SolidColorBrush(Color.Parse("#193FB968"));
+    private static readonly IBrush ReadyBorder = new SolidColorBrush(Color.Parse("#443FB968"));
+    private static readonly IBrush ReadyFg = new SolidColorBrush(Color.Parse("#6ED290"));
+    private static readonly IBrush UpgBg = new SolidColorBrush(Color.Parse("#1F8E6EE6"));
+    private static readonly IBrush UpgBorder = new SolidColorBrush(Color.Parse("#558E6EE6"));
+    private static readonly IBrush UpgFg = new SolidColorBrush(Color.Parse("#C5B1F5"));
+    private static readonly IBrush MutedBg = new SolidColorBrush(Color.Parse("#171512"));
+    private static readonly IBrush MutedBorder = new SolidColorBrush(Color.Parse("#26231F"));
+    private static readonly IBrush MutedFg = new SolidColorBrush(Color.Parse("#7D746A"));
+    private static readonly IBrush CardIdleBg = new SolidColorBrush(Color.Parse("#12100E"));
+    private static readonly IBrush CardActiveBg = new SolidColorBrush(Color.Parse("#18151B"));
+
+    private string _remainingDisplay = string.Empty;
+    private double _progressPercent;
+    private bool _isDone;
+
+    public required string ShortName { get; init; }
+    public required string FullName { get; init; }
+    public required int Level { get; init; }
+    public required bool IsPresent { get; init; }
+    public required bool IsLocked { get; init; }
+    public required bool IsUpgrading { get; init; }
+    public ActiveUpgradeRowViewModel? LinkedUpgrade { get; init; }
+    public DateTimeOffset? FallbackExportUtc { get; init; }
+    public DateTimeOffset? FallbackEndUtc { get; init; }
+    public double FallbackDurationSeconds { get; init; }
+
+    public string LevelDisplay => IsPresent ? $"Lv.{Level}" : IsLocked ? "TH13" : "—";
+    public string StatusText => IsUpgrading
+        ? (_isDone ? "DONE!" : "UPGRADING ↑")
+        : IsPresent
+            ? "READY"
+            : IsLocked
+                ? "LOCKED"
+                : "N/A";
+
+    public IBrush StatusBg => IsUpgrading ? (_isDone ? ReadyBg : UpgBg) : IsPresent ? ReadyBg : MutedBg;
+    public IBrush StatusBorder => IsUpgrading ? (_isDone ? ReadyBorder : UpgBorder) : IsPresent ? ReadyBorder : MutedBorder;
+    public IBrush StatusFg => IsUpgrading ? (_isDone ? ReadyFg : UpgFg) : IsPresent ? ReadyFg : MutedFg;
+    public IBrush CardBg => IsUpgrading && !_isDone ? CardActiveBg : CardIdleBg;
+    public IBrush CardBorder => IsUpgrading && !_isDone ? UpgBorder : MutedBorder;
+    public IBrush ProgressBrush => _isDone ? ReadyFg : UpgFg;
+    public bool HasProgress => IsUpgrading;
+
+    public string RemainingDisplay
+    {
+        get => _remainingDisplay;
+        private set => SetProperty(ref _remainingDisplay, value);
+    }
+
+    public double ProgressPercent
+    {
+        get => _progressPercent;
+        private set => SetProperty(ref _progressPercent, value);
+    }
+
+    public void SyncTick(DateTimeOffset nowUtc)
+    {
+        if (!IsUpgrading)
+            return;
+
+        if (LinkedUpgrade is { } linked)
+        {
+            RemainingDisplay = linked.RemainingDisplay;
+            ProgressPercent = linked.ProgressPercent;
+            if (SetProperty(ref _isDone, linked.IsDone, nameof(IsDone)))
+                RaiseStatusBrushes();
+            return;
+        }
+
+        if (FallbackEndUtc is not { } endUtc)
+            return;
+
+        var remaining = endUtc - nowUtc;
+        if (remaining <= TimeSpan.Zero)
+        {
+            RemainingDisplay = "DONE!";
+            ProgressPercent = 100.0;
+            if (SetProperty(ref _isDone, true, nameof(IsDone)))
+                RaiseStatusBrushes();
+            return;
+        }
+
+        if (SetProperty(ref _isDone, false, nameof(IsDone)))
+            RaiseStatusBrushes();
+
+        RemainingDisplay = ActiveUpgradeRowViewModel.FormatLiveCountdown(remaining);
+        var exportUtc = FallbackExportUtc ?? endUtc;
+        var totalSec = Math.Max(1.0, FallbackDurationSeconds);
+        var elapsed = Math.Max(0.0, (nowUtc - exportUtc).TotalSeconds);
+        ProgressPercent = Math.Clamp((elapsed / totalSec) * 100.0, 2.0, 99.5);
+    }
+
+    public bool IsDone => _isDone;
+
+    private void RaiseStatusBrushes()
+    {
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(StatusBg));
+        OnPropertyChanged(nameof(StatusBorder));
+        OnPropertyChanged(nameof(StatusFg));
+        OnPropertyChanged(nameof(CardBg));
+        OnPropertyChanged(nameof(CardBorder));
+        OnPropertyChanged(nameof(ProgressBrush));
+    }
+}
 
 public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
 {
@@ -23,6 +134,7 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     private static readonly IBrush OfflineFg = new SolidColorBrush(Color.Parse("#8C8277"));
 
     private bool _vmRunning;
+    private bool _isSelected;
     private int _vmPid = -1;
     private long _topHwnd;
     private long _bindHwnd;
@@ -40,27 +152,61 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     private long _goldBefore;
     private long _elixirBefore;
     private long _darkBefore;
+    private long _goldCap = 10_000_000;
+    private long _elixirCap = 10_000_000;
+    private long _darkCap = 200_000;
+    private double _goldFillPercent;
+    private double _elixirFillPercent;
+    private double _darkFillPercent;
+    private string _goldRatioText = "0 / 10,000,000";
+    private string _elixirRatioText = "0 / 10,000,000";
+    private string _darkRatioText = "0 / 200,000";
+    private string _goldPercentText = "0%";
+    private string _elixirPercentText = "0%";
+    private string _darkPercentText = "0%";
+    private bool _hasStorageSnapshot;
     private string _lastRaidSummary = "No raids yet";
     private string _lastRaidTime = "—";
     private string _heroesCompact = "No village snapshot";
     private string _upgradableSummary = "—";
     private string _nextUpgradeLine = "No active timers";
+    private string _nextUpgradeTitleShort = "No active timers";
+    private string _nextUpgradeCountdownShort = "—";
     private string _sidebarNextShort = "Idle";
     private string _exportAgeLine = "—";
     private string _activeBreakdownLabel = "0 active";
     private string _overflowTimersNote = string.Empty;
+    private string _recentRaidsCaption = "No raids yet";
     private int _issueCount;
+    private int _freeHeroesCount;
+    private int _buildersBusyCount;
+    private int _totalUpgradableCount;
+    private string _upgradableDate = string.Empty;
+    private bool _hasConfigSnapshot;
+    private bool _upgradeEnabled;
+    private bool _heroOnlyConfig;
+    private int _searchMinDark;
+    private IReadOnlyList<HeroStatusInfo> _heroes = [];
+    private IReadOnlyList<CsvBattleEntry> _recentBattles = [];
     private Bitmap? _liveFrame;
     private string _streamMeta = "Standby";
     private string _instanceDir = string.Empty;
 
     public ObservableCollection<ActiveUpgradeRowViewModel> ActiveUpgradeRows { get; } = [];
+    public ObservableCollection<HeroCardViewModel> HeroCards { get; } = [];
+    public ObservableCollection<BattleRowViewModel> RecentRaidRows { get; } = [];
+    public ObservableCollection<RaidBarViewModel> RecentRaidBars { get; } = [];
+
+    public int LastSyncedBattleCount { get; set; } = -1;
+    public DateTimeOffset? LastSyncedBattleTimestamp { get; set; }
 
     public required int FarmNumber { get; init; }
     public required int LdPlayerIndex { get; init; }
     public required string AccountName { get; init; }
     public required string Serial { get; init; }
 
+    public RelayCommand? SelectCommand { get; init; }
+    public RelayCommand? BackToOverviewCommand { get; init; }
     public RelayCommand? LaunchVmCommand { get; init; }
     public RelayCommand? QuitVmCommand { get; init; }
     public RelayCommand? StartBotCommand { get; init; }
@@ -70,11 +216,19 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     public RelayCommand? ViewLogsCommand { get; init; }
     public RelayCommand? OpenFolderCommand { get; init; }
 
+    public bool IsSelected { get => _isSelected; set => SetProperty(ref _isSelected, value); }
+    public IReadOnlyList<HeroStatusInfo> Heroes { get => _heroes; set => SetProperty(ref _heroes, value); }
+    public IReadOnlyList<CsvBattleEntry> RecentBattles { get => _recentBattles; set => SetProperty(ref _recentBattles, value); }
+    public Bitmap? TownHallImage => TownHallAssetHelper.GetTownHallBitmap(TownHall);
+    public bool HasTownHallImage => TownHallImage is not null;
+    public bool ShowTownHallEmblemFallback => TownHallImage is null;
+
     public string InstanceDir { get => _instanceDir; set => SetProperty(ref _instanceDir, value); }
     public string TitleLine => $"{AccountName}";
     public string SubMeta => TownHall > 0
         ? $"Farm {FarmNumber} • TH{TownHall}{(string.IsNullOrEmpty(PlayerTag) ? "" : $" • {PlayerTag}")}"
         : $"Farm {FarmNumber} • idx {LdPlayerIndex}";
+    public string DetailMeta => $"Farm {FarmNumber} • LDPlayer #{LdPlayerIndex} • {Serial}";
     public string ThBadge => TownHall > 0 ? $"TH{TownHall}" : "TH?";
 
     public bool VmRunning
@@ -146,6 +300,10 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
             {
                 OnPropertyChanged(nameof(SubMeta));
                 OnPropertyChanged(nameof(ThBadge));
+                OnPropertyChanged(nameof(TownHallImage));
+                OnPropertyChanged(nameof(HasTownHallImage));
+                OnPropertyChanged(nameof(ShowTownHallEmblemFallback));
+                RecalculateStorageBars();
             }
         }
     }
@@ -176,7 +334,10 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
         set
         {
             if (SetProperty(ref _totalAttacks, value))
+            {
                 OnPropertyChanged(nameof(AttacksCompact));
+                OnPropertyChanged(nameof(AttacksTotalText));
+            }
         }
     }
 
@@ -186,16 +347,240 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
         set
         {
             if (SetProperty(ref _attacksToday, value))
+            {
                 OnPropertyChanged(nameof(AttacksCompact));
+                OnPropertyChanged(nameof(AttacksTodayDetailText));
+            }
         }
     }
 
-    public int ThreeStarLast20 { get => _threeStarLast20; set => SetProperty(ref _threeStarLast20, value); }
-    public int Last20Count { get => _last20Count; set => SetProperty(ref _last20Count, value); }
-    public double AvgDamageLast20 { get => _avgDamageLast20; set => SetProperty(ref _avgDamageLast20, value); }
-    public long GoldBefore { get => _goldBefore; set { if (SetProperty(ref _goldBefore, value)) OnPropertyChanged(nameof(StoragesCompact)); } }
-    public long ElixirBefore { get => _elixirBefore; set { if (SetProperty(ref _elixirBefore, value)) OnPropertyChanged(nameof(StoragesCompact)); } }
-    public long DarkBefore { get => _darkBefore; set { if (SetProperty(ref _darkBefore, value)) OnPropertyChanged(nameof(StoragesCompact)); } }
+    public int ThreeStarLast20
+    {
+        get => _threeStarLast20;
+        set
+        {
+            if (SetProperty(ref _threeStarLast20, value))
+            {
+                OnPropertyChanged(nameof(ThreeStarRateText));
+                OnPropertyChanged(nameof(ThreeStarDetailText));
+            }
+        }
+    }
+
+    public int Last20Count
+    {
+        get => _last20Count;
+        set
+        {
+            if (SetProperty(ref _last20Count, value))
+            {
+                OnPropertyChanged(nameof(ThreeStarRateText));
+                OnPropertyChanged(nameof(ThreeStarDetailText));
+            }
+        }
+    }
+
+    public double AvgDamageLast20
+    {
+        get => _avgDamageLast20;
+        set
+        {
+            if (SetProperty(ref _avgDamageLast20, value))
+                OnPropertyChanged(nameof(AvgDamageText));
+        }
+    }
+
+    public long GoldBefore
+    {
+        get => _goldBefore;
+        set
+        {
+            if (SetProperty(ref _goldBefore, value))
+            {
+                OnPropertyChanged(nameof(StoragesCompact));
+                RecalculateStorageBars();
+            }
+        }
+    }
+
+    public long ElixirBefore
+    {
+        get => _elixirBefore;
+        set
+        {
+            if (SetProperty(ref _elixirBefore, value))
+            {
+                OnPropertyChanged(nameof(StoragesCompact));
+                RecalculateStorageBars();
+            }
+        }
+    }
+
+    public long DarkBefore
+    {
+        get => _darkBefore;
+        set
+        {
+            if (SetProperty(ref _darkBefore, value))
+            {
+                OnPropertyChanged(nameof(StoragesCompact));
+                RecalculateStorageBars();
+            }
+        }
+    }
+
+    public long GoldCap { get => _goldCap; private set => SetProperty(ref _goldCap, value); }
+    public long ElixirCap { get => _elixirCap; private set => SetProperty(ref _elixirCap, value); }
+    public long DarkCap { get => _darkCap; private set => SetProperty(ref _darkCap, value); }
+    public double GoldFillPercent { get => _goldFillPercent; private set => SetProperty(ref _goldFillPercent, value); }
+    public double ElixirFillPercent { get => _elixirFillPercent; private set => SetProperty(ref _elixirFillPercent, value); }
+    public double DarkFillPercent { get => _darkFillPercent; private set => SetProperty(ref _darkFillPercent, value); }
+    public string GoldRatioText { get => _goldRatioText; private set => SetProperty(ref _goldRatioText, value); }
+    public string ElixirRatioText { get => _elixirRatioText; private set => SetProperty(ref _elixirRatioText, value); }
+    public string DarkRatioText { get => _darkRatioText; private set => SetProperty(ref _darkRatioText, value); }
+    public string GoldPercentText { get => _goldPercentText; private set => SetProperty(ref _goldPercentText, value); }
+    public string ElixirPercentText { get => _elixirPercentText; private set => SetProperty(ref _elixirPercentText, value); }
+    public string DarkPercentText { get => _darkPercentText; private set => SetProperty(ref _darkPercentText, value); }
+    public bool HasStorageSnapshot { get => _hasStorageSnapshot; private set => SetProperty(ref _hasStorageSnapshot, value); }
+
+    public string ThreeStarRateText => Last20Count > 0
+        ? $"{Math.Round(100.0 * ThreeStarLast20 / Last20Count).ToString("0", CultureInfo.InvariantCulture)}%"
+        : "—";
+    public string ThreeStarDetailText => Last20Count > 0
+        ? $"{ThreeStarLast20}/{Last20Count} recent raids"
+        : "No raid sample";
+    public string AvgDamageText => Last20Count > 0
+        ? $"{AvgDamageLast20.ToString("0", CultureInfo.InvariantCulture)}%"
+        : "—";
+    public string AttacksTotalText => TotalAttacks.ToString("N0", CultureInfo.InvariantCulture);
+    public string AttacksTodayDetailText => $"{AttacksToday.ToString("N0", CultureInfo.InvariantCulture)} today";
+
+    public int FreeHeroesCount { get => _freeHeroesCount; set { if (SetProperty(ref _freeHeroesCount, value)) OnPropertyChanged(nameof(FreeHeroesCountText)); } }
+    public string FreeHeroesCountText => FreeHeroesCount.ToString(CultureInfo.InvariantCulture);
+    public int BuildersBusyCount { get => _buildersBusyCount; set { if (SetProperty(ref _buildersBusyCount, value)) OnPropertyChanged(nameof(BuildersBusyText)); } }
+    public string BuildersBusyText => $"{BuildersBusyCount} busy";
+    public int TotalUpgradableCount { get => _totalUpgradableCount; set { if (SetProperty(ref _totalUpgradableCount, value)) OnPropertyChanged(nameof(UpgradableMetaText)); } }
+    public string UpgradableDate { get => _upgradableDate; set { if (SetProperty(ref _upgradableDate, value)) OnPropertyChanged(nameof(UpgradableMetaText)); } }
+    public string UpgradableMetaText => TotalUpgradableCount > 0
+        ? (string.IsNullOrEmpty(UpgradableDate) ? $"{TotalUpgradableCount} upgradable" : $"{TotalUpgradableCount} upgradable ({UpgradableDate})")
+        : "No upgradable.json";
+
+    public bool HasConfigSnapshot
+    {
+        get => _hasConfigSnapshot;
+        set
+        {
+            if (SetProperty(ref _hasConfigSnapshot, value))
+                RaiseConfigProperties();
+        }
+    }
+
+    public bool UpgradeEnabled
+    {
+        get => _upgradeEnabled;
+        set
+        {
+            if (SetProperty(ref _upgradeEnabled, value))
+                RaiseConfigProperties();
+        }
+    }
+
+    public bool HeroOnlyConfig
+    {
+        get => _heroOnlyConfig;
+        set
+        {
+            if (SetProperty(ref _heroOnlyConfig, value))
+                RaiseConfigProperties();
+        }
+    }
+
+    public int SearchMinDark
+    {
+        get => _searchMinDark;
+        set
+        {
+            if (SetProperty(ref _searchMinDark, value))
+                RaiseConfigProperties();
+        }
+    }
+
+    public string UpgradePolicyText => !HasConfigSnapshot
+        ? "NO TOML"
+        : !UpgradeEnabled
+            ? "UPGRADES OFF"
+            : HeroOnlyConfig ? "HERO-ONLY" : "UPGRADES ON";
+
+    public IBrush UpgradePolicyBg => !HasConfigSnapshot ? OfflineBg : !UpgradeEnabled ? WarnBg : OnlineBg;
+    public IBrush UpgradePolicyBorder => !HasConfigSnapshot ? OfflineBorder : !UpgradeEnabled ? WarnBorder : OnlineBorder;
+    public IBrush UpgradePolicyFg => !HasConfigSnapshot ? OfflineFg : !UpgradeEnabled ? WarnFg : OnlineFg;
+    public string MinDarkText => HasConfigSnapshot
+        ? (SearchMinDark > 0 ? $"min_dark {FarmCardViewModel.FormatLootCompact(SearchMinDark)}" : "min_dark 0")
+        : "min_dark —";
+
+    public string ConfigWarningText
+    {
+        get
+        {
+            if (!HasConfigSnapshot)
+                return string.Empty;
+            if (!UpgradeEnabled && SearchMinDark <= 0)
+                return "upgrade.enabled = false · search.min_dark = 0";
+            if (!UpgradeEnabled)
+                return "upgrade.enabled = false in profile TOML";
+            if (SearchMinDark <= 0)
+                return "search.min_dark = 0 (no Dark Elixir filter)";
+            return string.Empty;
+        }
+    }
+
+    public bool HasConfigWarning => !string.IsNullOrEmpty(ConfigWarningText);
+
+    public string NextUpgradeTitleShort { get => _nextUpgradeTitleShort; private set => SetProperty(ref _nextUpgradeTitleShort, value); }
+    public string NextUpgradeCountdownShort { get => _nextUpgradeCountdownShort; private set => SetProperty(ref _nextUpgradeCountdownShort, value); }
+    public string RecentRaidsCaption { get => _recentRaidsCaption; set => SetProperty(ref _recentRaidsCaption, value); }
+    public bool HasRecentRaids => RecentRaidRows.Count > 0;
+    public bool HasNoRecentRaids => RecentRaidRows.Count == 0;
+
+    public void NotifyRecentRaidsChanged()
+    {
+        OnPropertyChanged(nameof(HasRecentRaids));
+        OnPropertyChanged(nameof(HasNoRecentRaids));
+    }
+
+    private void RaiseConfigProperties()
+    {
+        OnPropertyChanged(nameof(UpgradePolicyText));
+        OnPropertyChanged(nameof(UpgradePolicyBg));
+        OnPropertyChanged(nameof(UpgradePolicyBorder));
+        OnPropertyChanged(nameof(UpgradePolicyFg));
+        OnPropertyChanged(nameof(MinDarkText));
+        OnPropertyChanged(nameof(ConfigWarningText));
+        OnPropertyChanged(nameof(HasConfigWarning));
+    }
+
+    private void RecalculateStorageBars()
+    {
+        var (gCap, eCap, dCap) = TownHallAssetHelper.GetStorageCaps(TownHall, GoldBefore, ElixirBefore, DarkBefore);
+        GoldCap = gCap;
+        ElixirCap = eCap;
+        DarkCap = dCap;
+
+        var gPct = TownHallAssetHelper.ComputeFillPercent(GoldBefore, gCap);
+        var ePct = TownHallAssetHelper.ComputeFillPercent(ElixirBefore, eCap);
+        var dPct = TownHallAssetHelper.ComputeFillPercent(DarkBefore, dCap);
+
+        GoldFillPercent = gPct;
+        ElixirFillPercent = ePct;
+        DarkFillPercent = dPct;
+        GoldRatioText = TownHallAssetHelper.FormatExactRatio(GoldBefore, gCap);
+        ElixirRatioText = TownHallAssetHelper.FormatExactRatio(ElixirBefore, eCap);
+        DarkRatioText = TownHallAssetHelper.FormatExactRatio(DarkBefore, dCap);
+        GoldPercentText = TownHallAssetHelper.FormatPercent(gPct);
+        ElixirPercentText = TownHallAssetHelper.FormatPercent(ePct);
+        DarkPercentText = TownHallAssetHelper.FormatPercent(dPct);
+        HasStorageSnapshot = GoldBefore > 0 || ElixirBefore > 0 || DarkBefore > 0;
+    }
     public string LastRaidSummary { get => _lastRaidSummary; set => SetProperty(ref _lastRaidSummary, value); }
     public string LastRaidTime { get => _lastRaidTime; set => SetProperty(ref _lastRaidTime, value); }
     public string HeroesCompact { get => _heroesCompact; set => SetProperty(ref _heroesCompact, value); }
@@ -227,26 +612,44 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     public void TickUpgrades(DateTimeOffset nowUtc)
     {
         ActiveUpgradeRowViewModel? soonest = null;
-        foreach (var row in ActiveUpgradeRows)
+        var hasFinishedBuilder = false;
+
+        for (var i = 0; i < ActiveUpgradeRows.Count; i++)
         {
+            var row = ActiveUpgradeRows[i];
             row.Tick(nowUtc);
-            if (!row.IsHelperCooldown && !row.IsDone && (soonest is null || row.EndUtc < soonest.EndUtc))
-                soonest = row;
+            if (!row.IsHelperCooldown)
+            {
+                if (row.IsDone)
+                    hasFinishedBuilder = true;
+                else if (soonest is null || row.EndUtc < soonest.EndUtc)
+                    soonest = row;
+            }
         }
+
+        for (var i = 0; i < HeroCards.Count; i++)
+            HeroCards[i].SyncTick(nowUtc);
 
         if (soonest is not null)
         {
-            NextUpgradeLine = $"Next: {LiveTelemetryServiceShort(soonest.Name)} {soonest.CurrentLevel}→{soonest.TargetLevel} · {soonest.RemainingDisplay}";
-            SidebarNextShort = $"{LiveTelemetryServiceShort(soonest.Name)} {soonest.RemainingDisplay}";
+            var shortName = LiveTelemetryServiceShort(soonest.Name);
+            NextUpgradeLine = $"Next: {shortName} {soonest.CurrentLevel}→{soonest.TargetLevel} · {soonest.RemainingDisplay}";
+            NextUpgradeTitleShort = $"{shortName} {soonest.CurrentLevel}→{soonest.TargetLevel}";
+            NextUpgradeCountdownShort = soonest.RemainingDisplay;
+            SidebarNextShort = $"{shortName} {soonest.RemainingDisplay}";
         }
-        else if (ActiveUpgradeRows.Any(static r => r.IsDone && !r.IsHelperCooldown))
+        else if (hasFinishedBuilder)
         {
             NextUpgradeLine = "Upgrade finished — builder ready";
+            NextUpgradeTitleShort = "Builder ready";
+            NextUpgradeCountdownShort = "DONE!";
             SidebarNextShort = "Ready";
         }
         else
         {
             NextUpgradeLine = "No active timers";
+            NextUpgradeTitleShort = "No active timers";
+            NextUpgradeCountdownShort = "—";
             SidebarNextShort = "No timers";
         }
     }

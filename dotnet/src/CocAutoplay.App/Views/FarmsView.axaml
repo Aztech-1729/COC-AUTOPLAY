@@ -24,27 +24,34 @@
 
     <!-- Timer-Driven 1-VM Scheduler & RAM Guard -->
     <Border Classes="glass-card" Padding="12,8" ClipToBounds="True">
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="10">
-        <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="9">
+        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
           <Border Classes="pill" Background="{Binding SchedulerBadgeBg}" BorderBrush="{Binding SchedulerBadgeBorder}">
             <TextBlock Text="{Binding SchedulerBadgeText}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="{Binding SchedulerBadgeFg}" />
           </Border>
           <TextBlock Text="Auto-Rotate" FontSize="11.5" FontWeight="SemiBold" Foreground="#EDE8E0" VerticalAlignment="Center" />
-          <ToggleSwitch IsChecked="{Binding AutoRotateEnabled, Mode=TwoWay}" OnContent="On" OffContent="Off" VerticalAlignment="Center" />
+          <ToggleSwitch AutomationProperties.Name="Auto-Rotate" IsChecked="{Binding AutoRotateEnabled, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" Padding="0" Margin="2,0,4,0" VerticalAlignment="Center" />
         </StackPanel>
 
         <TextBlock Grid.Column="1" Text="{Binding SchedulerStatusText}" FontSize="10.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#9B9186" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
 
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <TextBlock Text="Max VMs" FontSize="10" Foreground="#7D746A" VerticalAlignment="Center" />
-          <ComboBox Classes="glass-combo" Width="56" Padding="7,3" FontSize="11" ItemsSource="{Binding MaxVmOptions}" SelectedItem="{Binding SelectedMaxConcurrentVms, Mode=TwoWay}" />
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center"
+                    ToolTip.Tip="Quit idle emulator after run completes (Min 2.2 GB free RAM)">
+          <TextBlock Text="Auto-quit" FontSize="10.5" Foreground="#B5ABA0" VerticalAlignment="Center" />
+          <ToggleSwitch AutomationProperties.Name="Auto-quit idle VM" IsChecked="{Binding AutoQuitVmAfterRun, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" Padding="0" VerticalAlignment="Center" />
         </StackPanel>
 
-        <Border Grid.Column="3" Classes="pill" Background="#110F0D" BorderBrush="#26231F" Padding="8,3">
+        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+          <TextBlock Text="Max VMs" FontSize="10" Foreground="#7D746A" VerticalAlignment="Center" />
+          <ComboBox Classes="glass-combo" Width="54" Padding="6,3" FontSize="11" ItemsSource="{Binding MaxVmOptions}" SelectedItem="{Binding SelectedMaxConcurrentVms, Mode=TwoWay}" />
+        </StackPanel>
+
+        <Border Grid.Column="4" Classes="pill" Background="#110F0D" BorderBrush="#26231F" Padding="8,3"
+                ToolTip.Tip="Min 2.2 GB free RAM">
           <TextBlock Text="{Binding MemoryReadoutText}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#E0AC3A" />
         </Border>
 
-        <Button Grid.Column="4" Classes="mini-btn" Content="Reset Breakers" Command="{Binding ResetBreakersCommand}" VerticalAlignment="Center" />
+        <Button Grid.Column="5" Classes="mini-btn" Content="Reset Breakers" Command="{Binding ResetBreakersCommand}" VerticalAlignment="Center" />
       </Grid>
     </Border>
 

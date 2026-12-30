@@ -229,7 +229,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
             OnPropertyChanged(nameof(IsHistoryActive));
             OnPropertyChanged(nameof(IsUpgradesActive));
             OnPropertyChanged(nameof(IsSettingsActive));
+            OnPropertyChanged(nameof(IsAccountDetailActive));
             OnPropertyChanged(nameof(ActivePageTitle));
+            UpdateSidebarAccountSelection();
         }
     }
 
@@ -241,6 +243,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
         AppPage.History => "History & Logs",
         AppPage.Upgrades => "Upgrades",
         AppPage.Settings => "Settings",
+        AppPage.AccountDetail => SelectedAccountTile?.AccountName ?? "Account",
         _ => "Overview"
     };
 
@@ -250,6 +253,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
     public bool IsHistoryActive => ActivePage == AppPage.History;
     public bool IsUpgradesActive => ActivePage == AppPage.Upgrades;
     public bool IsSettingsActive => ActivePage == AppPage.Settings;
+    public bool IsAccountDetailActive => ActivePage == AppPage.AccountDetail;
 
     public string BotState
     {

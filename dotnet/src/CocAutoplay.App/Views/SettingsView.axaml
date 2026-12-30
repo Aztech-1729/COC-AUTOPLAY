@@ -144,7 +144,7 @@
               </StackPanel>
               <TextBlock Text="Interrupt guard for foreground loss, overlays, and stream drops." FontSize="10.5" Foreground="#7D746A" TextWrapping="Wrap" />
             </StackPanel>
-            <ToggleSwitch Grid.Column="1" IsChecked="{Binding FrameWatcherEnabled, Mode=TwoWay}" OnContent="On" OffContent="Off" VerticalAlignment="Center" />
+            <ToggleSwitch Grid.Column="1" AutomationProperties.Name="FrameWatcher" IsChecked="{Binding FrameWatcherEnabled, Mode=TwoWay}" OnContent="On" OffContent="Off" VerticalAlignment="Center" />
           </Grid>
 
           <Border Classes="glass-tile" Padding="12,9">
