@@ -210,6 +210,15 @@ public sealed class HistoryStore : IDisposable
 
     private readonly Lock _lock = new();
     private readonly SqliteConnection _connection;
+    private readonly SqliteCommand _insertEventCmd;
+    private readonly SqliteParameter _evTs;
+    private readonly SqliteParameter _evFarm;
+    private readonly SqliteParameter _evAccount;
+    private readonly SqliteParameter _evKind;
+    private readonly SqliteParameter _evScreen;
+    private readonly SqliteParameter _evMessage;
+    private readonly SqliteParameter _evMeta;
+    private readonly SqliteParameter _evFramePath;
     private bool _disposed;
 
     public string DbPath { get; }
@@ -261,10 +270,26 @@ public sealed class HistoryStore : IDisposable
                 ExecuteNonQuery("PRAGMA synchronous=NORMAL;");
                 ExecuteNonQuery($"PRAGMA busy_timeout={BusyTimeoutMs};");
                 ExecuteNonQuery(SchemaSql);
+                _insertEventCmd = _connection.CreateCommand();
+                _insertEventCmd.CommandText = """
+                    INSERT INTO events (ts, farm, account, kind, screen, message, meta, frame_path)
+                    VALUES ($ts, $farm, $account, $kind, $screen, $message, $meta, $frame_path);
+                    SELECT last_insert_rowid();
+                    """;
+                _evTs = _insertEventCmd.Parameters.Add("$ts", SqliteType.Real);
+                _evFarm = _insertEventCmd.Parameters.Add("$farm", SqliteType.Text);
+                _evAccount = _insertEventCmd.Parameters.Add("$account", SqliteType.Text);
+                _evKind = _insertEventCmd.Parameters.Add("$kind", SqliteType.Text);
+                _evScreen = _insertEventCmd.Parameters.Add("$screen", SqliteType.Text);
+                _evMessage = _insertEventCmd.Parameters.Add("$message", SqliteType.Text);
+                _evMeta = _insertEventCmd.Parameters.Add("$meta", SqliteType.Text);
+                _evFramePath = _insertEventCmd.Parameters.Add("$frame_path", SqliteType.Text);
+                _insertEventCmd.Prepare();
             }
         }
         catch
         {
+            _insertEventCmd?.Dispose();
             _connection.Dispose();
             throw;
         }
@@ -287,28 +312,22 @@ public sealed class HistoryStore : IDisposable
         var screenS = screen ?? "";
         var messageS = message ?? "";
         var frameS = framePath ?? "";
-        var metaJson = SerializeMeta(meta);
-        var metaClean = DeserializeMeta(metaJson);
+        var metaJson = (meta is null || meta.Count == 0) ? "{}" : SerializeMeta(meta);
+        var metaClean = metaJson == "{}" ? new Dictionary<string, object?>(StringComparer.Ordinal) : DeserializeMeta(metaJson);
 
         lock (_lock)
         {
             EnsureOpen();
-            using var cmd = _connection.CreateCommand();
-            cmd.CommandText = """
-                INSERT INTO events (ts, farm, account, kind, screen, message, meta, frame_path)
-                VALUES ($ts, $farm, $account, $kind, $screen, $message, $meta, $frame_path);
-                SELECT last_insert_rowid();
-                """;
-            cmd.Parameters.AddWithValue("$ts", eventTs);
-            cmd.Parameters.AddWithValue("$farm", farmS);
-            cmd.Parameters.AddWithValue("$account", accountS);
-            cmd.Parameters.AddWithValue("$kind", kindS);
-            cmd.Parameters.AddWithValue("$screen", screenS);
-            cmd.Parameters.AddWithValue("$message", messageS);
-            cmd.Parameters.AddWithValue("$meta", metaJson);
-            cmd.Parameters.AddWithValue("$frame_path", frameS);
+            _evTs.Value = eventTs;
+            _evFarm.Value = farmS;
+            _evAccount.Value = accountS;
+            _evKind.Value = kindS;
+            _evScreen.Value = screenS;
+            _evMessage.Value = messageS;
+            _evMeta.Value = metaJson;
+            _evFramePath.Value = frameS;
 
-            var rawId = cmd.ExecuteScalar();
+            var rawId = _insertEventCmd.ExecuteScalar();
             var eventId = rawId is null or DBNull ? 0L : Convert.ToInt64(rawId, CultureInfo.InvariantCulture);
 
             // Lock order is always HistoryStore._lock -> RollingContext._lock.
@@ -655,6 +674,7 @@ public sealed class HistoryStore : IDisposable
                 return;
             }
             _disposed = true;
+            _insertEventCmd.Dispose();
             _connection.Close();
             _connection.Dispose();
         }
