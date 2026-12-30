@@ -3,16 +3,27 @@ using System.Diagnostics;
 using Avalonia.Media;
 using Avalonia.Threading;
 using CocAutoplay.App.Services;
+using CocAutoplay.Core;
 
 namespace CocAutoplay.App.ViewModels;
 
 public sealed partial class MainWindowViewModel
 {
     private readonly BotWorkerManager _workerManager = new();
+    private readonly AutonomousScheduler _scheduler = new();
     private readonly List<CsvBattleEntry> _csvBattles = [];
     private readonly List<ConsoleLogRowViewModel> _allConsoleLogs = [];
     private DispatcherTimer? _livePollTimer;
     private DispatcherTimer? _countdownTimer;
+    private DispatcherTimer? _schedulerTimer;
+    private bool _schedulerActionInFlight;
+    private bool _autoRotateEnabled;
+    private bool _autoQuitVmAfterRun = true;
+    private int _maxConcurrentVms = 1;
+    private long _minFreeRamMb = 2200;
+    private string _memoryReadoutText = "RAM —";
+    private string _schedulerStatusText = "Manual mode — auto-rotate off";
+    private string _schedulerBadgeText = "MANUAL";
     private CancellationTokenSource? _liveStreamCts;
     private bool _livePollingEnabled;
     private bool _isRefreshingLive;
@@ -71,6 +82,55 @@ public sealed partial class MainWindowViewModel
     public RelayCommand ClearConsoleCommand { get; private set; } = null!;
     public RelayCommand OpenConsoleCommand { get; private set; } = null!;
     public RelayCommand SetUpgradesTabCommand { get; private set; } = null!;
+    public RelayCommand ResetBreakersCommand { get; private set; } = null!;
+
+    public IReadOnlyList<int> MaxVmOptions { get; } = [1, 2, 3, 4];
+
+    public bool AutoRotateEnabled
+    {
+        get => _autoRotateEnabled;
+        set
+        {
+            if (SetProperty(ref _autoRotateEnabled, value))
+            {
+                OnPropertyChanged(nameof(SchedulerBadgeBg));
+                OnPropertyChanged(nameof(SchedulerBadgeBorder));
+                OnPropertyChanged(nameof(SchedulerBadgeFg));
+                SchedulerBadgeText = value ? "AUTO" : "MANUAL";
+                SchedulerStatusText = value ? "Evaluating timers & RAM..." : "Manual mode — auto-rotate off";
+                RecordEvent("info", "scheduler", value
+                    ? $"Auto-rotate enabled (max {_maxConcurrentVms} VM, min {_minFreeRamMb / 1024.0:0.0} GB free RAM)."
+                    : "Auto-rotate disabled (manual control).");
+                if (value)
+                    _ = EvaluateAutonomousSchedulerAsync();
+            }
+        }
+    }
+
+    public bool AutoQuitVmAfterRun
+    {
+        get => _autoQuitVmAfterRun;
+        set => SetProperty(ref _autoQuitVmAfterRun, value);
+    }
+
+    public int SelectedMaxConcurrentVms
+    {
+        get => _maxConcurrentVms;
+        set => SetProperty(ref _maxConcurrentVms, Math.Clamp(value, 1, 4));
+    }
+
+    public long SelectedMinFreeRamMb
+    {
+        get => _minFreeRamMb;
+        set => SetProperty(ref _minFreeRamMb, Math.Clamp(value, 512, 8192));
+    }
+
+    public string MemoryReadoutText { get => _memoryReadoutText; private set => SetProperty(ref _memoryReadoutText, value); }
+    public string SchedulerStatusText { get => _schedulerStatusText; private set => SetProperty(ref _schedulerStatusText, value); }
+    public string SchedulerBadgeText { get => _schedulerBadgeText; private set => SetProperty(ref _schedulerBadgeText, value); }
+    public IBrush SchedulerBadgeBg => AutoRotateEnabled ? EmeraldSoft : SlateSoft;
+    public IBrush SchedulerBadgeBorder => AutoRotateEnabled ? EmeraldBorder : SlateBorder;
+    public IBrush SchedulerBadgeFg => AutoRotateEnabled ? EmeraldFg : SlateFg;
 
     public bool ShowUpgradeTimers
     {
@@ -216,6 +276,15 @@ public sealed partial class MainWindowViewModel
             if (param is string tab)
                 ShowUpgradeTimers = !string.Equals(tab, "strategy", StringComparison.OrdinalIgnoreCase);
         });
+        ResetBreakersCommand = new RelayCommand(() =>
+        {
+            foreach (var tile in LiveAccounts)
+                _scheduler.ResetBreaker(tile.FarmNumber);
+            RecordEvent("info", "scheduler", "Reset circuit breakers for all accounts.");
+            if (AutoRotateEnabled)
+                _ = EvaluateAutonomousSchedulerAsync();
+        });
+        UpdateMemoryReadout();
 
         _workerManager.LogLineReceived += OnWorkerLogLine;
         _workerManager.FarmPhaseChanged += OnWorkerPhaseChanged;
@@ -238,6 +307,14 @@ public sealed partial class MainWindowViewModel
             _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             _countdownTimer.Tick += (_, _) => TickAllUpgradeCountdowns();
             _countdownTimer.Start();
+            _schedulerTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(12) };
+            _schedulerTimer.Tick += (_, _) =>
+            {
+                UpdateMemoryReadout();
+                if (AutoRotateEnabled)
+                    _ = EvaluateAutonomousSchedulerAsync();
+            };
+            _schedulerTimer.Start();
             _ = RefreshLiveTelemetryAsync(queryLdPlayer: true);
             StartLiveVideoLoop();
         }
@@ -1101,10 +1178,17 @@ public sealed partial class MainWindowViewModel
             var tile = LiveAccounts.FirstOrDefault(t => t.FarmNumber == farmNumber);
             if (tile is not null)
             {
-                tile.WorkerRunning = _workerManager.IsFarmWorkerRunning(farmNumber);
+                var wasRunning = tile.WorkerRunning;
+                var nowRunning = _workerManager.IsFarmWorkerRunning(farmNumber);
+                tile.WorkerRunning = nowRunning;
                 tile.BotPhase = phase;
+                if (wasRunning && !nowRunning)
+                {
+                    var ok = !string.Equals(phase, "ERROR", StringComparison.OrdinalIgnoreCase);
+                    _scheduler.RecordWorkerOutcome(farmNumber, ok, ok ? null : $"Phase={phase}", DateTimeOffset.UtcNow, CurrentSchedulerConfig());
+                }
             }
-            ActiveBotsHintText = $"{_workerManager.RunningWorkerCount} active bot worker(s)";
+            ActiveBotsHintText = _workerManager.RunningWorkerCount == 1 ? "1 active worker" : $"{_workerManager.RunningWorkerCount} active workers";
         });
     }
 
@@ -1182,8 +1266,89 @@ public sealed partial class MainWindowViewModel
         }
     }
 
+    private SchedulerConfig CurrentSchedulerConfig() => new(
+        Enabled: AutoRotateEnabled,
+        MaxConcurrentVms: _maxConcurrentVms,
+        MinFreeRamMb: _minFreeRamMb,
+        AutoQuitVmAfterRun: _autoQuitVmAfterRun);
+
+    private void UpdateMemoryReadout()
+    {
+        var snap = SystemMemoryProbe.Instance.Capture();
+        MemoryReadoutText = snap.IsKnown
+            ? $"{snap.AvailableGb:0.0} / {snap.TotalGb:0.0} GB free"
+            : "RAM n/a";
+    }
+
+    private async Task EvaluateAutonomousSchedulerAsync()
+    {
+        if (_disposed || _schedulerActionInFlight || !AutoRotateEnabled || LiveAccounts.Count == 0)
+            return;
+
+        _schedulerActionInFlight = true;
+        try
+        {
+            var mem = SystemMemoryProbe.Instance.Capture();
+            MemoryReadoutText = mem.IsKnown
+                ? $"{mem.AvailableGb:0.0} / {mem.TotalGb:0.0} GB free"
+                : "RAM n/a";
+
+            var nowUtc = DateTimeOffset.UtcNow;
+            var states = LiveAccounts.Select(tile =>
+            {
+                var nonHelper = tile.ActiveUpgradeRows.Where(static r => !r.IsHelperCooldown).ToList();
+                var hasFinished = nonHelper.Any(static r => r.IsDone);
+                var soonestEnd = nonHelper.Where(static r => !r.IsDone).Select(static r => (DateTimeOffset?)r.EndUtc).OrderBy(static d => d).FirstOrDefault();
+                var full = tile.GoldBefore >= 16_000_000 && tile.ElixirBefore >= 16_000_000 && tile.DarkBefore >= 280_000;
+                return new SchedulerAccountState(
+                    tile.FarmNumber,
+                    tile.AccountName,
+                    tile.LdPlayerIndex,
+                    tile.VmRunning,
+                    tile.WorkerRunning,
+                    nonHelper.Count,
+                    hasFinished,
+                    soonestEnd,
+                    0,
+                    full);
+            }).ToList();
+
+            var decision = _scheduler.Evaluate(states, mem, CurrentSchedulerConfig(), nowUtc);
+            SchedulerStatusText = decision.WaitRemaining is { } wait
+                ? $"{decision.Reason} ({ActiveUpgradeRowViewModel.FormatLiveCountdown(wait)})"
+                : decision.Reason;
+
+            if (decision.Action == SchedulerActionKind.QuitIdleVm)
+            {
+                var target = LiveAccounts.FirstOrDefault(t => t.FarmNumber == decision.FarmNumber);
+                if (target is not null)
+                {
+                    RecordEvent("info", target.AccountName, decision.Reason);
+                    await QuitVmForTileAsync(target.LdPlayerIndex, target.AccountName).ConfigureAwait(false);
+                }
+            }
+            else if (decision.Action == SchedulerActionKind.LaunchAccount)
+            {
+                var target = LiveAccounts.FirstOrDefault(t => t.FarmNumber == decision.FarmNumber);
+                if (target is not null)
+                {
+                    RecordEvent("ok", target.AccountName, decision.Reason);
+                    if (!target.VmRunning)
+                        await LaunchVmForTileAsync(target.LdPlayerIndex, target.AccountName).ConfigureAwait(false);
+                    PostToUi(() => StartBotForTile(target.FarmNumber, target.AccountName, maxAttacks: null));
+                }
+            }
+        }
+        finally
+        {
+            _schedulerActionInFlight = false;
+        }
+    }
+
     private void DisposeLive()
     {
+        _schedulerTimer?.Stop();
+        _schedulerTimer = null;
         _countdownTimer?.Stop();
         _countdownTimer = null;
         _livePollTimer?.Stop();

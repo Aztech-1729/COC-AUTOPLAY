@@ -1052,11 +1052,25 @@ def troop_count(screen: np.ndarray, slot: Slot, cfg: BuilderConfig, vision: Visi
     return count if 0 < count <= 400 else None
 
 
+def hero_waits(screen: np.ndarray, cfg: BuilderConfig) -> bool:
+    """The hero's card has its green swap button: only while the hero is
+    still to be placed (a hero that can't be swapped has none)."""
+    k = cfg.card_step / BuilderConfig.card_step
+    x, y = round(cfg.hero_x + SWAP_BUTTON[0] * k), round(cfg.card_y + SWAP_BUTTON[1] * k)
+    area = screen[max(y - 10, 0):y + 10, max(x - 20, 0):x + 22]
+    if not area.size:
+        return False
+    h, s, v = cv2.split(cv2.cvtColor(area, cv2.COLOR_BGR2HSV))
+    return float(((h >= 35) & (h <= 60) & (s > 120) & (v > 140)).mean()) > 0.1
+
+
 def hero_out(screen: np.ndarray, cfg: BuilderConfig) -> bool:
     """The hero is on the field: its card pops up and the health bar
     (green, or yellow/red when hurt) shows above it. A hero carried hurt to
     the second base also has a bar, but inside the top of its card (lower
     down), and still has to be placed."""
+    if hero_waits(screen, cfg):
+        return False  # (map reds/yellows above a waiting card can mimic a health bar)
     x, y = cfg.hero_x, cfg.card_y
     band = cv2.cvtColor(screen[y - 66:y - 40, x - 38:x + 40], cv2.COLOR_BGR2HSV).reshape(-1, 3)
     bar = (band[:, 1] > 160) & (band[:, 2] > 190) & ((band[:, 0] <= 60) | (band[:, 0] >= 170))
@@ -1480,6 +1494,11 @@ def deploy_stage(game: Game, cfg: BuilderConfig, first: bool = False) -> tuple[f
         log.info("%d troop card(s) didn't go out; trying again", len(troops))
         if len(troops) == tried:  # none went out: the fast taps aren't getting through
             game.stop_fast_taps()
+    if cfg.use_hero and hero_waits(game.refresh(), cfg):
+        # Refused earlier or mistaken for out: the troop drop point works for the hero too.
+        found = place_first(game, hero, point, centre, lambda s: hero_out(s, cfg), cfg)
+        log.info("The hero was still waiting: %s", f"placed at {found}" if found else "refused again")
+        landed = game.clock()
     return landed, sorted({s.index: s for s in sent}.values(), key=lambda s: s.index)
 
 
