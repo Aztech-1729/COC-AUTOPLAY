@@ -101,6 +101,12 @@ public sealed class OnnxDetector : IDisposable
     private InferenceSession _session;
     private string _executionProvider;
     private bool _disposed;
+    // Reusable scratch buffers eliminate ~6.15 MB of per-frame LOH GC allocations in Detect().
+    private byte[]? _rgbScratch;
+    private float[]? _tensorScratch;
+    private Mat? _resizedScratch;
+    private Mat? _paddedScratch;
+    private Mat? _rgbMatScratch;
 
     public string ModelPath => _modelPath;
     public string InputName { get; }
@@ -404,6 +410,14 @@ public sealed class OnnxDetector : IDisposable
         int planeSize = inputWidth * inputHeight;
         int byteCount = planeSize * 3;
         byte[] rawRgb = new byte[byteCount];
+        float[] tensor = new float[byteCount];
+        FillTensorFromRgb(rgb, rawRgb, tensor, planeSize);
+        return tensor;
+    }
+
+    private static void FillTensorFromRgb(Mat rgb, byte[] rawRgb, float[] tensor, int planeSize)
+    {
+        int byteCount = planeSize * 3;
         if (rgb.IsContinuous())
         {
             Marshal.Copy(rgb.Data, rawRgb, 0, byteCount);
@@ -414,9 +428,7 @@ public sealed class OnnxDetector : IDisposable
             Marshal.Copy(contiguous.Data, rawRgb, 0, byteCount);
         }
 
-        float[] tensor = new float[byteCount];
         const float inv255 = 1f / 255f;
-
         for (int i = 0; i < planeSize; i++)
         {
             int src = i * 3;
@@ -424,8 +436,55 @@ public sealed class OnnxDetector : IDisposable
             tensor[planeSize + i] = rawRgb[src + 1] * inv255;
             tensor[(2 * planeSize) + i] = rawRgb[src + 2] * inv255;
         }
+    }
 
-        return tensor;
+    private float[] PreprocessLetterboxPooled(Mat bgrFrame, out LetterboxInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(bgrFrame);
+        if (bgrFrame.Empty())
+        {
+            throw new ArgumentException("Input frame is empty.", nameof(bgrFrame));
+        }
+
+        info = ComputeLetterbox(bgrFrame.Cols, bgrFrame.Rows, InputWidth, InputHeight);
+        int resizedW = Math.Clamp((int)MathF.Round(bgrFrame.Cols * info.Scale), 1, InputWidth);
+        int resizedH = Math.Clamp((int)MathF.Round(bgrFrame.Rows * info.Scale), 1, InputHeight);
+        int padLeft = (InputWidth - resizedW) / 2;
+        int padRight = InputWidth - resizedW - padLeft;
+        int padTop = (InputHeight - resizedH) / 2;
+        int padBottom = InputHeight - resizedH - padTop;
+        info = info with { PadX = padLeft, PadY = padTop };
+
+        _resizedScratch ??= new Mat();
+        _paddedScratch ??= new Mat();
+        _rgbMatScratch ??= new Mat();
+        Cv2.Resize(bgrFrame, _resizedScratch, new Size(resizedW, resizedH), 0, 0, InterpolationFlags.Linear);
+        Cv2.CopyMakeBorder(
+            _resizedScratch,
+            _paddedScratch,
+            padTop,
+            padBottom,
+            padLeft,
+            padRight,
+            BorderTypes.Constant,
+            new Scalar(LetterboxPadValue, LetterboxPadValue, LetterboxPadValue));
+
+        if (_paddedScratch.Channels() == 3)
+            Cv2.CvtColor(_paddedScratch, _rgbMatScratch, ColorConversionCodes.BGR2RGB);
+        else if (_paddedScratch.Channels() == 4)
+            Cv2.CvtColor(_paddedScratch, _rgbMatScratch, ColorConversionCodes.BGRA2RGB);
+        else
+            Cv2.CvtColor(_paddedScratch, _rgbMatScratch, ColorConversionCodes.GRAY2RGB);
+
+        int planeSize = InputWidth * InputHeight;
+        int byteCount = planeSize * 3;
+        if (_rgbScratch is null || _rgbScratch.Length != byteCount)
+            _rgbScratch = new byte[byteCount];
+        if (_tensorScratch is null || _tensorScratch.Length != byteCount)
+            _tensorScratch = new float[byteCount];
+
+        FillTensorFromRgb(_rgbMatScratch, _rgbScratch, _tensorScratch, planeSize);
+        return _tensorScratch;
     }
 
     /// <summary>
@@ -634,8 +693,15 @@ public sealed class OnnxDetector : IDisposable
         int maxDetections = 300,
         bool classAgnostic = true)
     {
-        float[] input = PreprocessLetterbox(bgrFrame, InputWidth, InputHeight, out LetterboxInfo letterbox);
-        (float[] data, int[] dims) = RunRaw(input, [1, 3, InputHeight, InputWidth]);
+        float[] data;
+        int[] dims;
+        LetterboxInfo letterbox;
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            float[] input = PreprocessLetterboxPooled(bgrFrame, out letterbox);
+            (data, dims) = RunRaw(input, [1, 3, InputHeight, InputWidth]);
+        }
 
         if (dims.Length != 3 || dims[0] != 1)
         {
@@ -656,6 +722,14 @@ public sealed class OnnxDetector : IDisposable
             }
 
             _disposed = true;
+            _resizedScratch?.Dispose();
+            _paddedScratch?.Dispose();
+            _rgbMatScratch?.Dispose();
+            _resizedScratch = null;
+            _paddedScratch = null;
+            _rgbMatScratch = null;
+            _rgbScratch = null;
+            _tensorScratch = null;
             _session.Dispose();
         }
     }

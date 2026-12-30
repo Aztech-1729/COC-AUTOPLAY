@@ -222,7 +222,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
             OnPropertyChanged(nameof(StatusSoftBrush));
             OnPropertyChanged(nameof(StatusBorderBrush));
             OnPropertyChanged(nameof(StartButtonText));
-            OnPropertyChanged(nameof(PauseButtonText));
             OnPropertyChanged(nameof(CanStartOrResume));
             OnPropertyChanged(nameof(CanPause));
             OnPropertyChanged(nameof(CanStop));
@@ -234,12 +233,17 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
 
     public string StatusBadgeText => BotState.ToUpperInvariant();
 
+    private static readonly IBrush RunningAccentBrush = new SolidColorBrush(Color.Parse("#38BDF8"));
+    private static readonly IBrush PausedAccentBrush = new SolidColorBrush(Color.Parse("#FBBF24"));
+    private static readonly IBrush StoppedAccentBrush = new SolidColorBrush(Color.Parse("#FB7185"));
+    private static readonly IBrush ReadyAccentBrush = new SolidColorBrush(Color.Parse("#34D399"));
+
     public IBrush StatusAccentBrush => BotState switch
     {
-        "Running" => new SolidColorBrush(Color.Parse("#38BDF8")),
-        "Paused" => new SolidColorBrush(Color.Parse("#FBBF24")),
-        "Stopped" => new SolidColorBrush(Color.Parse("#FB7185")),
-        _ => new SolidColorBrush(Color.Parse("#34D399"))
+        "Running" => RunningAccentBrush,
+        "Paused" => PausedAccentBrush,
+        "Stopped" => StoppedAccentBrush,
+        _ => ReadyAccentBrush
     };
 
     public IBrush StatusSoftBrush => BotState switch
@@ -259,7 +263,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
     };
 
     public string StartButtonText => BotState == "Running" ? "Running..." : BotState == "Paused" ? "Resume" : "Start";
-    public string PauseButtonText => BotState == "Paused" ? "Stop" : "Pause";
     public bool CanStartOrResume => !_isStoppingFarms && BotState != "Running";
     public bool CanPause => !_isStoppingFarms && BotState == "Running";
     public bool CanStop => !_isStoppingFarms && BotState is "Running" or "Paused";

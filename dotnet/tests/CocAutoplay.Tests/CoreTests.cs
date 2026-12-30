@@ -341,10 +341,10 @@ public sealed class CoreTests : IDisposable
         Assert.False(tryAgain.EffectiveUpgrade.Buildings);
         Assert.True(tryAgain.EffectiveUpgrade.IsHeroOnly);
 
-        var abnar = profiles.FirstOrDefault(p => p.Name.Equals("AbnaR", StringComparison.OrdinalIgnoreCase));
-        Assert.NotNull(abnar);
-        Assert.Equal(18_000_000, abnar.EffectiveStorage.Gold);
-        Assert.Equal(300_000, abnar.EffectiveStorage.Dark);
+        var abrar = profiles.FirstOrDefault(p => p.Name.Equals("Abrar", StringComparison.OrdinalIgnoreCase));
+        Assert.NotNull(abrar);
+        Assert.Equal(18_000_000, abrar.EffectiveStorage.Gold);
+        Assert.Equal(300_000, abrar.EffectiveStorage.Dark);
     }
 
     // ------------------------------------------------------------------
