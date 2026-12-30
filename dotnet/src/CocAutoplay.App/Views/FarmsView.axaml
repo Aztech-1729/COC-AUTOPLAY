@@ -154,7 +154,7 @@
               <WrapPanel Orientation="Horizontal" ItemHeight="26">
                 <Button Classes="mini-btn" Content="Launch VM" Margin="0,0,5,0" Command="{Binding LaunchVmCommand}" IsVisible="{Binding !VmRunning}" />
                 <Button Classes="mini-btn" Content="Snap" Margin="0,0,5,0" Command="{Binding SnapshotCommand}" IsEnabled="{Binding VmRunning}" />
-                <Button Classes="cta-battle" Content="1 Attack" Margin="0,0,5,0" Command="{Binding RunOneAttackCommand}" IsEnabled="{Binding !WorkerRunning}" />
+                <Button Classes="cta-battle" Content="1 Attack" Margin="0,0,5,0" ToolTip.Tip="{Binding RunOneAttackTooltip}" Command="{Binding RunOneAttackCommand}" IsEnabled="{Binding !WorkerRunning}" />
                 <Button Classes="cta-primary" Padding="10,4" FontSize="11" Content="Start Bot" Margin="0,0,5,0" Command="{Binding StartBotCommand}" IsVisible="{Binding !WorkerRunning}" />
                 <Button Classes="cta-danger" Content="Stop" Margin="0,0,5,0" Command="{Binding StopBotCommand}" IsVisible="{Binding WorkerRunning}" />
                 <Button Classes="mini-btn" Content="Logs" Margin="0,0,5,0" Command="{Binding ViewLogsCommand}" />

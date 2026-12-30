@@ -81,7 +81,8 @@ public sealed record AccountLiveSnapshot(
     bool HasConfigSnapshot = false,
     bool UpgradeEnabled = false,
     bool HeroOnlyConfig = false,
-    int SearchMinDark = 0);
+    int SearchMinDark = 0,
+    AccountExtras? Extras = null);
 
 public sealed record DiagnosticIssueInfo(
     string Severity,
@@ -145,6 +146,7 @@ public static class LiveTelemetryService
     private static readonly ConcurrentDictionary<string, (long Len, DateTime Mtime, int Th, string Tag, DateTimeOffset? ExportUtc, int Timers, List<HeroStatusInfo> Heroes, List<ActiveUpgradeInfo> Upgrades)> VillageCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, (long Len, DateTime Mtime, int Th, string Date, List<string> Names)> UpgradableCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, (long Len, DateTime Mtime, bool UpgradeEnabled, bool HeroOnly, int MinDark)> ConfigCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (long Len, DateTime Mtime, AccountExtras? Data)> ExtrasCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Lazy<Dictionary<int, string>> EntityNames = new(LoadEntityNames);
 
     private static Dictionary<int, string> LoadEntityNames()
@@ -322,8 +324,11 @@ public static class LiveTelemetryService
             var (th, tag, exportUtc, activeTimers, heroes, activeUpgrades) = ReadVillageJson(workspaceRoot, instDir, card.Name);
             var (upTh, upDate, upNames) = ReadUpgradableJson(workspaceRoot, instDir, card.Name);
             var (hasCfg, upgradeEnabled, heroOnlyCfg, minDark) = ReadAccountConfig(workspaceRoot, instDir, card.Name);
+            var extras = ReadExtrasJson(instDir);
             if (th <= 0 && upTh > 0)
                 th = upTh;
+            if (string.IsNullOrWhiteSpace(tag) && !string.IsNullOrWhiteSpace(extras?.PlayerTag))
+                tag = extras.PlayerTag!;
 
             var latest = battles.Count > 0 ? battles[0] : null;
             var recentBattles = battles.Count > 12 ? battles.GetRange(0, 12) : battles;
@@ -379,7 +384,8 @@ public static class LiveTelemetryService
                 HasConfigSnapshot: hasCfg,
                 UpgradeEnabled: upgradeEnabled,
                 HeroOnlyConfig: heroOnlyCfg,
-                SearchMinDark: minDark));
+                SearchMinDark: minDark,
+                Extras: extras));
         }
 
         var sortedBattles = allBattles.OrderByDescending(static b => b.Timestamp).ToList();
@@ -961,6 +967,37 @@ public static class LiveTelemetryService
         }
 
         return (false, false, false, 0);
+    }
+
+    public static AccountExtras? ReadExtrasJson(string? instDir)
+    {
+        if (string.IsNullOrWhiteSpace(instDir))
+            return null;
+
+        var path = Path.Combine(instDir, AccountExtrasReader.FileName);
+        if (!File.Exists(path))
+        {
+            ExtrasCache.TryRemove(path, out _);
+            return null;
+        }
+
+        try
+        {
+            var fi = new FileInfo(path);
+            if (ExtrasCache.TryGetValue(path, out var cached) &&
+                cached.Len == fi.Length && cached.Mtime == fi.LastWriteTimeUtc)
+            {
+                return cached.Data;
+            }
+
+            var loaded = AccountExtrasReader.Load(instDir);
+            ExtrasCache[path] = (fi.Length, fi.LastWriteTimeUtc, loaded);
+            return loaded;
+        }
+        catch
+        {
+            return ExtrasCache.TryGetValue(path, out var stale) ? stale.Data : null;
+        }
     }
 
     private static long ParseLong(string raw) =>

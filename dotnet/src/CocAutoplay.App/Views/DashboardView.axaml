@@ -296,5 +296,32 @@
         </ItemsControl>
       </StackPanel>
     </Border>
+
+    <!-- Compact Live Audit Snapshot Bar (hidden when no extras.json exists) -->
+    <Border IsVisible="{Binding HasAnyAccountExtras}"
+            AutomationProperties.Name="Live audit summary"
+            Classes="glass-card"
+            Padding="12,7">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+        <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+          <Ellipse Width="6" Height="6" Fill="#D4A34A" VerticalAlignment="Center" />
+          <TextBlock Classes="kpi-label" FontSize="9" Text="LIVE AUDIT" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding DashboardAuditSummaryText}" FontSize="10.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#EDE8E0" VerticalAlignment="Center" />
+        </StackPanel>
+
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Border IsVisible="{Binding DashboardHasAuditAlerts}" Classes="pill" Background="#1FDC9A2E" BorderBrush="#4DDC9A2E" Padding="6,1">
+            <TextBlock Text="{Binding DashboardAuditAlertsText}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="#E4B055" />
+          </Border>
+          <Border IsVisible="{Binding DashboardHasBbIdle}" Classes="pill" Background="#193FB968" BorderBrush="#443FB968" Padding="6,1">
+            <TextBlock Text="{Binding DashboardBbIdleText}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="#6ED290" />
+          </Border>
+          <Border IsVisible="{Binding DashboardHasMagicFull}" Classes="pill" Background="#1FDB5B5B" BorderBrush="#55DB5B5B" Padding="6,1">
+            <TextBlock Text="{Binding DashboardMagicFullText}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="#E78585" />
+          </Border>
+          <TextBlock Text="Select account for ores &amp; medals" FontSize="9.5" Foreground="#7D746A" VerticalAlignment="Center" />
+        </StackPanel>
+      </Grid>
+    </Border>
   </StackPanel>
 </UserControl>
