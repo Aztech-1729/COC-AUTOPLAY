@@ -25,18 +25,36 @@ public sealed class HeroCardViewModel : ViewModelBase
     private double _progressPercent;
     private bool _isDone;
 
+    public int DataId { get; init; }
     public required string ShortName { get; init; }
     public required string FullName { get; init; }
     public required int Level { get; init; }
     public required bool IsPresent { get; init; }
     public required bool IsLocked { get; init; }
     public required bool IsUpgrading { get; init; }
+    public Bitmap? PortraitImage { get; init; }
+    public string Monogram { get; init; } = string.Empty;
     public ActiveUpgradeRowViewModel? LinkedUpgrade { get; init; }
     public DateTimeOffset? FallbackExportUtc { get; init; }
     public DateTimeOffset? FallbackEndUtc { get; init; }
     public double FallbackDurationSeconds { get; init; }
 
-    public string LevelDisplay => IsPresent ? $"Lv.{Level}" : IsLocked ? "TH13" : "—";
+    public bool HasPortraitImage => PortraitImage is not null;
+    public bool ShowMonogramFallback => PortraitImage is null;
+    public string DisplayMonogram => !string.IsNullOrWhiteSpace(Monogram) ? Monogram : CharacterRosterService.BuildMonogram(FullName);
+    public string SubCaption => IsUpgrading ? RemainingDisplay : IsPresent ? "Ready for battle" : IsLocked ? "Unlocks at TH13" : "Not unlocked";
+    public string AccessibilityName => IsPresent
+        ? string.Create(CultureInfo.InvariantCulture, $"{FullName}, Level {Level}, {StatusText}")
+        : $"{FullName}, {StatusText}";
+    public string TooltipText => IsUpgrading
+        ? string.Create(CultureInfo.InvariantCulture, $"{FullName} · Lv.{Level} · {RemainingDisplay}")
+        : IsPresent
+            ? string.Create(CultureInfo.InvariantCulture, $"{FullName} · Lv.{Level} · Ready")
+            : IsLocked
+                ? $"{FullName} · Unlocks at TH13"
+                : $"{FullName} · Not unlocked";
+
+    public string LevelDisplay => IsPresent ? string.Create(CultureInfo.InvariantCulture, $"Lv.{Level}") : IsLocked ? "TH13" : "—";
     public string StatusText => IsUpgrading
         ? (_isDone ? "DONE!" : "UPGRADING ↑")
         : IsPresent
@@ -113,6 +131,207 @@ public sealed class HeroCardViewModel : ViewModelBase
         OnPropertyChanged(nameof(CardBg));
         OnPropertyChanged(nameof(CardBorder));
         OnPropertyChanged(nameof(ProgressBrush));
+        OnPropertyChanged(nameof(SubCaption));
+        OnPropertyChanged(nameof(AccessibilityName));
+        OnPropertyChanged(nameof(TooltipText));
+    }
+}
+
+public sealed class RosterTileViewModel : ViewModelBase
+{
+    private static readonly IBrush TileIdleBg = new SolidColorBrush(Color.Parse("#12100E"));
+    private static readonly IBrush TileEpicBg = new SolidColorBrush(Color.Parse("#17131E"));
+    private static readonly IBrush TileUpgBg = new SolidColorBrush(Color.Parse("#191522"));
+    private static readonly IBrush TileHeroBg = new SolidColorBrush(Color.Parse("#181510"));
+    private static readonly IBrush BorderIdle = new SolidColorBrush(Color.Parse("#2B2620"));
+    private static readonly IBrush BorderEpic = new SolidColorBrush(Color.Parse("#6B4FA0"));
+    private static readonly IBrush BorderMax = new SolidColorBrush(Color.Parse("#B88B2E"));
+    private static readonly IBrush BorderUpg = new SolidColorBrush(Color.Parse("#8E6EE6"));
+    private static readonly IBrush BorderHero = new SolidColorBrush(Color.Parse("#6D572A"));
+
+    private static readonly IBrush LevelBgIdle = new SolidColorBrush(Color.Parse("#E6141210"));
+    private static readonly IBrush LevelBgMax = new SolidColorBrush(Color.Parse("#E62A2010"));
+    private static readonly IBrush LevelBgUpg = new SolidColorBrush(Color.Parse("#E6241B36"));
+    private static readonly IBrush LevelFgIdle = new SolidColorBrush(Color.Parse("#EDE8E0"));
+    private static readonly IBrush LevelFgMax = new SolidColorBrush(Color.Parse("#E8BC54"));
+    private static readonly IBrush LevelFgUpg = new SolidColorBrush(Color.Parse("#C5B1F5"));
+
+    private static readonly IBrush AccentElixir = new SolidColorBrush(Color.Parse("#DF9FE8"));
+    private static readonly IBrush AccentDark = new SolidColorBrush(Color.Parse("#B8A2F0"));
+    private static readonly IBrush AccentSquad = new SolidColorBrush(Color.Parse("#E0AC3A"));
+    private static readonly IBrush AccentSpell = new SolidColorBrush(Color.Parse("#7BB7DF"));
+    private static readonly IBrush AccentSiege = new SolidColorBrush(Color.Parse("#E4B055"));
+    private static readonly IBrush AccentPet = new SolidColorBrush(Color.Parse("#6ED290"));
+    private static readonly IBrush AccentBuilder = new SolidColorBrush(Color.Parse("#82B8D9"));
+    private static readonly IBrush AccentEpic = new SolidColorBrush(Color.Parse("#C5A3F7"));
+    private static readonly IBrush AccentCommon = new SolidColorBrush(Color.Parse("#B5ABA0"));
+
+    private static readonly IBrush WellIdle = new SolidColorBrush(Color.Parse("#0D0B09"));
+    private static readonly IBrush WellEpic = new SolidColorBrush(Color.Parse("#140F1C"));
+    private static readonly IBrush WellBuilder = new SolidColorBrush(Color.Parse("#0D1216"));
+    private static readonly IBrush DoneFg = new SolidColorBrush(Color.Parse("#6ED290"));
+
+    private string _remainingDisplay = string.Empty;
+    private double _progressPercent;
+    private bool _isDone;
+
+    public required int DataId { get; init; }
+    public required string Name { get; init; }
+    public required string ShortName { get; init; }
+    public required RosterCategory Category { get; init; }
+    public required string SpriteCategory { get; init; }
+    public required int Level { get; init; }
+    public required int MaxLevel { get; init; }
+    public required bool IsEpic { get; init; }
+    public required bool IsUpgrading { get; init; }
+    public required bool IsGoblinExtra { get; init; }
+    public required string Monogram { get; init; }
+    public required string SubGroup { get; init; }
+    public required Bitmap? PortraitImage { get; init; }
+    public ActiveUpgradeRowViewModel? LinkedUpgrade { get; init; }
+    public DateTimeOffset? FallbackExportUtc { get; init; }
+    public DateTimeOffset? FallbackEndUtc { get; init; }
+    public double FallbackDurationSeconds { get; init; }
+
+    public bool HasPortraitImage => PortraitImage is not null;
+    public bool ShowMonogramFallback => PortraitImage is null;
+    public bool IsMaxed => MaxLevel > 0 && Level >= MaxLevel;
+    public bool IsBuilderHero => Category == RosterCategory.BuilderHero;
+    public bool ShowActiveUpgrade => IsUpgrading && !_isDone;
+    public bool ShowDoneBadge => IsUpgrading && _isDone;
+    public bool ShowRarityPip => IsEpic && !IsUpgrading;
+    public bool ShowRoleTag => Category == RosterCategory.BuilderHero && !IsUpgrading;
+    public string RoleTagText => "HERO";
+
+    public string LevelBadgeText => IsMaxed
+        ? string.Create(CultureInfo.InvariantCulture, $"MAX {Level}")
+        : string.Create(CultureInfo.InvariantCulture, $"Lv.{Level}");
+
+    public IBrush TileBg => ShowActiveUpgrade ? TileUpgBg : IsEpic ? TileEpicBg : IsBuilderHero ? TileHeroBg : TileIdleBg;
+    public IBrush TileBorderBrush => ShowActiveUpgrade ? BorderUpg : IsMaxed ? BorderMax : IsEpic ? BorderEpic : IsBuilderHero ? BorderHero : BorderIdle;
+    public IBrush PortraitWellBg => IsEpic ? WellEpic : Category is RosterCategory.BuilderHero or RosterCategory.BuilderTroop ? WellBuilder : WellIdle;
+    public IBrush LevelBadgeBg => ShowActiveUpgrade ? LevelBgUpg : IsMaxed ? LevelBgMax : LevelBgIdle;
+    public IBrush LevelBadgeBorder => ShowActiveUpgrade ? BorderUpg : IsMaxed ? BorderMax : BorderIdle;
+    public IBrush LevelBadgeFg => ShowActiveUpgrade ? LevelFgUpg : IsMaxed ? LevelFgMax : LevelFgIdle;
+    public IBrush ProgressBrush => _isDone ? DoneFg : AccentDark;
+
+    public IBrush AccentFg => Category switch
+    {
+        RosterCategory.HomeTroop => SubGroup switch
+        {
+            "Dark" => AccentDark,
+            "Squad" => AccentSquad,
+            _ => AccentElixir
+        },
+        RosterCategory.Spell => SubGroup == "Dark" ? AccentDark : AccentSpell,
+        RosterCategory.SiegeMachine => AccentSiege,
+        RosterCategory.Pet => AccentPet,
+        RosterCategory.Equipment => IsEpic ? AccentEpic : AccentCommon,
+        RosterCategory.BuilderHero => AccentSquad,
+        RosterCategory.BuilderTroop => AccentBuilder,
+        _ => AccentSquad
+    };
+
+    public string RemainingDisplay
+    {
+        get => _remainingDisplay;
+        private set
+        {
+            if (SetProperty(ref _remainingDisplay, value))
+                OnPropertyChanged(nameof(TooltipText));
+        }
+    }
+
+    public double ProgressPercent
+    {
+        get => _progressPercent;
+        private set => SetProperty(ref _progressPercent, value);
+    }
+
+    public string AccessibilityName
+    {
+        get
+        {
+            var levelText = MaxLevel > 0
+                ? string.Create(CultureInfo.InvariantCulture, $"Level {Level}/{MaxLevel}")
+                : string.Create(CultureInfo.InvariantCulture, $"Level {Level}");
+            var state = ShowActiveUpgrade
+                ? $", Upgrading {RemainingDisplay}"
+                : ShowDoneBadge ? ", Upgrade complete" : IsMaxed ? ", Maxed" : string.Empty;
+            var rarity = IsEpic ? ", Epic" : string.Empty;
+            return $"{Name}, {levelText}{rarity}{state}";
+        }
+    }
+
+    public string TooltipText
+    {
+        get
+        {
+            var levelText = MaxLevel > 0
+                ? string.Create(CultureInfo.InvariantCulture, $"Lv.{Level}/{MaxLevel}")
+                : string.Create(CultureInfo.InvariantCulture, $"Lv.{Level}");
+            var meta = string.IsNullOrWhiteSpace(SubGroup) ? levelText : $"{SubGroup} · {levelText}";
+            if (ShowActiveUpgrade && !string.IsNullOrEmpty(RemainingDisplay))
+                return $"{Name} ({meta}) · Upgrading {RemainingDisplay}";
+            if (ShowDoneBadge)
+                return $"{Name} ({meta}) · DONE!";
+            if (IsGoblinExtra)
+                return $"{Name} ({meta}) · Goblin Worker";
+            return $"{Name} ({meta})";
+        }
+    }
+
+    public void SyncTick(DateTimeOffset nowUtc)
+    {
+        if (!IsUpgrading)
+            return;
+
+        if (LinkedUpgrade is { } linked)
+        {
+            RemainingDisplay = linked.RemainingDisplay;
+            ProgressPercent = linked.ProgressPercent;
+            if (SetProperty(ref _isDone, linked.IsDone))
+                RaiseStateBrushes();
+            return;
+        }
+
+        if (FallbackEndUtc is not { } endUtc)
+            return;
+
+        var remaining = endUtc - nowUtc;
+        if (remaining <= TimeSpan.Zero)
+        {
+            RemainingDisplay = "DONE!";
+            ProgressPercent = 100.0;
+            if (SetProperty(ref _isDone, true))
+                RaiseStateBrushes();
+            return;
+        }
+
+        if (SetProperty(ref _isDone, false))
+            RaiseStateBrushes();
+
+        RemainingDisplay = ActiveUpgradeRowViewModel.FormatLiveCountdown(remaining);
+        var exportUtc = FallbackExportUtc ?? endUtc;
+        var totalSec = Math.Max(1.0, FallbackDurationSeconds);
+        var elapsed = Math.Max(0.0, (nowUtc - exportUtc).TotalSeconds);
+        ProgressPercent = Math.Clamp((elapsed / totalSec) * 100.0, 2.0, 99.5);
+    }
+
+    private void RaiseStateBrushes()
+    {
+        OnPropertyChanged(nameof(ShowActiveUpgrade));
+        OnPropertyChanged(nameof(ShowDoneBadge));
+        OnPropertyChanged(nameof(ShowRarityPip));
+        OnPropertyChanged(nameof(ShowRoleTag));
+        OnPropertyChanged(nameof(TileBg));
+        OnPropertyChanged(nameof(TileBorderBrush));
+        OnPropertyChanged(nameof(LevelBadgeBg));
+        OnPropertyChanged(nameof(LevelBadgeBorder));
+        OnPropertyChanged(nameof(LevelBadgeFg));
+        OnPropertyChanged(nameof(ProgressBrush));
+        OnPropertyChanged(nameof(AccessibilityName));
+        OnPropertyChanged(nameof(TooltipText));
     }
 }
 
@@ -194,13 +413,171 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     private string _streamMeta = "Standby";
     private string _instanceDir = string.Empty;
 
+    private string _selectedRosterTab = "all";
+    private int _builderHallLevel;
+    private string _rosterCacheSignature = string.Empty;
+    private RelayCommand? _selectRosterTabCommand;
+
     public ObservableCollection<ActiveUpgradeRowViewModel> ActiveUpgradeRows { get; } = [];
     public ObservableCollection<HeroCardViewModel> HeroCards { get; } = [];
+    public ObservableCollection<RosterTileViewModel> HomeTroopTiles { get; } = [];
+    public ObservableCollection<RosterTileViewModel> SpellTiles { get; } = [];
+    public ObservableCollection<RosterTileViewModel> SiegeTiles { get; } = [];
+    public ObservableCollection<RosterTileViewModel> PetTiles { get; } = [];
+    public ObservableCollection<RosterTileViewModel> EquipmentTiles { get; } = [];
+    public ObservableCollection<RosterTileViewModel> BuilderHeroTiles { get; } = [];
+    public ObservableCollection<RosterTileViewModel> BuilderTroopTiles { get; } = [];
     public ObservableCollection<BattleRowViewModel> RecentRaidRows { get; } = [];
     public ObservableCollection<RaidBarViewModel> RecentRaidBars { get; } = [];
     public ObservableCollection<HelperBadgeViewModel> HelperBadges { get; } = [];
     public ObservableCollection<AccountAlertRowViewModel> AlertRows { get; } = [];
     public ObservableCollection<string> MagicItemsFull { get; } = [];
+
+    public int HeroCardColumns => Math.Max(5, HeroCards.Count);
+    public string HeroesSummaryBadge
+    {
+        get
+        {
+            var unlocked = HeroCards.Count(static h => h.IsPresent);
+            var upgrading = HeroCards.Count(static h => h.IsUpgrading && !h.IsDone);
+            return upgrading > 0
+                ? string.Create(CultureInfo.InvariantCulture, $"{unlocked} unlocked · {upgrading} upgrading")
+                : string.Create(CultureInfo.InvariantCulture, $"{unlocked} unlocked");
+        }
+    }
+
+    public string RosterCacheSignature
+    {
+        get => _rosterCacheSignature;
+        set => _rosterCacheSignature = value;
+    }
+
+    public int BuilderHallLevel
+    {
+        get => _builderHallLevel;
+        set
+        {
+            if (SetProperty(ref _builderHallLevel, value))
+                OnPropertyChanged(nameof(BuilderRosterHeaderBadge));
+        }
+    }
+
+    public string SelectedRosterTab
+    {
+        get => _selectedRosterTab;
+        set
+        {
+            var normalized = string.IsNullOrWhiteSpace(value) ? "all" : value.Trim().ToLowerInvariant();
+            if (SetProperty(ref _selectedRosterTab, normalized))
+                RaiseRosterTabProperties();
+        }
+    }
+
+    public RelayCommand SelectRosterTabCommand => _selectRosterTabCommand ??= new RelayCommand(param =>
+    {
+        if (param is string tab)
+            SelectedRosterTab = tab;
+    });
+
+    public bool IsRosterAllActive => _selectedRosterTab == "all";
+    public bool IsRosterTroopsActive => _selectedRosterTab == "troops";
+    public bool IsRosterSpellsActive => _selectedRosterTab == "spells";
+    public bool IsRosterSiegesActive => _selectedRosterTab == "sieges";
+    public bool IsRosterEquipmentActive => _selectedRosterTab == "equipment";
+    public bool IsRosterPetsActive => _selectedRosterTab == "pets";
+    public bool IsRosterBuilderActive => _selectedRosterTab == "builder";
+
+    public int BuilderBaseRosterCount => BuilderHeroTiles.Count + BuilderTroopTiles.Count;
+    public int TotalRosterArmyCount =>
+        HomeTroopTiles.Count + SpellTiles.Count + SiegeTiles.Count +
+        PetTiles.Count + EquipmentTiles.Count + BuilderBaseRosterCount;
+
+    public string RosterAllTabLabel => string.Create(CultureInfo.InvariantCulture, $"All Army ({TotalRosterArmyCount})");
+    public string RosterTroopsTabLabel => string.Create(CultureInfo.InvariantCulture, $"Troops ({HomeTroopTiles.Count})");
+    public string RosterSpellsTabLabel => string.Create(CultureInfo.InvariantCulture, $"Spells ({SpellTiles.Count})");
+    public string RosterSiegesTabLabel => string.Create(CultureInfo.InvariantCulture, $"Sieges ({SiegeTiles.Count})");
+    public string RosterEquipmentTabLabel => string.Create(CultureInfo.InvariantCulture, $"Equipment ({EquipmentTiles.Count})");
+    public string RosterPetsTabLabel => string.Create(CultureInfo.InvariantCulture, $"Pets ({PetTiles.Count})");
+    public string RosterBuilderTabLabel => string.Create(CultureInfo.InvariantCulture, $"Builder Base ({BuilderBaseRosterCount})");
+    public string RosterTotalBadgeText => string.Create(CultureInfo.InvariantCulture, $"{TotalRosterArmyCount} items");
+    public string BuilderRosterHeaderBadge => BuilderHallLevel > 0
+        ? string.Create(CultureInfo.InvariantCulture, $"BH{BuilderHallLevel} · {BuilderBaseRosterCount}")
+        : string.Create(CultureInfo.InvariantCulture, $"{BuilderBaseRosterCount}");
+
+    public bool HasHomeTroops => HomeTroopTiles.Count > 0;
+    public bool HasNoHomeTroops => HomeTroopTiles.Count == 0;
+    public bool HasSpells => SpellTiles.Count > 0;
+    public bool HasNoSpells => SpellTiles.Count == 0;
+    public bool HasSieges => SiegeTiles.Count > 0;
+    public bool HasNoSieges => SiegeTiles.Count == 0;
+    public bool HasPets => PetTiles.Count > 0;
+    public bool HasNoPets => PetTiles.Count == 0;
+    public bool HasEquipment => EquipmentTiles.Count > 0;
+    public bool HasNoEquipment => EquipmentTiles.Count == 0;
+    public bool HasBuilderHeroes => BuilderHeroTiles.Count > 0;
+    public bool HasBuilderTroops => BuilderTroopTiles.Count > 0;
+    public bool HasBuilderBaseRoster => BuilderBaseRosterCount > 0;
+    public bool HasNoBuilderBaseRoster => BuilderBaseRosterCount == 0;
+    public bool HasAnyRosterData => TotalRosterArmyCount > 0;
+    public bool HasNoRosterData => TotalRosterArmyCount == 0;
+
+    public bool ShowTroopsSection => HasHomeTroops ? (IsRosterAllActive || IsRosterTroopsActive) : IsRosterTroopsActive;
+    public bool ShowSpellsSection => HasSpells ? (IsRosterAllActive || IsRosterSpellsActive) : IsRosterSpellsActive;
+    public bool ShowSiegesSection => HasSieges ? (IsRosterAllActive || IsRosterSiegesActive) : IsRosterSiegesActive;
+    public bool ShowPetsSection => HasPets ? (IsRosterAllActive || IsRosterPetsActive) : IsRosterPetsActive;
+    public bool ShowEquipmentSection => HasEquipment ? (IsRosterAllActive || IsRosterEquipmentActive) : IsRosterEquipmentActive;
+    public bool ShowBuilderSection => HasBuilderBaseRoster ? (IsRosterAllActive || IsRosterBuilderActive) : IsRosterBuilderActive;
+
+    public void NotifyRosterChanged()
+    {
+        OnPropertyChanged(nameof(HeroCardColumns));
+        OnPropertyChanged(nameof(HeroesSummaryBadge));
+        OnPropertyChanged(nameof(BuilderBaseRosterCount));
+        OnPropertyChanged(nameof(TotalRosterArmyCount));
+        OnPropertyChanged(nameof(RosterAllTabLabel));
+        OnPropertyChanged(nameof(RosterTroopsTabLabel));
+        OnPropertyChanged(nameof(RosterSpellsTabLabel));
+        OnPropertyChanged(nameof(RosterSiegesTabLabel));
+        OnPropertyChanged(nameof(RosterEquipmentTabLabel));
+        OnPropertyChanged(nameof(RosterPetsTabLabel));
+        OnPropertyChanged(nameof(RosterBuilderTabLabel));
+        OnPropertyChanged(nameof(RosterTotalBadgeText));
+        OnPropertyChanged(nameof(BuilderRosterHeaderBadge));
+        OnPropertyChanged(nameof(HasHomeTroops));
+        OnPropertyChanged(nameof(HasNoHomeTroops));
+        OnPropertyChanged(nameof(HasSpells));
+        OnPropertyChanged(nameof(HasNoSpells));
+        OnPropertyChanged(nameof(HasSieges));
+        OnPropertyChanged(nameof(HasNoSieges));
+        OnPropertyChanged(nameof(HasPets));
+        OnPropertyChanged(nameof(HasNoPets));
+        OnPropertyChanged(nameof(HasEquipment));
+        OnPropertyChanged(nameof(HasNoEquipment));
+        OnPropertyChanged(nameof(HasBuilderHeroes));
+        OnPropertyChanged(nameof(HasBuilderTroops));
+        OnPropertyChanged(nameof(HasBuilderBaseRoster));
+        OnPropertyChanged(nameof(HasNoBuilderBaseRoster));
+        OnPropertyChanged(nameof(HasAnyRosterData));
+        OnPropertyChanged(nameof(HasNoRosterData));
+        RaiseRosterTabProperties();
+    }
+
+    private void RaiseRosterTabProperties()
+    {
+        OnPropertyChanged(nameof(IsRosterAllActive));
+        OnPropertyChanged(nameof(IsRosterTroopsActive));
+        OnPropertyChanged(nameof(IsRosterSpellsActive));
+        OnPropertyChanged(nameof(IsRosterSiegesActive));
+        OnPropertyChanged(nameof(IsRosterEquipmentActive));
+        OnPropertyChanged(nameof(IsRosterPetsActive));
+        OnPropertyChanged(nameof(IsRosterBuilderActive));
+        OnPropertyChanged(nameof(ShowTroopsSection));
+        OnPropertyChanged(nameof(ShowSpellsSection));
+        OnPropertyChanged(nameof(ShowSiegesSection));
+        OnPropertyChanged(nameof(ShowPetsSection));
+        OnPropertyChanged(nameof(ShowEquipmentSection));
+        OnPropertyChanged(nameof(ShowBuilderSection));
+    }
 
     public int LastSyncedBattleCount { get; set; } = -1;
     public DateTimeOffset? LastSyncedBattleTimestamp { get; set; }
@@ -637,6 +1014,15 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
         for (var i = 0; i < HeroCards.Count; i++)
             HeroCards[i].SyncTick(nowUtc);
 
+        TickRosterCollection(HomeTroopTiles, nowUtc);
+        TickRosterCollection(SpellTiles, nowUtc);
+        TickRosterCollection(SiegeTiles, nowUtc);
+        TickRosterCollection(PetTiles, nowUtc);
+        TickRosterCollection(EquipmentTiles, nowUtc);
+        TickRosterCollection(BuilderHeroTiles, nowUtc);
+        TickRosterCollection(BuilderTroopTiles, nowUtc);
+        OnPropertyChanged(nameof(HeroesSummaryBadge));
+
         if (soonest is not null)
         {
             var shortName = LiveTelemetryServiceShort(soonest.Name);
@@ -658,6 +1044,15 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
             NextUpgradeTitleShort = "No active timers";
             NextUpgradeCountdownShort = "—";
             SidebarNextShort = "No timers";
+        }
+    }
+
+    private static void TickRosterCollection(ObservableCollection<RosterTileViewModel> tiles, DateTimeOffset nowUtc)
+    {
+        for (var i = 0; i < tiles.Count; i++)
+        {
+            if (tiles[i].IsUpgrading)
+                tiles[i].SyncTick(nowUtc);
         }
     }
 

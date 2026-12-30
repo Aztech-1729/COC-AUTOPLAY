@@ -1,0 +1,992 @@
+{
+  "28000000": {
+    "name": "Barbarian King",
+    "category": "heroes",
+    "path": "heroes/28000000.png"
+  },
+  "28000001": {
+    "name": "Archer Queen",
+    "category": "heroes",
+    "path": "heroes/28000001.png"
+  },
+  "28000002": {
+    "name": "Grand Warden",
+    "category": "heroes",
+    "path": "heroes/28000002.png"
+  },
+  "28000003": {
+    "name": "Battle Machine",
+    "category": "heroes",
+    "path": "heroes/28000003.png"
+  },
+  "28000004": {
+    "name": "Royal Champion",
+    "category": "heroes",
+    "path": "heroes/28000004.png"
+  },
+  "28000005": {
+    "name": "Battle Copter",
+    "category": "heroes",
+    "path": "heroes/28000005.png"
+  },
+  "28000006": {
+    "name": "Minion Prince",
+    "category": "heroes",
+    "path": "heroes/28000006.png"
+  },
+  "28000007": {
+    "name": "Dragon Duke",
+    "category": "heroes",
+    "path": "heroes/28000007.png"
+  },
+  "4000000": {
+    "name": "Barbarian",
+    "category": "units",
+    "path": "units/4000000.png"
+  },
+  "4000001": {
+    "name": "Archer",
+    "category": "units",
+    "path": "units/4000001.png"
+  },
+  "4000002": {
+    "name": "Goblin",
+    "category": "units",
+    "path": "units/4000002.png"
+  },
+  "4000003": {
+    "name": "Giant",
+    "category": "units",
+    "path": "units/4000003.png"
+  },
+  "4000004": {
+    "name": "Wall Breaker",
+    "category": "units",
+    "path": "units/4000004.png"
+  },
+  "4000005": {
+    "name": "Balloon",
+    "category": "units",
+    "path": "units/4000005.png"
+  },
+  "4000006": {
+    "name": "Wizard",
+    "category": "units",
+    "path": "units/4000006.png"
+  },
+  "4000007": {
+    "name": "Healer",
+    "category": "units",
+    "path": "units/4000007.png"
+  },
+  "4000008": {
+    "name": "Dragon",
+    "category": "units",
+    "path": "units/4000008.png"
+  },
+  "4000009": {
+    "name": "P.E.K.K.A",
+    "category": "units",
+    "path": "units/4000009.png"
+  },
+  "4000010": {
+    "name": "Minion",
+    "category": "units",
+    "path": "units/4000010.png"
+  },
+  "4000011": {
+    "name": "Hog Rider",
+    "category": "units",
+    "path": "units/4000011.png"
+  },
+  "4000012": {
+    "name": "Valkyrie",
+    "category": "units",
+    "path": "units/4000012.png"
+  },
+  "4000013": {
+    "name": "Golem",
+    "category": "units",
+    "path": "units/4000013.png"
+  },
+  "4000015": {
+    "name": "Witch",
+    "category": "units",
+    "path": "units/4000015.png"
+  },
+  "4000017": {
+    "name": "Lava Hound",
+    "category": "units",
+    "path": "units/4000017.png"
+  },
+  "4000022": {
+    "name": "Bowler",
+    "category": "units",
+    "path": "units/4000022.png"
+  },
+  "4000023": {
+    "name": "Baby Dragon",
+    "category": "units",
+    "path": "units/4000023.png"
+  },
+  "4000024": {
+    "name": "Miner",
+    "category": "units",
+    "path": "units/4000024.png"
+  },
+  "4000026": {
+    "name": "Super Barbarian",
+    "category": "units",
+    "path": "units/4000026.png"
+  },
+  "4000027": {
+    "name": "Super Archer",
+    "category": "units",
+    "path": "units/4000027.png"
+  },
+  "4000028": {
+    "name": "Super Wall Breaker",
+    "category": "units",
+    "path": "units/4000028.png"
+  },
+  "4000029": {
+    "name": "Super Giant",
+    "category": "units",
+    "path": "units/4000029.png"
+  },
+  "4000030": {
+    "name": "Ice Wizard",
+    "category": "units",
+    "path": "units/4000030.png"
+  },
+  "4000031": {
+    "name": "Raged Barbarian",
+    "category": "units",
+    "path": "units/4000031.png"
+  },
+  "4000032": {
+    "name": "Sneaky Archer",
+    "category": "units",
+    "path": "units/4000032.png"
+  },
+  "4000033": {
+    "name": "Beta Minion",
+    "category": "units",
+    "path": "units/4000033.png"
+  },
+  "4000034": {
+    "name": "Boxer Giant",
+    "category": "units",
+    "path": "units/4000034.png"
+  },
+  "4000035": {
+    "name": "Bomber",
+    "category": "units",
+    "path": "units/4000035.png"
+  },
+  "4000036": {
+    "name": "Power P.E.K.K.A",
+    "category": "units",
+    "path": "units/4000036.png"
+  },
+  "4000037": {
+    "name": "Cannon Cart",
+    "category": "units",
+    "path": "units/4000037.png"
+  },
+  "4000038": {
+    "name": "Drop Ship",
+    "category": "units",
+    "path": "units/4000038.png"
+  },
+  "4000041": {
+    "name": "Baby Dragon",
+    "category": "units",
+    "path": "units/4000041.png"
+  },
+  "4000042": {
+    "name": "Night Witch",
+    "category": "units",
+    "path": "units/4000042.png"
+  },
+  "4000045": {
+    "name": "Battle Ram",
+    "category": "units",
+    "path": "units/4000045.png"
+  },
+  "4000047": {
+    "name": "Royal Ghost",
+    "category": "units",
+    "path": "units/4000047.png"
+  },
+  "4000048": {
+    "name": "Pumpkin Barbarian",
+    "category": "units",
+    "path": "units/4000048.png"
+  },
+  "4000050": {
+    "name": "Giant Skeleton",
+    "category": "units",
+    "path": "units/4000050.png"
+  },
+  "4000051": {
+    "name": "Wall Wrecker",
+    "category": "sieges",
+    "path": "sieges/4000051.png"
+  },
+  "4000052": {
+    "name": "Battle Blimp",
+    "category": "sieges",
+    "path": "sieges/4000052.png"
+  },
+  "4000053": {
+    "name": "Yeti",
+    "category": "units",
+    "path": "units/4000053.png"
+  },
+  "4000055": {
+    "name": "Sneaky Goblin",
+    "category": "units",
+    "path": "units/4000055.png"
+  },
+  "4000056": {
+    "name": "Super Miner",
+    "category": "units",
+    "path": "units/4000056.png"
+  },
+  "4000057": {
+    "name": "Rocket Balloon",
+    "category": "units",
+    "path": "units/4000057.png"
+  },
+  "4000058": {
+    "name": "Ice Golem",
+    "category": "units",
+    "path": "units/4000058.png"
+  },
+  "4000059": {
+    "name": "Electro Dragon",
+    "category": "units",
+    "path": "units/4000059.png"
+  },
+  "4000061": {
+    "name": "Skeleton Barrel",
+    "category": "units",
+    "path": "units/4000061.png"
+  },
+  "4000062": {
+    "name": "Stone Slammer",
+    "category": "sieges",
+    "path": "sieges/4000062.png"
+  },
+  "4000063": {
+    "name": "Inferno Dragon",
+    "category": "units",
+    "path": "units/4000063.png"
+  },
+  "4000064": {
+    "name": "Super Valkyrie",
+    "category": "units",
+    "path": "units/4000064.png"
+  },
+  "4000065": {
+    "name": "Dragon Rider",
+    "category": "units",
+    "path": "units/4000065.png"
+  },
+  "4000066": {
+    "name": "Super Witch",
+    "category": "units",
+    "path": "units/4000066.png"
+  },
+  "4000067": {
+    "name": "M.E.C.H.A",
+    "category": "units",
+    "path": "units/4000067.png"
+  },
+  "4000070": {
+    "name": "Hog Glider",
+    "category": "units",
+    "path": "units/4000070.png"
+  },
+  "4000072": {
+    "name": "Party Wizard",
+    "category": "units",
+    "path": "units/4000072.png"
+  },
+  "4000075": {
+    "name": "Siege Barracks",
+    "category": "sieges",
+    "path": "sieges/4000075.png"
+  },
+  "4000076": {
+    "name": "Ice Hound",
+    "category": "units",
+    "path": "units/4000076.png"
+  },
+  "4000080": {
+    "name": "Super Bowler",
+    "category": "units",
+    "path": "units/4000080.png"
+  },
+  "4000081": {
+    "name": "Super Dragon",
+    "category": "units",
+    "path": "units/4000081.png"
+  },
+  "4000082": {
+    "name": "Headhunter",
+    "category": "units",
+    "path": "units/4000082.png"
+  },
+  "4000083": {
+    "name": "Super Wizard",
+    "category": "units",
+    "path": "units/4000083.png"
+  },
+  "4000084": {
+    "name": "Super Minion",
+    "category": "units",
+    "path": "units/4000084.png"
+  },
+  "4000087": {
+    "name": "Log Launcher",
+    "category": "sieges",
+    "path": "sieges/4000087.png"
+  },
+  "4000091": {
+    "name": "Flame Flinger",
+    "category": "sieges",
+    "path": "sieges/4000091.png"
+  },
+  "4000092": {
+    "name": "Battle Drill",
+    "category": "sieges",
+    "path": "sieges/4000092.png"
+  },
+  "4000094": {
+    "name": "Ram Rider",
+    "category": "units",
+    "path": "units/4000094.png"
+  },
+  "4000095": {
+    "name": "Electro Titan",
+    "category": "units",
+    "path": "units/4000095.png"
+  },
+  "4000097": {
+    "name": "Apprentice Warden",
+    "category": "units",
+    "path": "units/4000097.png"
+  },
+  "4000098": {
+    "name": "Super Hog Rider",
+    "category": "units",
+    "path": "units/4000098.png"
+  },
+  "4000101": {
+    "name": "Barcher",
+    "category": "units",
+    "path": "units/4000101.png"
+  },
+  "4000102": {
+    "name": "Witch Golem",
+    "category": "units",
+    "path": "units/4000102.png"
+  },
+  "4000103": {
+    "name": "Hog Wizard",
+    "category": "units",
+    "path": "units/4000103.png"
+  },
+  "4000104": {
+    "name": "Lavaloon",
+    "category": "units",
+    "path": "units/4000104.png"
+  },
+  "4000106": {
+    "name": "Electrofire Wizard",
+    "category": "units",
+    "path": "units/4000106.png"
+  },
+  "4000109": {
+    "name": "Ruin Witch",
+    "category": "units",
+    "path": "units/4000109.png"
+  },
+  "4000110": {
+    "name": "Root Rider",
+    "category": "units",
+    "path": "units/4000110.png"
+  },
+  "4000118": {
+    "name": "C.O.O.K.I.E",
+    "category": "units",
+    "path": "units/4000118.png"
+  },
+  "4000119": {
+    "name": "Firecracker",
+    "category": "units",
+    "path": "units/4000119.png"
+  },
+  "4000120": {
+    "name": "Azure Dragon",
+    "category": "units",
+    "path": "units/4000120.png"
+  },
+  "4000121": {
+    "name": "Barbarian Kicker",
+    "category": "units",
+    "path": "units/4000121.png"
+  },
+  "4000122": {
+    "name": "Giant Thrower",
+    "category": "units",
+    "path": "units/4000122.png"
+  },
+  "4000123": {
+    "name": "Druid",
+    "category": "units",
+    "path": "units/4000123.png"
+  },
+  "4000125": {
+    "name": "Broom Witch",
+    "category": "units",
+    "path": "units/4000125.png"
+  },
+  "4000130": {
+    "name": "Ice Minion",
+    "category": "units",
+    "path": "units/4000130.png"
+  },
+  "4000132": {
+    "name": "Thrower",
+    "category": "units",
+    "path": "units/4000132.png"
+  },
+  "4000135": {
+    "name": "Troop Launcher",
+    "category": "sieges",
+    "path": "sieges/4000135.png"
+  },
+  "4000136": {
+    "name": "Debt Collector",
+    "category": "units",
+    "path": "units/4000136.png"
+  },
+  "4000142": {
+    "name": "Snake Barrel",
+    "category": "units",
+    "path": "units/4000142.png"
+  },
+  "4000147": {
+    "name": "Super Yeti",
+    "category": "units",
+    "path": "units/4000147.png"
+  },
+  "4000150": {
+    "name": "Furnace",
+    "category": "units",
+    "path": "units/4000150.png"
+  },
+  "4000156": {
+    "name": "Giant Giant",
+    "category": "units",
+    "path": "units/4000156.png"
+  },
+  "4000157": {
+    "name": "K.A.N.E",
+    "category": "units",
+    "path": "units/4000157.png"
+  },
+  "4000158": {
+    "name": "The Disarmer",
+    "category": "units",
+    "path": "units/4000158.png"
+  },
+  "4000159": {
+    "name": "YEETer",
+    "category": "units",
+    "path": "units/4000159.png"
+  },
+  "4000164": {
+    "name": "YEETer",
+    "category": "units",
+    "path": "units/4000164.png"
+  },
+  "4000165": {
+    "name": "The Disarmer",
+    "category": "units",
+    "path": "units/4000165.png"
+  },
+  "4000167": {
+    "name": "Meteor Golem",
+    "category": "units",
+    "path": "units/4000167.png"
+  },
+  "4000177": {
+    "name": "Meteor Golem",
+    "category": "units",
+    "path": "units/4000177.png"
+  },
+  "4000185": {
+    "name": "Elephant Rider",
+    "category": "units",
+    "path": "units/4000185.png"
+  },
+  "4000188": {
+    "name": "Sky Wagon",
+    "category": "sieges",
+    "path": "sieges/4000188.png"
+  },
+  "4000190": {
+    "name": "Yeti Undertaker",
+    "category": "units",
+    "path": "units/4000190.png"
+  },
+  "4000194": {
+    "name": "Totem Thrower",
+    "category": "units",
+    "path": "units/4000194.png"
+  },
+  "4000195": {
+    "name": "Barch Squad",
+    "category": "units",
+    "path": "units/4000195.png"
+  },
+  "4000196": {
+    "name": "Giant Wizard Squad",
+    "category": "units",
+    "path": "units/4000196.png"
+  },
+  "4000197": {
+    "name": "Wall Breaker Squad",
+    "category": "units",
+    "path": "units/4000197.png"
+  },
+  "4000198": {
+    "name": "Minion Squad",
+    "category": "units",
+    "path": "units/4000198.png"
+  },
+  "4000199": {
+    "name": "Balloon Squad",
+    "category": "units",
+    "path": "units/4000199.png"
+  },
+  "4000200": {
+    "name": "Golem Witch Squad",
+    "category": "units",
+    "path": "units/4000200.png"
+  },
+  "4000201": {
+    "name": "Hog Rider Squad",
+    "category": "units",
+    "path": "units/4000201.png"
+  },
+  "4000202": {
+    "name": "Miner Squad",
+    "category": "units",
+    "path": "units/4000202.png"
+  },
+  "4000203": {
+    "name": "Healer Squad",
+    "category": "units",
+    "path": "units/4000203.png"
+  },
+  "4000204": {
+    "name": "P.E.K.K.A Titan Squad",
+    "category": "units",
+    "path": "units/4000204.png"
+  },
+  "4000205": {
+    "name": "Dragons Squad",
+    "category": "units",
+    "path": "units/4000205.png"
+  },
+  "4000206": {
+    "name": "Baby Dragon Squad",
+    "category": "units",
+    "path": "units/4000206.png"
+  },
+  "26000000": {
+    "name": "Lightning Spell",
+    "category": "spells",
+    "path": "spells/26000000.png"
+  },
+  "26000001": {
+    "name": "Healing Spell",
+    "category": "spells",
+    "path": "spells/26000001.png"
+  },
+  "26000002": {
+    "name": "Rage Spell",
+    "category": "spells",
+    "path": "spells/26000002.png"
+  },
+  "26000003": {
+    "name": "Jump Spell",
+    "category": "spells",
+    "path": "spells/26000003.png"
+  },
+  "26000005": {
+    "name": "Freeze Spell",
+    "category": "spells",
+    "path": "spells/26000005.png"
+  },
+  "26000006": {
+    "name": "Santa's Surprise",
+    "category": "spells",
+    "path": "spells/26000006.png"
+  },
+  "26000009": {
+    "name": "Poison Spell",
+    "category": "spells",
+    "path": "spells/26000009.png"
+  },
+  "26000010": {
+    "name": "Earthquake Spell",
+    "category": "spells",
+    "path": "spells/26000010.png"
+  },
+  "26000011": {
+    "name": "Haste Spell",
+    "category": "spells",
+    "path": "spells/26000011.png"
+  },
+  "26000016": {
+    "name": "Clone Spell",
+    "category": "spells",
+    "path": "spells/26000016.png"
+  },
+  "26000017": {
+    "name": "Skeleton Spell",
+    "category": "spells",
+    "path": "spells/26000017.png"
+  },
+  "26000028": {
+    "name": "Bat Spell",
+    "category": "spells",
+    "path": "spells/26000028.png"
+  },
+  "26000035": {
+    "name": "Invisibility Spell",
+    "category": "spells",
+    "path": "spells/26000035.png"
+  },
+  "26000053": {
+    "name": "Recall Spell",
+    "category": "spells",
+    "path": "spells/26000053.png"
+  },
+  "26000070": {
+    "name": "Overgrowth Spell",
+    "category": "spells",
+    "path": "spells/26000070.png"
+  },
+  "26000073": {
+    "name": "Bag of Frostmites",
+    "category": "spells",
+    "path": "spells/26000073.png"
+  },
+  "26000098": {
+    "name": "Revive Spell",
+    "category": "spells",
+    "path": "spells/26000098.png"
+  },
+  "26000109": {
+    "name": "Ice Block Spell",
+    "category": "spells",
+    "path": "spells/26000109.png"
+  },
+  "26000120": {
+    "name": "Totem Spell",
+    "category": "spells",
+    "path": "spells/26000120.png"
+  },
+  "26000123": {
+    "name": "Angry Spell",
+    "category": "spells",
+    "path": "spells/26000123.png"
+  },
+  "26000153": {
+    "name": "Heroic Spell",
+    "category": "spells",
+    "path": "spells/26000153.png"
+  },
+  "73000000": {
+    "name": "L.A.S.S.I",
+    "category": "pets",
+    "path": "pets/73000000.png"
+  },
+  "73000001": {
+    "name": "Mighty Yak",
+    "category": "pets",
+    "path": "pets/73000001.png"
+  },
+  "73000002": {
+    "name": "Electro Owl",
+    "category": "pets",
+    "path": "pets/73000002.png"
+  },
+  "73000003": {
+    "name": "Unicorn",
+    "category": "pets",
+    "path": "pets/73000003.png"
+  },
+  "73000004": {
+    "name": "Phoenix",
+    "category": "pets",
+    "path": "pets/73000004.png"
+  },
+  "73000007": {
+    "name": "Poison Lizard",
+    "category": "pets",
+    "path": "pets/73000007.png"
+  },
+  "73000008": {
+    "name": "Diggy",
+    "category": "pets",
+    "path": "pets/73000008.png"
+  },
+  "73000009": {
+    "name": "Frosty",
+    "category": "pets",
+    "path": "pets/73000009.png"
+  },
+  "73000010": {
+    "name": "Spirit Fox",
+    "category": "pets",
+    "path": "pets/73000010.png"
+  },
+  "73000011": {
+    "name": "Angry Jelly",
+    "category": "pets",
+    "path": "pets/73000011.png"
+  },
+  "73000016": {
+    "name": "Sneezy",
+    "category": "pets",
+    "path": "pets/73000016.png"
+  },
+  "73000017": {
+    "name": "Greedy Raven",
+    "category": "pets",
+    "path": "pets/73000017.png"
+  },
+  "90000000": {
+    "name": "Barbarian Puppet",
+    "category": "equipment",
+    "path": "equipment/90000000.png"
+  },
+  "90000001": {
+    "name": "Rage Vial",
+    "category": "equipment",
+    "path": "equipment/90000001.png"
+  },
+  "90000002": {
+    "name": "Archer Puppet",
+    "category": "equipment",
+    "path": "equipment/90000002.png"
+  },
+  "90000003": {
+    "name": "Invisibility Vial",
+    "category": "equipment",
+    "path": "equipment/90000003.png"
+  },
+  "90000004": {
+    "name": "Eternal Tome",
+    "category": "equipment",
+    "path": "equipment/90000004.png"
+  },
+  "90000005": {
+    "name": "Life Gem",
+    "category": "equipment",
+    "path": "equipment/90000005.png"
+  },
+  "90000006": {
+    "name": "Seeking Shield",
+    "category": "equipment",
+    "path": "equipment/90000006.png"
+  },
+  "90000007": {
+    "name": "Royal Gem",
+    "category": "equipment",
+    "path": "equipment/90000007.png"
+  },
+  "90000008": {
+    "name": "Earthquake Boots",
+    "category": "equipment",
+    "path": "equipment/90000008.png"
+  },
+  "90000009": {
+    "name": "Hog Rider Puppet",
+    "category": "equipment",
+    "path": "equipment/90000009.png"
+  },
+  "90000010": {
+    "name": "Giant Gauntlet",
+    "category": "equipment",
+    "path": "equipment/90000010.png"
+  },
+  "90000011": {
+    "name": "Vampstache",
+    "category": "equipment",
+    "path": "equipment/90000011.png"
+  },
+  "90000012": {
+    "name": "Haste Vial",
+    "category": "equipment",
+    "path": "equipment/90000012.png"
+  },
+  "90000013": {
+    "name": "Rocket Spear",
+    "category": "equipment",
+    "path": "equipment/90000013.png"
+  },
+  "90000014": {
+    "name": "Spiky Ball",
+    "category": "equipment",
+    "path": "equipment/90000014.png"
+  },
+  "90000015": {
+    "name": "Frozen Arrow",
+    "category": "equipment",
+    "path": "equipment/90000015.png"
+  },
+  "90000016": {
+    "name": "Monolith Arrow",
+    "category": "equipment",
+    "path": "equipment/90000016.png"
+  },
+  "90000017": {
+    "name": "Giant Arrow",
+    "category": "equipment",
+    "path": "equipment/90000017.png"
+  },
+  "90000019": {
+    "name": "Heroic Torch",
+    "category": "equipment",
+    "path": "equipment/90000019.png"
+  },
+  "90000020": {
+    "name": "Healer Puppet",
+    "category": "equipment",
+    "path": "equipment/90000020.png"
+  },
+  "90000022": {
+    "name": "Fireball",
+    "category": "equipment",
+    "path": "equipment/90000022.png"
+  },
+  "90000024": {
+    "name": "Rage Gem",
+    "category": "equipment",
+    "path": "equipment/90000024.png"
+  },
+  "90000032": {
+    "name": "Snake Bracelet",
+    "category": "equipment",
+    "path": "equipment/90000032.png"
+  },
+  "90000034": {
+    "name": "Healing Tome",
+    "category": "equipment",
+    "path": "equipment/90000034.png"
+  },
+  "90000035": {
+    "name": "Dark Crown",
+    "category": "equipment",
+    "path": "equipment/90000035.png"
+  },
+  "90000039": {
+    "name": "Magic Mirror",
+    "category": "equipment",
+    "path": "equipment/90000039.png"
+  },
+  "90000040": {
+    "name": "Electro Boots",
+    "category": "equipment",
+    "path": "equipment/90000040.png"
+  },
+  "90000041": {
+    "name": "Lavaloon Puppet",
+    "category": "equipment",
+    "path": "equipment/90000041.png"
+  },
+  "90000042": {
+    "name": "Henchmen Puppet",
+    "category": "equipment",
+    "path": "equipment/90000042.png"
+  },
+  "90000043": {
+    "name": "Dark Orb",
+    "category": "equipment",
+    "path": "equipment/90000043.png"
+  },
+  "90000044": {
+    "name": "Metal Pants",
+    "category": "equipment",
+    "path": "equipment/90000044.png"
+  },
+  "90000047": {
+    "name": "Noble Iron",
+    "category": "equipment",
+    "path": "equipment/90000047.png"
+  },
+  "90000048": {
+    "name": "Action Figure",
+    "category": "equipment",
+    "path": "equipment/90000048.png"
+  },
+  "90000049": {
+    "name": "Meteor Staff",
+    "category": "equipment",
+    "path": "equipment/90000049.png"
+  },
+  "90000050": {
+    "name": "Frost Flake",
+    "category": "equipment",
+    "path": "equipment/90000050.png"
+  },
+  "90000051": {
+    "name": "Stick Horse",
+    "category": "equipment",
+    "path": "equipment/90000051.png"
+  },
+  "90000052": {
+    "name": "Fire Heart",
+    "category": "equipment",
+    "path": "equipment/90000052.png"
+  },
+  "90000053": {
+    "name": "Rocket Backpack",
+    "category": "equipment",
+    "path": "equipment/90000053.png"
+  },
+  "90000056": {
+    "name": "Stun Blaster",
+    "category": "equipment",
+    "path": "equipment/90000056.png"
+  },
+  "90000057": {
+    "name": "Flame Blower",
+    "category": "equipment",
+    "path": "equipment/90000057.png"
+  },
+  "90000059": {
+    "name": "Electro Fangs",
+    "category": "equipment",
+    "path": "equipment/90000059.png"
+  },
+  "90000060": {
+    "name": "Revenge Deck",
+    "category": "equipment",
+    "path": "equipment/90000060.png"
+  },
+  "90000061": {
+    "name": "Portal Pendant",
+    "category": "equipment",
+    "path": "equipment/90000061.png"
+  }
+}

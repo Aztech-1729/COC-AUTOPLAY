@@ -124,21 +124,31 @@ internal static class Program
                 (AppPage.AccountDetail, "account_detail.png")
             };
 
-            var savedPaths = new List<string>(pages.Length);
+            var savedPaths = new List<string>(pages.Length + 1);
             foreach (var (page, fileName) in pages)
             {
                 if (page == AppPage.AccountDetail && vm.SelectedAccountTile is null)
                 {
                     var sample = vm.LiveAccounts
                         .OrderByDescending(static a => a.Extras is not null)
+                        .ThenByDescending(static a => a.TotalRosterArmyCount)
                         .ThenByDescending(static a => a.ActiveUpgradeRows.Count)
                         .ThenByDescending(static a => a.TotalAttacks)
                         .FirstOrDefault();
                     if (sample is not null)
+                    {
+                        sample.SelectedRosterTab = "all";
                         vm.SelectAccount(sample);
+                    }
                 }
                 vm.ActivePage = page;
                 Dispatcher.UIThread.RunJobs();
+
+                var mainScroll = rootVisual.GetVisualDescendants()
+                    .OfType<ScrollViewer>()
+                    .FirstOrDefault(sv => sv.GetVisualAncestors().OfType<UserControl>().All(uc => uc.GetType().Namespace != "CocAutoplay.App.Views"));
+                if (mainScroll is not null)
+                    mainScroll.Offset = Vector.Zero;
 
                 ForceLayoutTree(rootVisual);
                 rootVisual.Measure(size);
@@ -162,6 +172,45 @@ internal static class Program
                 rtb.Save(outPath);
                 savedPaths.Add(outPath);
                 Console.WriteLine($"SHOT_META page={page} scaling={scaling:0.##} rootBounds={rootVisual.Bounds.Width:0}x{rootVisual.Bounds.Height:0} view={activeView?.GetType().Name ?? "none"} viewBounds={(activeView?.Bounds.Width ?? 0):0}x{(activeView?.Bounds.Height ?? 0):0} px={targetPixelSize.Width}x{targetPixelSize.Height}");
+
+                if (page == AppPage.AccountDetail && mainScroll is not null && activeView is not null)
+                {
+                    var rosterBorder = activeView.GetVisualDescendants()
+                        .OfType<Border>()
+                        .FirstOrDefault(b => string.Equals(b.Name, "RosterSection", StringComparison.Ordinal));
+                    var scrollContent = mainScroll.Content as Visual;
+                    if (rosterBorder is not null && scrollContent is not null)
+                    {
+                        var origin = rosterBorder.TranslatePoint(new Point(0, 0), scrollContent);
+                        if (origin is { } pt)
+                        {
+                            var maxScroll = Math.Max(0.0, mainScroll.Extent.Height - mainScroll.Viewport.Height);
+                            var targetY = Math.Clamp(pt.Y + 8.0, 0.0, maxScroll);
+                            var prevTransform = scrollContent.RenderTransform;
+                            var prevClip = mainScroll.ClipToBounds;
+                            try
+                            {
+                                mainScroll.ClipToBounds = true;
+                                scrollContent.RenderTransform = new Avalonia.Media.TranslateTransform(0, -targetY);
+                                scrollContent.InvalidateVisual();
+                                rootVisual.UpdateLayout();
+                                Dispatcher.UIThread.RunJobs();
+
+                                var rosterOutPath = Path.Combine(resolvedDir, "account_roster.png");
+                                using var rosterRtb = new RenderTargetBitmap(targetPixelSize, targetDpi);
+                                rosterRtb.Render(rootVisual);
+                                rosterRtb.Save(rosterOutPath);
+                                savedPaths.Add(rosterOutPath);
+                                Console.WriteLine($"SHOT_META page=AccountRoster scrollY={targetY:0} extent={mainScroll.Extent.Height:0} viewport={mainScroll.Viewport.Height:0} px={targetPixelSize.Width}x{targetPixelSize.Height}");
+                            }
+                            finally
+                            {
+                                scrollContent.RenderTransform = prevTransform;
+                                mainScroll.ClipToBounds = prevClip;
+                            }
+                        }
+                    }
+                }
             }
 
             Console.WriteLine($"SHOTS_OK count={savedPaths.Count} size={targetPixelSize.Width}x{targetPixelSize.Height} dir={resolvedDir}");

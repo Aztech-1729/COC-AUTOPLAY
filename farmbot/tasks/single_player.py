@@ -167,13 +167,18 @@ def _find_attack_button(game: Game, lines: list[tuple[Rect, str]]) -> Rect | Non
         green = ((hsv[..., 0] >= 35) & (hsv[..., 0] <= 85) & (hsv[..., 1] >= 80) & (hsv[..., 2] >= 120)).mean()
         if float(green) < 0.25:
             continue
-        # Ensure no gem icon sits on the Attack button.
+        # Ensure no gem icon sits on the Attack button (multi-scale so smaller screens stay safe).
         has_gem = False
         for gem in gem_images:
-            if patch.shape[0] >= gem.shape[0] and patch.shape[1] >= gem.shape[1]:
-                if float(cv2.matchTemplate(patch, gem, cv2.TM_CCOEFF_NORMED).max()) >= 0.78:
+            for scale in (0.45, 0.6, 0.75, 0.9, 1.0, 1.2):
+                scaled = gem if scale == 1.0 else cv2.resize(gem, None, fx=scale, fy=scale)
+                if patch.shape[0] < scaled.shape[0] or patch.shape[1] < scaled.shape[1]:
+                    continue
+                if float(cv2.matchTemplate(patch, scaled, cv2.TM_CCOEFF_NORMED).max()) >= 0.78:
                     has_gem = True
                     break
+            if has_gem:
+                break
         if has_gem:
             continue
         return rect

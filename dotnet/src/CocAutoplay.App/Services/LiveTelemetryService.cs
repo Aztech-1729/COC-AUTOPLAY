@@ -370,6 +370,16 @@ public static class LiveTelemetryService
             var todayElixir = todayBattles.Sum(static b => Math.Max(0L, b.ElixirGained));
             var todayDark = todayBattles.Sum(static b => Math.Max(0L, b.DarkGained));
 
+            long topHwnd = emu?.TopHwnd ?? 0;
+            long bindHwnd = emu?.BindHwnd ?? 0;
+            if (emu is { IsRunning: true })
+            {
+                (topHwnd, bindHwnd) = NativeWindowCapture.ResolveEmulatorHandles(
+                    emu.Pid, emu.VmPid, emu.Title, emu.TopHwnd, emu.BindHwnd);
+                if (emu.TopHwnd != 0 && topHwnd == 0)
+                    _lastLdPollTicks = 0; // Stale list2 handle; refresh ldconsole on the next poll.
+            }
+
             accountSnapshots.Add(new AccountLiveSnapshot(
                 FarmNumber: farmNum,
                 LdPlayerIndex: Math.Max(0, ldIdx),
@@ -378,8 +388,8 @@ public static class LiveTelemetryService
                 Serial: serial,
                 VmRunning: emu?.IsRunning ?? false,
                 VmPid: emu?.Pid ?? -1,
-                TopHwnd: emu?.TopHwnd ?? 0,
-                BindHwnd: emu?.BindHwnd ?? 0,
+                TopHwnd: topHwnd,
+                BindHwnd: bindHwnd,
                 Resolution: emu is { Width: > 0, Height: > 0 } ? $"{emu.Width}×{emu.Height}" : "860×672",
                 TownHall: th,
                 PlayerTag: tag,
