@@ -38,6 +38,7 @@ SAME_STAR = 10  # px: matches this close are the same star
 EARNED_LIGHT = 200  # an earned star's middle: this bright (HSV value)...
 EARNED_BRIGHTER = 1.6  # ...or this many times the darkest star's (the screen dimmed by a window opening)...
 EARNED_GREY = 40  # ...and this colourless (HSV saturation, 0-255)
+DIM_MIN_LIGHT = 50.0  # lowest Battle-text brightness (HSV value) trusted as a dim-screen reference
 MIDDLE = 3  # px around a star's centre read for its colour
 STARS = 5  # the strip's stars: fewer seen is a strip half covered (by a window, say): not read
 BATTLE_STARS = 3  # a battle wins this many stars at most
@@ -66,6 +67,20 @@ def _middle(screen: np.ndarray, x: int, y: int) -> tuple[float, float]:
         return 255.0, 0.0
     hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV).reshape(-1, 3).mean(axis=0)
     return float(hsv[1]), float(hsv[2])
+
+
+def _battle_light(screen: np.ndarray, battle) -> float | None:
+    """Brightness (HSV value, 0-255) of the Battle button's white word, used
+    to scale EARNED_LIGHT when a modal dims the whole village evenly."""
+    h, w = screen.shape[:2]
+    x0, x1 = max(battle.x - battle.w // 2, 0), min(battle.x + battle.w // 2, w)
+    y0, y1 = max(battle.y - battle.h // 2, 0), min(battle.y + battle.h // 2, h)
+    patch = screen[y0:y1, x0:x1]
+    if patch.size == 0:
+        return None
+    val = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)[..., 2]
+    light = float(np.percentile(val, 95))
+    return light if light >= DIM_MIN_LIGHT else None
 
 
 def read(game: Game) -> Stars | None:
@@ -99,7 +114,11 @@ def read(game: Game) -> Stars | None:
     screen = game._current()
     middles = [_middle(screen, s.x, s.y) for s in stars]
     darkest = min(v for _, v in middles)
-    earned = sum(1 for sat, v in middles if sat <= EARNED_GREY and (v >= EARNED_LIGHT or v >= EARNED_BRIGHTER * darkest))
+    ref_light = _battle_light(screen, battle)
+    # When all 5 stars are earned and a modal dims the screen (e.g. Confirm Exit at ~50%),
+    # ``v >= EARNED_BRIGHTER * darkest`` cannot fire because every star is dimmed equally.
+    earned_light = EARNED_LIGHT * min(1.0, ref_light / 255.0) if ref_light is not None else EARNED_LIGHT
+    earned = sum(1 for sat, v in middles if sat <= EARNED_GREY and (v >= earned_light or v >= EARNED_BRIGHTER * darkest))
     return Stars(earned, len(stars))
 
 

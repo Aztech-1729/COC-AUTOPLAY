@@ -91,6 +91,17 @@ TREASURY_CONFIRM_TIMEOUT = 3  # for "Collect Resources?"
 TREASURY_SETTLE = 1.5  # after its Okay
 
 
+def _chest_skip(game: Game, refresh: bool = False) -> Match | None:
+    """The chest room's Skip button (bottom right), or None."""
+    if refresh:
+        game.refresh()
+    if not game.has(T.CHEST_SKIP):
+        return None
+    w, h = game.size
+    return game.find(T.CHEST_SKIP, region=Rect(int(w * SKIP_AREA[0]), int(h * SKIP_AREA[1]),
+                                               w - int(w * SKIP_AREA[0]), h - int(h * SKIP_AREA[1])))
+
+
 def chest_room(game: Game, refresh: bool = False) -> tuple[Match, bool] | None:
     """The chest room's window picture (the chest is under it), its Skip
     button or the "Tap!" over its chest, whichever shows: ``(match,
@@ -102,12 +113,9 @@ def chest_room(game: Game, refresh: bool = False) -> tuple[Match, bool] | None:
         room = game.find(T.EVENT_CHEST)
         if room is not None:
             return room, True
-    if game.has(T.CHEST_SKIP):
-        w, h = game.size
-        skip = game.find(T.CHEST_SKIP, region=Rect(int(w * SKIP_AREA[0]), int(h * SKIP_AREA[1]),
-                                                   w - int(w * SKIP_AREA[0]), h - int(h * SKIP_AREA[1])))
-        if skip is not None:
-            return skip, False
+    skip = _chest_skip(game)
+    if skip is not None:
+        return skip, False
     if game.has(T.CHEST_TAP):
         w, h = game.size
         tap = game.find(T.CHEST_TAP, region=Rect(int(w * TAP_AREA[0]), int(h * TAP_AREA[1]),
@@ -166,10 +174,11 @@ def open_event_chests(game: Game, limit: int = 3) -> int:
             if game.find(T.CONTINUE):
                 break
         if not game.find(T.CONTINUE) and not game.wait_for(T.CONTINUE, timeout=CHEST_CONTINUE_WAIT):
-            skip = chest_room(game, refresh=True)
-            if skip is not None and skip[0].name.startswith(T.CHEST_SKIP):
+            # Look for Skip directly: chest_room() prefers EVENT_CHEST, which hides Skip.
+            skip = _chest_skip(game, refresh=True)
+            if skip is not None and not disconnected(game):
                 log.info("The chest didn't open with taps: pressing Skip")
-                game.tap(skip[0].x, skip[0].y)
+                game.tap(skip.x, skip.y)
                 game.wait(CHEST_SKIP_SETTLE)
         if not game.click_when_visible(T.CONTINUE, timeout=CHEST_SKIP_CONTINUE):
             log.info("No Continue button after the chest")

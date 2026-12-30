@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta, timezone  # noqa: F401 (re-expor
 from pathlib import Path
 from collections.abc import Callable
 
-from farmbot import (accounts, army, armydata, diag, display, gamedata, history, human, imagefile, instances, language, screens,
+from farmbot import (accounts, army, armydata, diag, display, gamedata, history, human, imagefile, instances, language, planner, screens,
                      starbonus, strategies, townhall, tracker, upgradable, wakeup)  # noqa: F401
 from farmbot.timings import Timings
 from farmbot.notify import Notifier
@@ -1400,6 +1400,64 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             maxes.pop("dark", None)
         return maxes
 
+    def _log_goal_plan(self, before: Loot | None) -> planner.LootPlan | None:
+        """Read-only diagnostic summary from ``farmbot.planner``; never mutates config/TOML."""
+        if before is None:
+            return None
+        maxes = self._storage_sizes("home")
+        if not maxes:
+            return None
+        cfg = self.config
+        storage = planner.StorageState(
+            gold=before.gold,
+            elixir=before.elixir,
+            dark=before.dark,
+            gold_max=maxes.get("gold", 0),
+            elixir_max=maxes.get("elixir", 0),
+            dark_max=maxes.get("dark", 0),
+        )
+        v = self.village
+        total_builders = 5
+        active_upgrades = 0
+        soonest: int | None = None
+        if v is not None:
+            from farmbot import advice
+
+            now_ts = self._now().timestamp()
+            if getattr(v, "builders", 0):
+                total_builders = int(v.builders)
+            active_upgrades = advice.builders_busy(v, now_ts)
+            free_in = advice.builder_free_in(v, now_ts)
+            soonest = int(free_in) if free_in is not None else None
+        hero_only = bool(cfg.upgrade.enabled and cfg.upgrade.heroes and not cfg.upgrade.buildings)
+        next_hero_dark_cost = int(getattr(cfg.upgrade, "start_dark", 0) or 0)
+        reserve_gold = round(cfg.walls.keep_gold * storage.gold_max) if storage.gold_max > 0 else 1_500_000
+        reserve_elixir = round(cfg.walls.keep_elixir * storage.elixir_max) if storage.elixir_max > 0 else 1_500_000
+        plan = planner.plan_account_loot(
+            storage,
+            hero_only=hero_only,
+            total_builders=total_builders,
+            active_upgrades=active_upgrades,
+            soonest_timer_seconds=soonest,
+            base_min_gold=cfg.search.min_gold,
+            base_min_elixir=cfg.search.min_elixir,
+            base_min_dark=cfg.search.min_dark,
+            next_hero_dark_cost=next_hero_dark_cost,
+            reserve_gold=reserve_gold,
+            reserve_elixir=reserve_elixir,
+        )
+        hero_deficit = max(0, next_hero_dark_cost - before.dark) if next_hero_dark_cost > 0 else 0
+        log.info(
+            "Goal plan: focus=%s hero_deficit=%s wall_dump=(gold=%s, elixir=%s) pause=%s reason=%s",
+            plan.focus_resource,
+            f"{hero_deficit:,}",
+            f"{plan.wall_dump_gold:,}",
+            f"{plan.wall_dump_elixir:,}",
+            plan.should_pause_raids,
+            plan.reason,
+        )
+        return plan
+
     def _star_bonus_due(self) -> starbonus.Stars | None:
         """The day's Star Bonus stars, when some are still to earn and the
         bot is set to earn them: the next battle is then fought for stars."""
@@ -2555,6 +2613,8 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         self._extra(self.war_attacks)  # before farming: the clan's war comes first
         self._extra(self.ranked_attacks)  # ...then the day's ranked attacks
         before = self.read_resources()
+        if os.environ.get("COCFARM_LOG_GOAL_PLAN") == "1":
+            self._log_goal_plan(before)
         if self._rest_for_town_hall(before):
             return False
         # Attacking off (donating, collecting): full storages or a target reached
