@@ -32,17 +32,21 @@ Built on **C# `.NET 10` + `Avalonia 11`** under [`dotnet/`](dotnet/CocAutoplay.s
 
 ![Forged Clash Pro — Overview Dashboard](readme/dotnet_dashboard.png)
 
-| Live 2×2 Video Wall (`PrintWindow` Mirror) | Account Detail (Town Hall 1–19 & Extras) |
+| Live 2×2 Video Wall (`PrintWindow` Mirror) | Account Profile & Real Heroes (`TH 1–19`) |
 |---|---|
-| ![Forged Clash Pro — Live 2x2 Video Wall](readme/dotnet_live.png) | ![Forged Clash Pro — Account Detail View](readme/dotnet_account_detail.png) |
+| ![Forged Clash Pro — Live 2x2 Video Wall](readme/dotnet_live.png) | ![Forged Clash Pro — Account Profile & Heroes](readme/dotnet_account_detail.png) |
 
-| Farms, Scheduler & Issue Diagnostics | Upgrades, Live Timers & Helpers |
+| Real Character Roster (198 Troops, Spells, Sieges & Equipment) | Farms, Scheduler & Issue Diagnostics |
 |---|---|
-| ![Forged Clash Pro — Farms & Scheduler](readme/dotnet_farms.png) | ![Forged Clash Pro — Upgrades & Timers](readme/dotnet_upgrades.png) |
+| ![Forged Clash Pro — Real Character Roster](readme/dotnet_account_roster.png) | ![Forged Clash Pro — Farms & Scheduler](readme/dotnet_farms.png) |
 
-| Multi-DB History & Live Console | Settings & Engine Controls |
+| Upgrades, Live Timers & Helpers | Multi-DB History & Live Console |
 |---|---|
-| ![Forged Clash Pro — Multi-DB History](readme/dotnet_history.png) | ![Forged Clash Pro — Settings](readme/dotnet_settings.png) |
+| ![Forged Clash Pro — Upgrades & Timers](readme/dotnet_upgrades.png) | ![Forged Clash Pro — Multi-DB History](readme/dotnet_history.png) |
+
+| Settings & Engine Controls | |
+|---|---|
+| ![Forged Clash Pro — Settings](readme/dotnet_settings.png) | |
 
 ---
 
@@ -112,7 +116,7 @@ Built on **C# `.NET 10` + `Avalonia 11`** under [`dotnet/`](dotnet/CocAutoplay.s
 | **`HistoryStore.RecordBattle` (`n=500`)** | `4,944 B/op` (`0.102 ms`) | **`3,168 B/op` (`0.099 ms`)** | **`-35.9%` alloc** · prepared WAL `INSERT` |
 | **`HistoryStore.RecallHistory` (`n=100`, 25 hits)** | `0.630 ms` (`16,823 B/op`) | **`0.539 ms` (`12,979 B/op`)** | **`-14.4%` faster** · `-22.8%` alloc |
 | **Runtime / Publish Footprint** | `1,139 MB` (`.venv`) | **`141.7 MB`** *(full publish)* | **`8×` smaller** |
-| **Automated Tests** | **`2,682 passed, 516 skipped, 0 failed`** *(`pytest -n 4`)* | **`397 passed, 0 failed`** *(`xUnit`, `net10.0`, `5 s`)* | **`0` warnings / `0` errors** |
+| **Automated Tests** | **`2,682+ passed, 0 failed`** *(`pytest -n 4`, +44 P1/P2 audit suite)* | **`414 passed, 0 failed`** *(`xUnit`, `net10.0`, `3 s`)* | **`0` warnings / `0` errors** |
 
 *(FP16 conversion on `1.40 MB` FP32 `v5_640.onnx` offers poor ROI under DirectML because small YOLO models are dispatch-bound rather than VRAM-bandwidth-bound. Use tight `region` ROIs for sub-millisecond `TemplateMatcher.Find` lookups.)*
 
@@ -218,7 +222,7 @@ farmbot mcp                  # Start the local MCP stdio server
 ## Repository Hygiene & Testing
 
 ```powershell
-# C# .NET 10 (397 passed, 0 failed across Core, Adb, Vision, Engine, App)
+# C# .NET 10 (414 passed, 0 failed across Core, Adb, Vision, Engine, App)
 dotnet build dotnet\CocAutoplay.sln -c Release
 dotnet test dotnet\CocAutoplay.sln --no-build -c Release
 
