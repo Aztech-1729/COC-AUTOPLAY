@@ -120,12 +120,22 @@ internal static class Program
                 (AppPage.Farms, "farms.png"),
                 (AppPage.History, "history.png"),
                 (AppPage.Upgrades, "upgrades.png"),
-                (AppPage.Settings, "settings.png")
+                (AppPage.Settings, "settings.png"),
+                (AppPage.AccountDetail, "account_detail.png")
             };
 
             var savedPaths = new List<string>(pages.Length);
             foreach (var (page, fileName) in pages)
             {
+                if (page == AppPage.AccountDetail && vm.SelectedAccountTile is null)
+                {
+                    var sample = vm.LiveAccounts
+                        .OrderByDescending(static a => a.ActiveUpgradeRows.Count)
+                        .ThenByDescending(static a => a.TotalAttacks)
+                        .FirstOrDefault();
+                    if (sample is not null)
+                        vm.SelectAccount(sample);
+                }
                 vm.ActivePage = page;
                 Dispatcher.UIThread.RunJobs();
 

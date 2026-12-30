@@ -137,6 +137,38 @@
       <Setter Property="Foreground" Value="#EDE8E0" />
     </Style>
 
+    <!-- Sidebar Account Quick-Select Row Button -->
+    <Style Selector="Button.rail-account">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#D4C9BC" />
+      <Setter Property="BorderThickness" Value="2.5,0,0,0" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="0,4,4,0" />
+      <Setter Property="Padding" Value="12,5,8,5" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.12" />
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.12" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.rail-account:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1B1815" />
+      <Setter Property="Foreground" Value="#EDE8E0" />
+    </Style>
+    <Style Selector="Button.rail-account.active">
+      <Setter Property="Background" Value="#1F1B16" />
+      <Setter Property="BorderBrush" Value="#E0AC3A" />
+      <Setter Property="Foreground" Value="#EDE8E0" />
+    </Style>
+    <Style Selector="Button.rail-account.active /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1F1B16" />
+      <Setter Property="Foreground" Value="#EDE8E0" />
+    </Style>
+
     <!-- Primary Brass Action Button -->
     <Style Selector="Button.cta-primary">
       <Setter Property="Background" Value="{StaticResource PrimaryCtaBrush}" />

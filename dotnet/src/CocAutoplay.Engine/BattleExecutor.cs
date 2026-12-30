@@ -48,7 +48,14 @@ public sealed record BattleHooks(
     TimeSpan? ActionDelay = null,
     TimeSpan? WaveDelay = null,
     TimeSpan? SpellDelay = null,
-    int? MaxPollIterations = null);
+    int? MaxPollIterations = null)
+{
+    /// <summary>
+    /// Optional ONNX card detector used by <see cref="CardBarSlotMapper"/> when
+    /// <see cref="DiscoverCardsAsync"/> is not overridden.
+    /// </summary>
+    public OnnxDetector? CardDetector { get; init; }
+}
 
 /// <summary>
 /// End-to-end live battle execution layer reusing <see cref="GameSession"/>,
@@ -70,14 +77,129 @@ public static class BattleExecutor
     private const double EndBattleLootShare = 0.85;
     private const double EndBattlePollFactor = 0.55;
 
-    // Canonical 860x672 loot bar and Return Home ROIs used by default template/glyph readers.
+    private sealed record TemplateAliasRule(
+        string[] Primary,
+        string[] DirectoryFallbacks,
+        string[] LegacyFallbacks);
+
+    private static readonly Dictionary<string, TemplateAliasRule> ButtonAliasRules =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["return_home"] = new(
+                ["buttons/return_home/return_home", "buttons/return_home/claim_reward"],
+                ["buttons/return_home"],
+                ["battle/return_home"]),
+            ["buttons/return_home"] = new(
+                ["buttons/return_home/return_home", "buttons/return_home/claim_reward"],
+                ["buttons/return_home"],
+                ["battle/return_home"]),
+            ["battle/return_home"] = new(
+                ["buttons/return_home/return_home", "buttons/return_home/claim_reward"],
+                ["buttons/return_home"],
+                ["battle/return_home"]),
+            ["battle_end"] = new(
+                ["buttons/return_home/return_home", "buttons/return_home/claim_reward"],
+                ["buttons/return_home"],
+                ["battle/return_home", "battle/end"]),
+            ["battle/end"] = new(
+                ["buttons/return_home/return_home", "buttons/return_home/claim_reward"],
+                ["buttons/return_home"],
+                ["battle/return_home", "battle/end"]),
+            ["lockout_return_home"] = new(
+                ["buttons/lockout_return_home"],
+                [],
+                ["buttons/return_home/return_home", "buttons/return_home"]),
+            ["buttons/lockout_return_home"] = new(
+                ["buttons/lockout_return_home"],
+                [],
+                ["buttons/return_home/return_home", "buttons/return_home"]),
+            ["end_battle"] = new(
+                ["buttons/end_battle/end_battle_860x672", "buttons/end_battle/end_battle", "buttons/end_battle/surrender"],
+                ["buttons/end_battle"],
+                ["buttons/surrender"]),
+            ["buttons/end_battle"] = new(
+                ["buttons/end_battle/end_battle_860x672", "buttons/end_battle/end_battle", "buttons/end_battle/surrender"],
+                ["buttons/end_battle"],
+                ["buttons/surrender"]),
+            ["surrender"] = new(
+                ["buttons/end_battle/surrender", "buttons/end_battle/end_battle_860x672", "buttons/end_battle/end_battle"],
+                ["buttons/end_battle"],
+                ["buttons/surrender"]),
+            ["buttons/surrender"] = new(
+                ["buttons/end_battle/surrender", "buttons/end_battle/end_battle_860x672", "buttons/end_battle/end_battle"],
+                ["buttons/end_battle"],
+                ["buttons/surrender"]),
+            ["okay"] = new(
+                ["buttons/okay/large", "buttons/okay/small"],
+                ["buttons/okay"],
+                []),
+            ["buttons/okay"] = new(
+                ["buttons/okay/large", "buttons/okay/small"],
+                ["buttons/okay"],
+                []),
+            ["surrender_ok"] = new(
+                ["buttons/okay/large", "buttons/okay/small"],
+                ["buttons/okay"],
+                ["buttons/confirm"]),
+            ["confirm"] = new(["buttons/confirm"], [], []),
+            ["buttons/confirm"] = new(["buttons/confirm"], [], []),
+            ["attack"] = new(["buttons/attack"], [], []),
+            ["army_attack"] = new(["buttons/attack"], [], []),
+            ["buttons/attack"] = new(["buttons/attack"], [], []),
+            ["battle"] = new(
+                ["buttons/battle/battle", "buttons/battle/battle_sword"],
+                ["buttons/battle"],
+                []),
+            ["buttons/battle"] = new(
+                ["buttons/battle/battle", "buttons/battle/battle_sword"],
+                ["buttons/battle"],
+                []),
+            ["next"] = new(["buttons/next"], [], []),
+            ["buttons/next"] = new(["buttons/next"], [], []),
+            ["find_match"] = new(["buttons/find_match"], [], []),
+            ["buttons/find_match"] = new(["buttons/find_match"], [], []),
+            ["chest_skip"] = new(["buttons/chest_skip"], [], []),
+            ["buttons/chest_skip"] = new(["buttons/chest_skip"], [], []),
+            ["chest_tap"] = new(["buttons/chest_tap"], [], []),
+            ["buttons/chest_tap"] = new(["buttons/chest_tap"], [], []),
+            ["event_chest"] = new(["buttons/event_chest"], [], []),
+            ["buttons/event_chest"] = new(["buttons/event_chest"], [], []),
+            ["continue"] = new(["buttons/continue"], [], []),
+            ["buttons/continue"] = new(["buttons/continue"], [], []),
+            ["pick_reward"] = new(["buttons/pick_reward"], [], []),
+            ["buttons/pick_reward"] = new(["buttons/pick_reward"], [], []),
+            ["star_bonus_claim"] = new(["buttons/star_bonus_claim"], [], []),
+            ["buttons/star_bonus_claim"] = new(["buttons/star_bonus_claim"], [], []),
+            ["daily_reward_claim"] = new(["buttons/daily_reward_claim"], [], []),
+            ["buttons/daily_reward_claim"] = new(["buttons/daily_reward_claim"], [], []),
+            ["unable_to_attack"] = new(["buttons/unable_to_attack"], [], []),
+            ["buttons/unable_to_attack"] = new(["buttons/unable_to_attack"], [], []),
+            ["layout_obstructed"] = new(["buttons/layout_obstructed"], [], []),
+            ["buttons/layout_obstructed"] = new(["buttons/layout_obstructed"], [], []),
+            ["obstructed_attack"] = new(["buttons/obstructed_attack"], [], []),
+            ["buttons/obstructed_attack"] = new(["buttons/obstructed_attack"], [], []),
+            ["speed_1x"] = new(["buttons/speed_1x"], [], []),
+            ["buttons/speed_1x"] = new(["buttons/speed_1x"], [], []),
+            ["speed_4x"] = new(["buttons/speed_4x"], [], []),
+            ["buttons/speed_4x"] = new(["buttons/speed_4x"], [], []),
+            ["try_again"] = new(["buttons/try_again"], [], []),
+            ["buttons/try_again"] = new(["buttons/try_again"], [], []),
+            ["reload"] = new(["buttons/reload"], [], []),
+            ["buttons/reload"] = new(["buttons/reload"], [], []),
+            ["new_content"] = new(["buttons/new_content"], [], []),
+            ["buttons/new_content"] = new(["buttons/new_content"], [], []),
+            ["new_content_refresh"] = new(["buttons/new_content_refresh"], [], []),
+            ["buttons/new_content_refresh"] = new(["buttons/new_content_refresh"], [], []),
+        };
+
+    // Canonical 860x672 loot bar and battle action aliases backed by real templates/buttons/ entries.
     private static readonly Rect GoldLootRoi = new(40, 56, 130, 26);
     private static readonly Rect ElixirLootRoi = new(40, 86, 130, 26);
     private static readonly Rect DarkLootRoi = new(40, 116, 110, 24);
-    private static readonly string[] ReturnHomeEndTemplates = ["buttons/return_home", "battle/return_home", "battle/end"];
-    private static readonly string[] SurrenderTemplates = ["buttons/end_battle", "buttons/surrender"];
-    private static readonly string[] ConfirmTemplates = ["buttons/okay", "buttons/confirm"];
-    private static readonly string[] ReturnHomeTemplates = ["buttons/return_home", "battle/return_home"];
+    private static readonly string[] ReturnHomeEndTemplates = ["battle_end", "return_home"];
+    private static readonly string[] SurrenderTemplates = ["end_battle", "surrender"];
+    private static readonly string[] ConfirmTemplates = ["okay", "confirm"];
+    private static readonly string[] ReturnHomeTemplates = ["return_home", "lockout_return_home"];
     private static readonly Func<TimeSpan, CancellationToken, Task> DefaultDelayAsync =
         static (span, token) => span <= TimeSpan.Zero ? Task.CompletedTask : Task.Delay(span, token);
     private static readonly Dictionary<string, double> EmptyCornerScores =
@@ -90,6 +212,132 @@ public static class BattleExecutor
         };
     private const int DefaultReturnHomeX = 430;
     private const int DefaultReturnHomeY = 580;
+
+    /// <summary>
+    /// Expands a logical button alias (e.g. <c>"lockout_return_home"</c>, <c>"confirm"</c>,
+    /// <c>"attack"</c>, <c>"next"</c>, <c>"find_match"</c>, <c>"chest_skip"</c>, <c>"chest_tap"</c>)
+    /// or legacy template path onto real <c>templates/buttons/</c> paths while retaining
+    /// backward-compatible fallbacks for unit tests.
+    /// </summary>
+    public static IReadOnlyList<string> ResolveTemplateAliases(string nameOrAlias)
+    {
+        string normalized = NormalizeTemplateKey(nameOrAlias);
+        if (normalized.Length == 0)
+        {
+            return [];
+        }
+
+        if (!ButtonAliasRules.TryGetValue(normalized, out TemplateAliasRule? rule))
+        {
+            return [normalized];
+        }
+
+        List<string> expanded = new(rule.Primary.Length + rule.DirectoryFallbacks.Length + rule.LegacyFallbacks.Length);
+        AddUnique(expanded, rule.Primary);
+        AddUnique(expanded, rule.DirectoryFallbacks);
+        AddUnique(expanded, rule.LegacyFallbacks);
+        return expanded;
+    }
+
+    /// <summary>
+    /// Resolves aliases against <paramref name="templates"/> and returns only the ordered
+    /// template names that actually exist on disk. Directory fallbacks are appended only
+    /// when none of a rule's exact primary files exist (avoiding false hits such as
+    /// <c>buttons/return_home/war_map.png</c> during live multiplayer battle polling).
+    /// </summary>
+    public static IReadOnlyList<string> ResolveExistingTemplates(
+        TemplateMatcher? templates,
+        IEnumerable<string> namesOrAliases)
+    {
+        ArgumentNullException.ThrowIfNull(namesOrAliases);
+        if (templates is null)
+        {
+            return [];
+        }
+
+        List<string> resolved = [];
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+
+        foreach (string raw in namesOrAliases)
+        {
+            string normalized = NormalizeTemplateKey(raw);
+            if (normalized.Length == 0)
+            {
+                continue;
+            }
+
+            if (!ButtonAliasRules.TryGetValue(normalized, out TemplateAliasRule? rule))
+            {
+                if (seen.Add(normalized) && templates.HasTemplate(normalized))
+                {
+                    resolved.Add(normalized);
+                }
+                continue;
+            }
+
+            bool matchedPrimary = false;
+            for (int i = 0; i < rule.Primary.Length; i++)
+            {
+                string candidate = rule.Primary[i];
+                if (templates.HasTemplate(candidate))
+                {
+                    matchedPrimary = true;
+                    if (seen.Add(candidate))
+                    {
+                        resolved.Add(candidate);
+                    }
+                }
+            }
+
+            if (!matchedPrimary)
+            {
+                for (int i = 0; i < rule.DirectoryFallbacks.Length; i++)
+                {
+                    string dirCandidate = rule.DirectoryFallbacks[i];
+                    if (seen.Add(dirCandidate) && templates.HasTemplate(dirCandidate))
+                    {
+                        resolved.Add(dirCandidate);
+                    }
+                }
+            }
+
+            for (int i = 0; i < rule.LegacyFallbacks.Length; i++)
+            {
+                string legacy = rule.LegacyFallbacks[i];
+                if (seen.Add(legacy) && templates.HasTemplate(legacy))
+                {
+                    resolved.Add(legacy);
+                }
+            }
+        }
+
+        return resolved;
+    }
+
+    /// <summary>
+    /// Finds the highest-scoring matching button after alias resolution against real
+    /// <c>templates/buttons/</c> entries, returning <c>null</c> if none exist or match.
+    /// </summary>
+    public static TemplateMatch? FindBestButton(
+        TemplateMatcher? templates,
+        Mat screen,
+        IEnumerable<string> namesOrAliases,
+        double threshold = 0.80,
+        Rect? region = null)
+    {
+        ArgumentNullException.ThrowIfNull(screen);
+        ArgumentNullException.ThrowIfNull(namesOrAliases);
+
+        if (templates is null || screen.Empty())
+        {
+            return null;
+        }
+
+        IReadOnlyList<string> candidates = ResolveExistingTemplates(templates, namesOrAliases);
+        return candidates.Count == 0
+            ? null
+            : templates.FindBest(screen, candidates, threshold: threshold, region: region);
+    }
 
     /// <summary>
     /// Computes an adaptive battle poll delay anchored on <paramref name="baseInterval"/>:
@@ -154,7 +402,7 @@ public static class BattleExecutor
         var captureFrame = h.CaptureFrameAsync ?? session.ReadFrameAsync;
         var tap = h.TapAsync ?? session.TapAsync;
         var delay = h.DelayAsync ?? DefaultDelayAsync;
-        var discoverCards = h.DiscoverCardsAsync ?? ((frame, token) => DefaultDiscoverCardsAsync(frame, h.Templates, token));
+        var discoverCards = h.DiscoverCardsAsync ?? ((frame, token) => DefaultDiscoverCardsAsync(frame, h.Templates, h.CardDetector, token));
         var pollBattle = h.PollBattleAsync ?? ((frame, last, token) => DefaultPollBattleAsync(frame, last, h.Templates, h.LootGlyphs, token));
         // Defense in depth: never even bind a surrender delegate when fullNoSurrender is active.
         Func<CancellationToken, Task<bool>>? clickSurrender = fullNoSurrender
@@ -463,45 +711,28 @@ public static class BattleExecutor
     private static Task<IReadOnlyList<BattleCardSlot>> DefaultDiscoverCardsAsync(
         byte[]? scoutFrame,
         TemplateMatcher? templates,
+        OnnxDetector? cardDetector,
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var slots = new List<BattleCardSlot>();
 
-        if (templates is not null && scoutFrame is { Length: > 0 })
+        if (scoutFrame is { Length: > 0 } && (templates is not null || cardDetector is not null))
         {
-            using var screen = Cv2.ImDecode(scoutFrame, ImreadModes.Color);
-            if (!screen.Empty())
+            try
             {
-                var cardBar = new Rect(0, Math.Max(0, screen.Rows - 110), screen.Cols, Math.Min(110, screen.Rows));
-                TryAddCardTemplate(templates, screen, cardBar, "cards/troop", "troop", slots);
-                TryAddCardTemplate(templates, screen, cardBar, "cards/siege", "siege", slots);
-                TryAddCardTemplate(templates, screen, cardBar, "cards/hero", "hero", slots);
-                TryAddCardTemplate(templates, screen, cardBar, "cards/cc", "cc", slots);
-                TryAddCardTemplate(templates, screen, cardBar, "cards/spell", "spell", slots);
+                using var screen = Cv2.ImDecode(scoutFrame, ImreadModes.Color);
+                if (!screen.Empty())
+                {
+                    return Task.FromResult(CardBarSlotMapper.DiscoverCardSlots(screen, templates, cardDetector));
+                }
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // Fall back cleanly to default troop slot on invalid frame bytes.
             }
         }
 
-        if (slots.Count == 0)
-        {
-            slots.Add(new BattleCardSlot("troop", 110, 622, 1, "default_troop"));
-        }
-
-        return Task.FromResult<IReadOnlyList<BattleCardSlot>>(slots);
-    }
-
-    private static void TryAddCardTemplate(
-        TemplateMatcher templates,
-        Mat screen,
-        Rect cardBar,
-        string templateName,
-        string kind,
-        List<BattleCardSlot> slots)
-    {
-        foreach (var hit in templates.FindAll(screen, templateName, threshold: 0.78, region: cardBar, maxMatches: 8))
-        {
-            slots.Add(new BattleCardSlot(kind, hit.X, hit.Y, 1, hit.Name));
-        }
+        return Task.FromResult<IReadOnlyList<BattleCardSlot>>([CardBarSlotMapper.ComputeFallbackTroopSlot()]);
     }
 
     private static Task<BattlePollState> DefaultPollBattleAsync(
@@ -523,7 +754,7 @@ public static class BattleExecutor
             return Task.FromResult(new BattlePollState(false, lastRemaining));
         }
 
-        bool ended = templates?.FindBest(mat, ReturnHomeEndTemplates, threshold: 0.80) is not null;
+        bool ended = FindBestButton(templates, mat, ReturnHomeEndTemplates, threshold: 0.80) is not null;
         var remaining = lastRemaining;
 
         if (!ended && lootGlyphs is { Count: > 0 })
@@ -579,7 +810,7 @@ public static class BattleExecutor
             {
                 return false;
             }
-            var endBtn = templates.FindBest(screen, SurrenderTemplates, threshold: 0.80);
+            var endBtn = FindBestButton(templates, screen, SurrenderTemplates, threshold: 0.80);
             if (endBtn is null)
             {
                 return false;
@@ -594,7 +825,7 @@ public static class BattleExecutor
             using var confirmMat = Cv2.ImDecode(confirmFrame, ImreadModes.Color);
             var okBtn = confirmMat.Empty()
                 ? null
-                : templates.FindBest(confirmMat, ConfirmTemplates, threshold: 0.80);
+                : FindBestButton(templates, confirmMat, ConfirmTemplates, threshold: 0.80);
             if (okBtn is not null)
             {
                 await tap(okBtn.Value.X, okBtn.Value.Y, ct).ConfigureAwait(false);
@@ -618,7 +849,7 @@ public static class BattleExecutor
                 using var screen = Cv2.ImDecode(frame, ImreadModes.Color);
                 var btn = screen.Empty()
                     ? null
-                    : templates.FindBest(screen, ReturnHomeTemplates, threshold: 0.80);
+                    : FindBestButton(templates, screen, ReturnHomeTemplates, threshold: 0.80);
                 if (btn is not null)
                 {
                     await tap(btn.Value.X, btn.Value.Y, ct).ConfigureAwait(false);
@@ -746,6 +977,34 @@ public static class BattleExecutor
     {
         ct.ThrowIfCancellationRequested();
         session.Watcher.ThrowIfInterrupted();
+    }
+
+    private static string NormalizeTemplateKey(string? nameOrAlias)
+    {
+        if (string.IsNullOrWhiteSpace(nameOrAlias))
+        {
+            return string.Empty;
+        }
+
+        string normalized = nameOrAlias.Trim().Replace('\\', '/').TrimStart('/');
+        if (normalized.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+        {
+            normalized = normalized[..^4];
+        }
+
+        return normalized;
+    }
+
+    private static void AddUnique(List<string> target, string[] items)
+    {
+        for (int i = 0; i < items.Length; i++)
+        {
+            string item = items[i];
+            if (!target.Contains(item, StringComparer.OrdinalIgnoreCase))
+            {
+                target.Add(item);
+            }
+        }
     }
 
     private static double MonotonicSeconds() =>

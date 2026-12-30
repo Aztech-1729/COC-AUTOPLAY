@@ -9,7 +9,8 @@ public enum AppPage
     Farms,
     History,
     Upgrades,
-    Settings
+    Settings,
+    AccountDetail
 }
 
 public sealed class FarmCardViewModel : ViewModelBase

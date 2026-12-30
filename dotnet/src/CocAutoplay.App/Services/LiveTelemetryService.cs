@@ -76,7 +76,12 @@ public sealed record AccountLiveSnapshot(
     long TodayElixirGained,
     long TodayDarkGained,
     int TotalStars,
-    CsvBattleEntry? LatestBattle);
+    CsvBattleEntry? LatestBattle,
+    IReadOnlyList<CsvBattleEntry> RecentBattles,
+    bool HasConfigSnapshot = false,
+    bool UpgradeEnabled = false,
+    bool HeroOnlyConfig = false,
+    int SearchMinDark = 0);
 
 public sealed record DiagnosticIssueInfo(
     string Severity,
@@ -139,6 +144,7 @@ public static class LiveTelemetryService
     private static readonly ConcurrentDictionary<string, (long Len, DateTime Mtime, List<CsvBattleEntry> Rows)> CsvCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, (long Len, DateTime Mtime, int Th, string Tag, DateTimeOffset? ExportUtc, int Timers, List<HeroStatusInfo> Heroes, List<ActiveUpgradeInfo> Upgrades)> VillageCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, (long Len, DateTime Mtime, int Th, string Date, List<string> Names)> UpgradableCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (long Len, DateTime Mtime, bool UpgradeEnabled, bool HeroOnly, int MinDark)> ConfigCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Lazy<Dictionary<int, string>> EntityNames = new(LoadEntityNames);
 
     private static Dictionary<int, string> LoadEntityNames()
@@ -315,10 +321,12 @@ public static class LiveTelemetryService
 
             var (th, tag, exportUtc, activeTimers, heroes, activeUpgrades) = ReadVillageJson(workspaceRoot, instDir, card.Name);
             var (upTh, upDate, upNames) = ReadUpgradableJson(workspaceRoot, instDir, card.Name);
+            var (hasCfg, upgradeEnabled, heroOnlyCfg, minDark) = ReadAccountConfig(workspaceRoot, instDir, card.Name);
             if (th <= 0 && upTh > 0)
                 th = upTh;
 
             var latest = battles.Count > 0 ? battles[0] : null;
+            var recentBattles = battles.Count > 12 ? battles.GetRange(0, 12) : battles;
             var todayBattles = battles.Where(b => b.Timestamp.LocalDateTime.Date == todayDate).ToList();
             var last20 = battles.Take(20).ToList();
             var last10 = battles.Take(10).ToList();
@@ -366,7 +374,12 @@ public static class LiveTelemetryService
                 TodayElixirGained: todayElixir,
                 TodayDarkGained: todayDark,
                 TotalStars: battles.Sum(static b => b.Stars),
-                LatestBattle: latest));
+                LatestBattle: latest,
+                RecentBattles: recentBattles,
+                HasConfigSnapshot: hasCfg,
+                UpgradeEnabled: upgradeEnabled,
+                HeroOnlyConfig: heroOnlyCfg,
+                SearchMinDark: minDark));
         }
 
         var sortedBattles = allBattles.OrderByDescending(static b => b.Timestamp).ToList();
@@ -906,6 +919,48 @@ public static class LiveTelemetryService
         }
 
         return (0, string.Empty, []);
+    }
+
+    private static (bool HasConfig, bool UpgradeEnabled, bool HeroOnly, int MinDark) ReadAccountConfig(
+        string? workspaceRoot,
+        string instDir,
+        string accountName)
+    {
+        var candidates = new List<string>(2);
+        if (!string.IsNullOrWhiteSpace(instDir))
+            candidates.Add(Path.Combine(instDir, "farmbot.toml"));
+        if (!string.IsNullOrWhiteSpace(workspaceRoot))
+            candidates.Add(Path.Combine(workspaceRoot, "profiles", $"{accountName}.toml"));
+
+        foreach (var path in candidates)
+        {
+            if (!File.Exists(path))
+                continue;
+
+            try
+            {
+                var fi = new FileInfo(path);
+                if (ConfigCache.TryGetValue(path, out var cached) &&
+                    cached.Len == fi.Length && cached.Mtime == fi.LastWriteTimeUtc)
+                {
+                    return (true, cached.UpgradeEnabled, cached.HeroOnly, cached.MinDark);
+                }
+
+                if (!ProfileLoader.TryLoadFromFile(path, out var profile) || profile is null)
+                    continue;
+
+                var up = profile.EffectiveUpgrade;
+                var minDark = profile.EffectiveSearch.MinDark;
+                ConfigCache[path] = (fi.Length, fi.LastWriteTimeUtc, up.Enabled, up.IsHeroOnly, minDark);
+                return (true, up.Enabled, up.IsHeroOnly, minDark);
+            }
+            catch
+            {
+                // Ignore malformed or mid-write TOML.
+            }
+        }
+
+        return (false, false, false, 0);
     }
 
     private static long ParseLong(string raw) =>
