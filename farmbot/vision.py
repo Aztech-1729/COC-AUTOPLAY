@@ -162,10 +162,20 @@ COARSE_MIN = 14  # px: a picture's smaller side for the coarse look
 COARSE_DROP = 0.2
 COARSE_PAD = 3  # px around a coarse spot (full size) searched again in full
 COARSE_MAX_SPOTS = 150  # more than this near: match in full (each spot is a tiny match, so many are still quicker)
+QUARTER_MIN = 64  # px: smaller side for 1/4-size pre-filter (keeps >= 16 px quarter template)
+QUARTER_THRESHOLD = 0.85  # only apply quarter pre-filter when threshold >= 0.85
+QUARTER_DROP = 0.35
+QUARTER_PAD = 6
+QUARTER_MAX_SPOTS = 80
 GREY_DROP = 0.07  # below the colour look's bar
 GREY_MIN_CONTRAST = 12.0  # a half-size picture's grey levels (standard deviation) for the grey look
 GREY_MAX_SPOTS = 400  # more grey spots than this: the colour look over the whole half-size screen instead
 _KERNEL = np.ones((3, 3), np.uint8)
+
+try:
+    cv2.setNumThreads(1)
+except Exception:
+    pass
 
 # The half-size screen (colour and grey) of the areas looked at lately: a
 # screen check looks at one screenshot for dozens of pictures. Kept by the
@@ -178,6 +188,7 @@ _KERNEL = np.ones((3, 3), np.uint8)
 # memory can't be reused while an entry is kept: the entry goes first.
 _HALVES_KEPT = 12
 _halves: dict[tuple, tuple[object, bytes, np.ndarray, np.ndarray]] = {}
+_quarters: dict[tuple, tuple[object, bytes, np.ndarray, np.ndarray]] = {}
 _halves_lock = threading.RLock()  # RLock: a screenshot freed while it's held drops its entries
 
 
@@ -187,33 +198,43 @@ def _owner(area: np.ndarray) -> np.ndarray:
     return area
 
 
-def _half(area: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """``area`` at half size, in colour and in grey."""
+def _scaled_pair(area: np.ndarray, factor: int, cache: dict[tuple, tuple[object, bytes, np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
+    """``area`` downscaled by ``factor`` (2 or 4), in colour and in grey."""
     key = (area.__array_interface__["data"][0], area.shape, area.strides)
     sample = area[::53, ::59].tobytes()
     with _halves_lock:
-        kept = _halves.get(key)
+        kept = cache.get(key)
         if kept is not None and kept[1] == sample:
             return kept[2], kept[3]
-    small = cv2.resize(area, (area.shape[1] // 2, area.shape[0] // 2), interpolation=cv2.INTER_AREA)
+    small = cv2.resize(area, (area.shape[1] // factor, area.shape[0] // factor), interpolation=cv2.INTER_AREA)
     grey = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY) if small.ndim == 3 and small.shape[2] == 3 else small
 
     def forget(_ref, key=key) -> None:
         with _halves_lock:
-            entry = _halves.get(key)
+            entry = cache.get(key)
             if entry is not None and entry[0] is _ref:
-                del _halves[key]
+                del cache[key]
 
     try:
         holder: object = weakref.ref(_owner(area), forget)
     except TypeError:  # memory not owned by an array: held as before
         holder = area
     with _halves_lock:
-        _halves.pop(key, None)
-        while len(_halves) >= _HALVES_KEPT:
-            del _halves[next(iter(_halves))]
-        _halves[key] = (holder, sample, small, grey)
+        cache.pop(key, None)
+        while len(cache) >= _HALVES_KEPT:
+            del cache[next(iter(cache))]
+        cache[key] = (holder, sample, small, grey)
     return small, grey
+
+
+def _half(area: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """``area`` at half size, in colour and in grey."""
+    return _scaled_pair(area, 2, _halves)
+
+
+def _quarter(area: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """``area`` at quarter size, in colour and in grey."""
+    return _scaled_pair(area, 4, _quarters)
 
 
 def _coarse_spots(small: np.ndarray, grey: np.ndarray, tsmall: np.ndarray, bar: float) -> list[tuple[int, int]] | None:
@@ -256,12 +277,28 @@ def _coarse_hits(area: np.ndarray, template: np.ndarray, threshold: float) -> li
     th, tw = template.shape[:2]
     if min(th, tw) < COARSE_MIN or min(area.shape[:2]) < 2 * min(th, tw):
         return None
+    if min(th, tw) >= QUARTER_MIN and threshold >= QUARTER_THRESHOLD and min(area.shape[:2]) >= 4 * min(th, tw):
+        qsmall, qgrey = _quarter(area)
+        tquarter = cv2.resize(template, (tw // 4, th // 4), interpolation=cv2.INTER_AREA)
+        qspots = _coarse_spots(qsmall, qgrey, tquarter, threshold - QUARTER_DROP)
+        if qspots == []:
+            return []
+        if qspots is not None and len(qspots) <= QUARTER_MAX_SPOTS:
+            found: dict[tuple[int, int], float] = {}
+            h, w = area.shape[:2]
+            for qx, qy in qspots:
+                x0, y0 = max(4 * qx - QUARTER_PAD, 0), max(4 * qy - QUARTER_PAD, 0)
+                x1, y1 = min(4 * qx + QUARTER_PAD + 4 + tw, w), min(4 * qy + QUARTER_PAD + 4 + th, h)
+                scores = cv2.matchTemplate(area[y0:y1, x0:x1], template, cv2.TM_CCOEFF_NORMED)
+                for y, x in zip(*np.nonzero(scores >= threshold)):
+                    found[(x0 + int(x), y0 + int(y))] = float(scores[y, x])
+            return [(score, x, y) for (x, y), score in found.items()]
     small, grey = _half(area)
     tsmall = cv2.resize(template, (tw // 2, th // 2), interpolation=cv2.INTER_AREA)
     spots = _coarse_spots(small, grey, tsmall, threshold - COARSE_DROP)
     if not spots:
         return spots
-    found: dict[tuple[int, int], float] = {}
+    found = {}
     h, w = area.shape[:2]
     for sx, sy in spots:
         x0, y0 = max(2 * sx - COARSE_PAD, 0), max(2 * sy - COARSE_PAD, 0)
@@ -305,15 +342,41 @@ def best_scale(screen: np.ndarray, template: np.ndarray, sizes: list[float], reg
         return _score(area, _resized(template, scale))
 
     candidates = sorted({round(size + 0.01 * i, 2) for size in sizes for i in range(-3, 4)})
+    pool = _scale_pool()
+    shortlist = candidates
+    if (
+        len(candidates) > 4
+        and min(template.shape[:2]) >= COARSE_MIN
+        and min(area.shape[:2]) >= 2 * min(template.shape[:2])
+    ):
+        small, _ = _half(area)
+        coarse_scores = list(pool.map(lambda s: _score(small, _resized(template, s / 2)), candidates))
+        top_coarse = max(coarse_scores)
+        if top_coarse > 0.0:
+            best_idx = max(range(len(candidates)), key=lambda k: (coarse_scores[k], -k))
+            ranked = sorted(range(len(candidates)), key=lambda k: (-coarse_scores[k], k))
+            picked = set(ranked[:6])
+            picked.update(k for k in ranked[:10] if top_coarse - coarse_scores[k] <= 0.06)
+            for nb in (best_idx - 1, best_idx, best_idx + 1):
+                if 0 <= nb < len(candidates):
+                    picked.add(nb)
+            shortlist = [candidates[k] for k in sorted(picked)]
     # matchTemplate lets go of the GIL: the sizes are tried side by side.
-    scores = list(_scale_pool().map(score, candidates)) if len(candidates) > 4 else [score(c) for c in candidates]
-    i = max(range(len(candidates)), key=lambda k: (scores[k], -k))  # the first of equal bests, as max() gives
-    return candidates[i], scores[i]
+    scores = list(pool.map(score, shortlist)) if len(shortlist) > 4 else [score(c) for c in shortlist]
+    i = max(range(len(shortlist)), key=lambda k: (scores[k], -k))  # the first of equal bests, as max() gives
+    return shortlist[i], scores[i]
 
 
 SCALE_THREADS = max(2, min(8, (os.cpu_count() or 2) // 2))
 _scale_executor: ThreadPoolExecutor | None = None
 _scale_lock = threading.Lock()
+
+
+def _init_cv_thread() -> None:
+    try:
+        cv2.setNumThreads(1)
+    except Exception:
+        pass
 
 
 def _scale_pool() -> ThreadPoolExecutor:
@@ -322,7 +385,11 @@ def _scale_pool() -> ThreadPoolExecutor:
     global _scale_executor
     with _scale_lock:
         if _scale_executor is None:
-            _scale_executor = ThreadPoolExecutor(SCALE_THREADS, thread_name_prefix="farmbot-scale")
+            _scale_executor = ThreadPoolExecutor(
+                SCALE_THREADS,
+                thread_name_prefix="farmbot-scale",
+                initializer=_init_cv_thread,
+            )
         return _scale_executor
 
 

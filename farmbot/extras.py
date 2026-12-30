@@ -116,3 +116,67 @@ def read_extras(instance_dir: Path) -> dict[str, Any] | None:
     except (OSError, UnicodeDecodeError, ValueError):
         return None
     return parsed if isinstance(parsed, dict) else None
+
+
+def _norm_title(title: str) -> str:
+    return " ".join(str(title or "").strip().casefold().split())
+
+
+def upsert_alert(instance_dir: Path, severity: str, title: str, detail: str) -> Path:
+    """Merge-safely insert or update an alert by normalized ``title`` in ``extras.json``.
+
+    Preserves all existing snapshot fields (``gems``, ``raid_medals``, ores,
+    ``helpers``, ``builder_base``, ``magic_items_full``, etc.) and unrelated alerts.
+    """
+    folder = Path(instance_dir)
+    data = read_extras(folder)
+    payload: dict[str, Any] = dict(data) if isinstance(data, dict) else {}
+    existing = payload.get("alerts")
+    alerts: list[dict[str, Any]] = [dict(a) for a in existing if isinstance(a, dict)] if isinstance(existing, list) else []
+
+    key = _norm_title(title)
+    entry = {"severity": str(severity), "title": str(title), "detail": str(detail)}
+    replaced = False
+    for idx, item in enumerate(alerts):
+        if _norm_title(str(item.get("title", ""))) == key:
+            alerts[idx] = entry
+            replaced = True
+            break
+    if not replaced:
+        alerts.append(entry)
+
+    payload["alerts"] = alerts
+    payload["updated_at"] = datetime.now(UTC).isoformat()
+    return write_extras(folder, payload)
+
+
+def clear_alert(instance_dir: Path, title: str) -> bool:
+    """Remove any alert matching normalized ``title`` from ``extras.json``.
+
+    Returns ``True`` if an alert was removed and ``extras.json`` was updated;
+    ``False`` if ``extras.json`` was absent or no matching alert existed.
+    """
+    folder = Path(instance_dir)
+    data = read_extras(folder)
+    if not isinstance(data, dict):
+        return False
+    existing = data.get("alerts")
+    if not isinstance(existing, list):
+        return False
+
+    key = _norm_title(title)
+    kept: list[Any] = []
+    removed = False
+    for item in existing:
+        if isinstance(item, dict) and _norm_title(str(item.get("title", ""))) == key:
+            removed = True
+        else:
+            kept.append(item)
+    if not removed:
+        return False
+
+    payload = dict(data)
+    payload["alerts"] = kept
+    payload["updated_at"] = datetime.now(UTC).isoformat()
+    write_extras(folder, payload)
+    return True

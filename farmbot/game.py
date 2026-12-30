@@ -20,7 +20,7 @@ from farmbot.device import Device
 from farmbot.timings import Ledger
 from farmbot.geometry import Rect
 from farmbot.text import TextStyle
-from farmbot.vision import Match, Vision, _resized, _scale_pool, _score, best_scale, match_template
+from farmbot.vision import Match, Vision, _init_cv_thread, _resized, _scale_pool, _score, best_scale, match_template
 
 log = logging.getLogger(__name__)
 
@@ -455,7 +455,11 @@ def find_pool() -> ThreadPoolExecutor:
     global _find_pool
     with _find_pool_lock:
         if _find_pool is None:
-            _find_pool = ThreadPoolExecutor(FIND_THREADS, thread_name_prefix="farmbot-find")
+            _find_pool = ThreadPoolExecutor(
+                FIND_THREADS,
+                thread_name_prefix="farmbot-find",
+                initializer=_init_cv_thread,
+            )
         return _find_pool
 
 

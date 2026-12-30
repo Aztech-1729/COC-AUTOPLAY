@@ -13,11 +13,14 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import re
 import tempfile
 import time
 from collections.abc import Callable, Iterator
 
-from farmbot import townhall
+import numpy as np
+
+from farmbot import townhall, wordbuttons
 from farmbot.game import Game, T
 from farmbot.geometry import Rect
 from farmbot.platform import default_clipboard
@@ -43,6 +46,116 @@ MORE_SETTINGS_WAIT = 2  # after More Settings, for its list
 LIST_SWIPE_WAIT = 0.8  # after swiping the list
 LIST_REST = 0.6  # the list coming to rest
 COPY_POLL = 0.5  # between looks at the clipboard
+
+PLAYER_TAG_RE = re.compile(r"#\s*([A-Z0-9]{4,12})", re.IGNORECASE)
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", text.lower())).strip()
+
+
+def detect_snow_in_lines(lines: list[tuple[Rect, str]]) -> bool | None:
+    """Detect the ``Snow`` toggle (``True`` for ON, ``False`` for OFF, ``None`` if unseen)."""
+    if not lines:
+        return None
+    for _, text in lines:
+        norm = _norm(text)
+        if re.fullmatch(r"snow(?:fall)?\s+on", norm):
+            return True
+        if re.fullmatch(r"snow(?:fall)?\s+off", norm):
+            return False
+
+    snow_rows = [r for r, t in lines if _norm(t) in ("snow", "snowfall")]
+    for sr in snow_rows:
+        mid_y = sr.y + sr.h / 2
+        row_tol = max(sr.h, 16)
+        toggles = [
+            (r, _norm(t))
+            for r, t in lines
+            if r is not sr
+            and r.x > sr.x
+            and abs((r.y + r.h / 2) - mid_y) <= row_tol
+            and _norm(t) in ("on", "off")
+        ]
+        if toggles:
+            _, state = min(toggles, key=lambda item: item[0].x)
+            return state == "on"
+    return None
+
+
+def scan_snow(screen: np.ndarray | None) -> bool | None:
+    """Inspect a More Settings screenshot for ``Snow`` toggle status."""
+    if screen is None or getattr(screen, "size", 0) == 0:
+        return None
+    try:
+        lines = wordbuttons.read(screen)
+    except Exception as exc:
+        log.debug("More Settings: snow OCR failed: %s", exc)
+        return None
+    return detect_snow_in_lines(lines)
+
+
+def extract_player_tag(lines: list[tuple[Rect, str]]) -> str | None:
+    """Extract normalized Clash of Clans ``#TAG`` from OCR lines."""
+    for _, text in lines:
+        m = PLAYER_TAG_RE.search(text or "")
+        if m:
+            return "#" + m.group(1).upper()
+    return None
+
+
+def read_player_tag(game: Game) -> str | None:
+    """Open the player profile header, read ``#TAG`` via OCR, and close."""
+    if not game.has(T.SETTINGS_TAB):
+        return None
+    try:
+        tab = None
+        for _ in range(2):
+            game.tap(*PROFILE_AT)
+            tab = game.wait_for(T.SETTINGS_TAB, timeout=SETTINGS_TIMEOUT)
+            if tab is not None:
+                break
+        if tab is None:
+            return None
+        lines = wordbuttons.read(game.refresh())
+        w, h = game.size
+        header = [(r, t) for r, t in lines if r.x < w * 0.65 and r.y < h * 0.55]
+        return extract_player_tag(header) or extract_player_tag(lines)
+    finally:
+        close_all_windows(game)
+
+
+def check_snow(game: Game) -> bool | None:
+    """Open Profile -> Settings -> More Settings and inspect the ``Snow`` toggle."""
+    if not all(game.has(n) for n in (T.SETTINGS_TAB, T.MORE_SETTINGS, T.CLOSE)):
+        return None
+    try:
+        tab = None
+        for _ in range(2):
+            game.tap(*PROFILE_AT)
+            tab = game.wait_for(T.SETTINGS_TAB, timeout=SETTINGS_TIMEOUT)
+            if tab is not None:
+                break
+        if tab is None:
+            return None
+        game.tap_match(tab)
+        more = game.wait_for(T.MORE_SETTINGS, timeout=SETTINGS_TIMEOUT)
+        if more is None:
+            return None
+        game.tap_match(more)
+        game.wait(MORE_SETTINGS_WAIT)
+        for i in range(MAX_SWIPES + 1):
+            game.refresh()
+            snow_on = scan_snow(getattr(game, "screen", None))
+            if snow_on is not None:
+                game._last_snow_on = snow_on
+                return snow_on
+            if i < MAX_SWIPES:
+                game.swipe(*LIST_SWIPE, 600)
+                game.wait(LIST_SWIPE_WAIT)
+        return None
+    finally:
+        close_all_windows(game)
 
 
 
@@ -101,6 +214,7 @@ def copy_village(game: Game, clipboard: Clipboard | None = None, now: Callable[[
 
 
 def _copy(game: Game, clipboard: Clipboard, now: Callable[[], float]) -> str | None:
+    game._last_snow_on = None
     tab = None
     for _ in range(2):  # (a popup may take the first tap)
         game.tap(*PROFILE_AT)
@@ -120,6 +234,10 @@ def _copy(game: Game, clipboard: Clipboard, now: Callable[[], float]) -> str | N
     row = None
     for i in range(MAX_SWIPES + 1):
         game.refresh()
+        if getattr(game, "_last_snow_on", None) is None:
+            snow_on = scan_snow(getattr(game, "screen", None))
+            if snow_on is not None:
+                game._last_snow_on = snow_on
         row = game.find(T.DATA_EXPORT)
         if row is not None or i == MAX_SWIPES:
             break

@@ -52,13 +52,13 @@ Built on **C# `.NET 10` + `Avalonia 11`** under [`dotnet/`](dotnet/CocAutoplay.s
 - **60 FPS Zero-ADB Live Mirror (`PrintWindow`):** [`NativeWindowCapture.cs`](dotnet/src/CocAutoplay.App/Services/NativeWindowCapture.cs) captures emulator RenderWindow HWNDs directly via `PrintWindow(PW_RENDERFULLCONTENT)` into ping-pong `WriteableBitmap` buffers — zero ADB polling, zero PNG encoding, zero `unsafe` code, works even when occluded behind the Command Center — feeding the **2×2 multi-account live video wall**.
 - **Autonomous 1-VM Round-Robin Scheduler & RAM Watchdog:** [`AutonomousScheduler.cs`](dotnet/src/CocAutoplay.Core/AutonomousScheduler.cs) and [`MemoryWatchdog.cs`](dotnet/src/CocAutoplay.Core/MemoryWatchdog.cs) probe physical RAM via `GlobalMemoryStatusEx` and gate launches safely on low-RAM hosts (`MaxConcurrentVms = 1`, `MinFreeRamMb = 2200`, `AutoQuitVmAfterRun = true`) with an exponential per-account circuit breaker (`MaxConsecutiveFailures = 3`, `BaseCooldownMinutes = 10`, up to `8×` backoff). Off by default until explicitly enabled.
 - **Clickable Sidebar Account Detail View & Extras:** Selecting any account in the left rail opens [`AccountDetailView.axaml`](dotnet/src/CocAutoplay.App/Views/AccountDetailView.axaml) with **official transparent Town Hall 1–19 renders** (`dotnet/src/CocAutoplay.App/Assets/th1.png`–`th19.png` via [`TownHallAssetHelper.cs`](dotnet/src/CocAutoplay.App/Services/TownHallAssetHelper.cs)), a live 1 s countdown matrix (target levels, finish dates, Lab/Goblin & helper cooldowns), and optional **`instances/<n>/extras.json`** snapshots displaying **Ores & Currencies** (Shiny/Glowy/Starry Ore, Gems, Raid/League/Ranked/Fancy Medals), **Builder Base status**, **Helpers**, **Magic Items Full**, and **Expiring Snacks** alerts (graceful empty state when no snapshot exists).
-- **C# Engine Template & Safety Parity (`aed62e9`, `00da25d`):** [`CardBarSlotMapper.cs`](dotnet/src/CocAutoplay.Engine/CardBarSlotMapper.cs), aligned button template aliases in [`BattleExecutor.cs`](dotnet/src/CocAutoplay.Engine/BattleExecutor.cs), and [`PopupSafetyGuard.cs`](dotnet/src/CocAutoplay.Engine/PopupSafetyGuard.cs) (`Confirm Exit` Cancel-only and `Buy Deal?` X-only guards wired into `VillageCycle` and `BattleExecutor.DefaultClickSurrenderAsync`).
+- **C# Engine Template, ONNX & Safety Parity (`aed62e9`, `00da25d`, latest):** [`CardBarSlotMapper.cs`](dotnet/src/CocAutoplay.Engine/CardBarSlotMapper.cs), [`CardClassifier.cs`](dotnet/src/CocAutoplay.Vision/CardClassifier.cs) (`coc_cards_v4.onnx` `p50 = 0.026 ms`), DirectML `OrtIoBinding` per-frame `BindInput` fix in [`OnnxDetector.cs`](dotnet/src/CocAutoplay.Vision/OnnxDetector.cs) (`v5_640` DML `p50 = 6.50 ms` vs CPU `45.09 ms`, `~6.9×` faster), aligned button template aliases in [`BattleExecutor.cs`](dotnet/src/CocAutoplay.Engine/BattleExecutor.cs), and [`PopupSafetyGuard.cs`](dotnet/src/CocAutoplay.Engine/PopupSafetyGuard.cs) (`Confirm Exit` Cancel-only, `Buy Deal?` X-only, fail-closed `icons/gem` guard, and `popup_refused` skip of blind `clickReturnHome`).
 
 ### Live Clash of Clans Audit Safety Fixes (`eb3ea49`)
 - **`Confirm Exit` Cancel-only Guard:** `close_confirm_exit()` ([`farmbot/tasks/village.py`](farmbot/tasks/village.py)) runs **before** generic `buttons/okay` dismissal and taps `buttons/confirm_exit_cancel` only — refusing to tap `Okay` if Cancel isn't visible (so it never quits the game).
 - **`Buy Deal?` X-only Guard:** `close_buy_deal()` matches `buttons/buy_deal_title/{raid,gem}` and closes via the nearest red `X` only — never confirming Gem or Raid Medal purchases.
 - **Missing Close-X Templates:** Added `templates/buttons/close/{events,magic,shop}.png` plus `templates/buttons/confirm_exit_{title,cancel}.png`, `templates/buttons/buy_deal_title/{raid,gem}.png`, and `templates/trader/{title,free_label}.png`.
-- **Opt-in FREE-only Trader Helper & End-to-End Wiring:** [`farmbot/tasks/trader.py`](farmbot/tasks/trader.py) (`claim_free_on_open_trader`), gated by `claim_trader_free: bool = False` in `farmbot/config.py` / `farmbot/bot.py`, only touches `Weekly Deals` when `trader/title` is already open, a bright green neon card matches `trader/free_label`, and the `Buy Deal?` dialog shows zero gem icon alongside `trader/free_label`; always closes Trader afterwards. `farmbot/extras.py` atomically writes/reads `instances/<n>/extras.json`, and `B.O.T.O's Shack` is registered in `GEM_ONLY_BUILDINGS` (OCR-recognized, never pickable for auto-upgrade).
+- **Opt-in Zero-Gem Claimers & Live Warnings:** Strictly fail-closed helpers in [`farmbot/tasks/trader.py`](farmbot/tasks/trader.py) (`claim_trader_free`, village navigation + zero-gem `T.GEM` check), [`farmbot/tasks/shop.py`](farmbot/tasks/shop.py) (`claim_shop_free`, rejects gem/raid/medal prices), [`farmbot/tasks/single_player.py`](farmbot/tasks/single_player.py) (`play_single_player`, opt-in campaign runner), [`farmbot/tasks/cookbook.py`](farmbot/tasks/cookbook.py) (`attack.cookbook`, fail-closed zero-gem guard), plus `1-Gem Goblin` and `Snow: ON` OCR warnings (`warn_snow`), persistent WinRT OCR (`farmbot/winocr.py`), atomic `farmbot/extras.py`, and `B.O.T.O's Shack` in `GEM_ONLY_BUILDINGS` (OCR-recognized, never auto-upgraded).
 
 ### Upstream `BilinP/COCFARM` v1.16–v1.17 Ports (`2c9caf1`, `197f0bf`, `ba5e34a`)
 - **Event-Chest Zero-Dark Clamp & Skip Fallback:** Ignores unreadable post-battle `0` Dark Elixir readings when an overlay covers the dark bar (preventing bogus negative gains), and queries `_chest_skip()` directly when `EVENT_CHEST` hides `Skip` ([`farmbot/bot.py`](farmbot/bot.py), [`farmbot/tasks/village.py`](farmbot/tasks/village.py)).
@@ -112,7 +112,7 @@ Built on **C# `.NET 10` + `Avalonia 11`** under [`dotnet/`](dotnet/CocAutoplay.s
 | **`HistoryStore.RecordBattle` (`n=500`)** | `4,944 B/op` (`0.102 ms`) | **`3,168 B/op` (`0.099 ms`)** | **`-35.9%` alloc** · prepared WAL `INSERT` |
 | **`HistoryStore.RecallHistory` (`n=100`, 25 hits)** | `0.630 ms` (`16,823 B/op`) | **`0.539 ms` (`12,979 B/op`)** | **`-14.4%` faster** · `-22.8%` alloc |
 | **Runtime / Publish Footprint** | `1,139 MB` (`.venv`) | **`141.7 MB`** *(full publish)* | **`8×` smaller** |
-| **Automated Tests** | **`158 passed, 0 failed`** *(`pytest`, audit/port/hook suites)* | **`368 passed, 0 failed`** *(`xUnit`, `net10.0`, `2 s`)* | **`0` warnings / `0` errors** |
+| **Automated Tests** | **`2,682 passed, 516 skipped, 0 failed`** *(`pytest -n 4`)* | **`397 passed, 0 failed`** *(`xUnit`, `net10.0`, `5 s`)* | **`0` warnings / `0` errors** |
 
 *(FP16 conversion on `1.40 MB` FP32 `v5_640.onnx` offers poor ROI under DirectML because small YOLO models are dispatch-bound rather than VRAM-bandwidth-bound. Use tight `region` ROIs for sub-millisecond `TemplateMatcher.Find` lookups.)*
 
@@ -218,21 +218,14 @@ farmbot mcp                  # Start the local MCP stdio server
 ## Repository Hygiene & Testing
 
 ```powershell
-# C# .NET 10 (368 passed, 0 failed across Core, Adb, Vision, Engine, App)
+# C# .NET 10 (397 passed, 0 failed across Core, Adb, Vision, Engine, App)
 dotnet build dotnet\CocAutoplay.sln -c Release
 dotnet test dotnet\CocAutoplay.sln --no-build -c Release
 
-# Python lint, locale check & targeted pytest suites (158 passed, 0 failed)
+# Python lint, locale check & full pytest suite (2,682 passed, 516 skipped, 0 failed)
 python -m ruff check .
 python packaging/locales.py --check
-python -m pytest -o addopts="" -q `
-  tests/test_end2end_extras_and_trader.py `
-  tests/test_live_audit_fixes.py `
-  tests/test_darkelixir_and_starbonus.py `
-  tests/test_upstream_v117_ports.py `
-  tests/test_planner.py `
-  tests/test_watcher.py tests/test_system2.py tests/test_history_store.py `
-  tests/test_mcp_server.py tests/test_cli_mcp.py tests/test_bot_miniskydive_hooks.py
+python -m pytest -n 4 --dist worksteal -q
 ```
 
 Local runtime state (`profiles/`, `instances/`, `screens/`, `logs/`, `farmbot.toml`, `village.json`, `upgradable.json`, `history.db*`, `attacks.csv`, `dotnet/**/bin`, `dotnet/**/obj`, `dotnet/publish`) is excluded via [`.gitignore`](.gitignore) and never committed.

@@ -974,6 +974,9 @@ public sealed class DiagnosticIssueViewModel
     private static readonly IBrush WarnBg = new SolidColorBrush(Color.Parse("#1FDC9A2E"));
     private static readonly IBrush WarnBorder = new SolidColorBrush(Color.Parse("#4DDC9A2E"));
     private static readonly IBrush WarnFg = new SolidColorBrush(Color.Parse("#E4B055"));
+    private static readonly IBrush RewardBg = new SolidColorBrush(Color.Parse("#193FB968"));
+    private static readonly IBrush RewardBorder = new SolidColorBrush(Color.Parse("#443FB968"));
+    private static readonly IBrush RewardFg = new SolidColorBrush(Color.Parse("#6ED290"));
     private static readonly IBrush InfoBg = new SolidColorBrush(Color.Parse("#1E1B17"));
     private static readonly IBrush InfoBorder = new SolidColorBrush(Color.Parse("#36312B"));
     private static readonly IBrush InfoFg = new SolidColorBrush(Color.Parse("#B5ABA0"));
@@ -986,9 +989,9 @@ public sealed class DiagnosticIssueViewModel
     public required string ActionHint { get; init; }
     public RelayCommand? InspectCommand { get; init; }
 
-    public IBrush BadgeBg => Severity switch { "ERROR" => ErrBg, "WARN" => WarnBg, _ => InfoBg };
-    public IBrush BadgeBorder => Severity switch { "ERROR" => ErrBorder, "WARN" => WarnBorder, _ => InfoBorder };
-    public IBrush BadgeFg => Severity switch { "ERROR" => ErrFg, "WARN" => WarnFg, _ => InfoFg };
+    public IBrush BadgeBg => Severity switch { "ERROR" => ErrBg, "WARN" => WarnBg, "REWARD" => RewardBg, _ => InfoBg };
+    public IBrush BadgeBorder => Severity switch { "ERROR" => ErrBorder, "WARN" => WarnBorder, "REWARD" => RewardBorder, _ => InfoBorder };
+    public IBrush BadgeFg => Severity switch { "ERROR" => ErrFg, "WARN" => WarnFg, "REWARD" => RewardFg, _ => InfoFg };
 }
 
 public sealed class ConsoleLogRowViewModel

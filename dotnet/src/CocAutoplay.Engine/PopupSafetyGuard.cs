@@ -57,6 +57,7 @@ public static class PopupSafetyGuard
     public const string ConfirmTemplate = "buttons/confirm";
     public const string TraderTitleTemplate = "trader/title";
     public const string TraderFreeLabelTemplate = "trader/free_label";
+    public const string GemIconTemplate = "icons/gem";
 
     public const double DefaultThreshold = 0.85;
     public const double DefaultCloseThreshold = 0.80;
@@ -71,6 +72,7 @@ public static class PopupSafetyGuard
     private static readonly string[] BuyDealTitleQuery = [BuyDealTitleTemplate];
     private static readonly string[] CloseQuery = [CloseTemplate];
     private static readonly string[] OkayQuery = [OkayTemplate];
+    private static readonly string[] GemIconQuery = [GemIconTemplate];
     private static readonly Func<TimeSpan, CancellationToken, Task> DefaultDelayAsync =
         static (span, token) => span <= TimeSpan.Zero ? Task.CompletedTask : Task.Delay(span, token);
 
@@ -94,7 +96,8 @@ public static class PopupSafetyGuard
         IReadOnlyList<TemplateMatch>? closeButtons,
         TemplateMatch? okayButton = null,
         int screenWidth = CanonicalBuyDealReferenceWidth,
-        bool allowGenericOkay = false)
+        bool allowGenericOkay = false,
+        bool hasGemIcon = false)
     {
         // 1. Confirm Exit ("Do you want to quit the game?") MUST run before any Okay/generic dismiss.
         if (confirmExitTitle is not null)
@@ -137,7 +140,28 @@ public static class PopupSafetyGuard
                 Reason: "Buy Deal? confirmation popup detected, but X button was not found — refusing to tap Confirm/Okay.");
         }
 
-        // 3. Generic Okay is permitted ONLY when neither safety-critical modal matched.
+        // 3. Zero-gem safety guard: never tap generic Okay when a gem icon is visible on the modal.
+        if (hasGemIcon)
+        {
+            if (closeButtons is { Count: > 0 })
+            {
+                TemplateMatch close = closeButtons[0];
+                return new PopupDismissAction(
+                    PopupActionKind.Tap,
+                    Modal: "gem_modal",
+                    TemplateName: close.Name,
+                    X: close.X,
+                    Y: close.Y,
+                    Reason: "Gem-cost modal detected: closing via X (zero-gem policy).");
+            }
+
+            return new PopupDismissAction(
+                PopupActionKind.Refuse,
+                Modal: "gem_modal",
+                Reason: "Gem-cost modal detected, but X button was not found — refusing to tap Okay.");
+        }
+
+        // 4. Generic Okay is permitted ONLY when neither safety-critical modal matched.
         if (allowGenericOkay && okayButton is { } okay)
         {
             return new PopupDismissAction(
@@ -198,9 +222,32 @@ public static class PopupSafetyGuard
                 allowGenericOkay: false);
         }
 
-        // 3. Optional generic Okay fallback only after safety checks pass.
+        // 3. Optional generic Okay fallback only after safety checks pass (fail closed if icons/gem template missing).
         if (allowGenericOkay)
         {
+            if (BattleExecutor.ResolveExistingTemplates(templates, GemIconQuery).Count == 0)
+            {
+                return new PopupDismissAction(
+                    PopupActionKind.Refuse,
+                    Modal: "gem_guard_missing",
+                    Reason: "Zero-gem guard template 'icons/gem' is missing — refusing generic Okay tap.");
+            }
+
+            bool hasGem = BattleExecutor.FindBestButton(templates, screen, GemIconQuery, threshold) is not null;
+            if (hasGem)
+            {
+                IReadOnlyList<TemplateMatch> closeButtons = FindAllButtons(templates, screen, CloseQuery, closeThreshold);
+                return EvaluateMatches(
+                    confirmExitTitle: null,
+                    confirmExitCancel: null,
+                    buyDealTitle: null,
+                    closeButtons: closeButtons,
+                    okayButton: null,
+                    screenWidth: screen.Cols,
+                    allowGenericOkay: true,
+                    hasGemIcon: true);
+            }
+
             TemplateMatch? okay = BattleExecutor.FindBestButton(templates, screen, OkayQuery, threshold);
             return EvaluateMatches(
                 confirmExitTitle: null,
@@ -209,7 +256,8 @@ public static class PopupSafetyGuard
                 closeButtons: null,
                 okayButton: okay,
                 screenWidth: screen.Cols,
-                allowGenericOkay: true);
+                allowGenericOkay: true,
+                hasGemIcon: false);
         }
 
         return PopupDismissAction.None;

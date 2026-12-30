@@ -360,6 +360,7 @@ class DeployPoints:
         self.round_sides: list[str] = []  # the sides the last :meth:`round` batch went to
         self.center = base_center(edges)
         self.stepped: dict[int, Point] = {}  # hero/siege cards (by x) the game refused: where to try next
+        self.single_lead: bool = False  # keep focused lead aligned one fallback side at a time (e.g. behind quakes)
 
     def __iter__(self) -> DeployPoints:
         return self
@@ -449,9 +450,14 @@ class DeployPoints:
         in a row the side is dropped. True while there are other sides to
         try (False: this is the last one)."""
         if len(self.live) == 1 and self.reserve:
-            log.info("Deploy points: the %s side is refused; bringing in %s", side, ", ".join(self.reserve))
-            self.live += self.reserve
-            self.reserve = []
+            if self.single_lead:
+                nxt = self.reserve.pop(0)
+                log.info("Deploy points: the %s side is refused; shifting lead to %s", side, nxt)
+                self.live.append(nxt)
+            else:
+                log.info("Deploy points: the %s side is refused; bringing in %s", side, ", ".join(self.reserve))
+                self.live += self.reserve
+                self.reserve = []
         if len(self.live) == 1:
             return False
         self.misses[side] = self.misses.get(side, 0) + 1
@@ -464,6 +470,13 @@ class DeployPoints:
         """Troops landed on ``side``: its misses are forgotten."""
         self.misses[side] = 0
         self.seen_land.add(side)
+        if self.single_lead and len(self.live) > 1 and side in self.live and side != self.live[0]:
+            # Follow-up waves stay behind the newly landed lead side rather than alternating back.
+            others = [s for s in self.live if s != side]
+            self.live = [side]
+            for s in others:
+                if self.misses.get(s, 0) < SIDE_REFUSALS and s not in self.reserve:
+                    self.reserve.append(s)
 
     def redraw(self, side: str, screen: np.ndarray, cfg: Config) -> bool:
         """A batch from ``side`` was refused, and a refused tap makes the
@@ -3431,6 +3444,7 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
     best_damage = -1  # (league: the highest Overall Damage read, and when it last went up)
     loot_read_at = None  # when the loot was last read (league: not on every look)
     while True:
+        iter_start = game.clock()
         # Nothing is tapped while the battle plays out, so the check made before
         # taps is made here: a game that crashed or closed shows no loot, and
         # the battle would otherwise be watched to its time limit.
@@ -3529,17 +3543,26 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
             _beat(game, cfg, 0.5)  # a moment to read the question
             game.click_when_visible(T.SURRENDER_OK, timeout=5)
             break
+        step_elapsed = max(0.0, game.clock() - iter_start)
+        remaining_budget = max(0.0, acfg.battle_timeout - (game.clock() - started))
         if recovered:
-            game.wait(.1, exact=True)
+            budget, exact_sleep = 0.1, True
         elif live_cards := _live_candidates(game):
             # A long cooldown needs no fast polling. Keep result detection responsive.
-            game.wait(.12 if min(s.due for s in live_cards) - now <= 1. else .4, exact=True)
+            budget = 0.12 if min(s.due for s in live_cards) - now <= 1.0 else 0.4
+            exact_sleep = True
         elif watch:
-            game.wait(LEAGUE_LOOK, exact=True)  # (at 4x, 70% can come in a few seconds)
+            budget, exact_sleep = LEAGUE_LOOK, True  # (at 4x, 70% can come in a few seconds)
         elif live:
-            game.wait(0.45, exact=True)
+            budget, exact_sleep = 0.45, True
         else:
-            _wait(game, cfg, 2, note=False)
+            budget, exact_sleep = 2.0, False
+        sleep_for = min(max(0.0, budget - step_elapsed), remaining_budget)
+        if sleep_for > 0:
+            if exact_sleep:
+                game.wait(sleep_for, exact=True)
+            else:
+                _wait(game, cfg, sleep_for, note=False)
     game.unspent_spells_end = sum((getattr(s, "count", None) or 1) for s in (getattr(game, "later_spells", None) or ()))
     game.later_spells = []  # (the battle is over: any not cast yet stay in the bar)
     game.recharging = []  # (and no ability comes back)
@@ -3667,7 +3690,9 @@ def _wait_for_result(game: Game, timeout: float) -> bool | str:
             continue
         if game.clock() >= deadline:
             return False
-        game.wait(0.4, exact=True)
+        wait_step = min(0.4, max(0.0, deadline - game.clock()))
+        if wait_step > 0:
+            game.wait(wait_step, exact=True)
 
 
 RETURN_TRIES = 3
@@ -4441,6 +4466,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     game.reward_fallback = fixed_points
     edge_points.war_map = fixed_points.war_map = war_map
     edge_points.all_round = league
+    edge_points.single_lead = fixed_points.single_lead = bool(quakes_first and not league)
     def aim() -> Point:
         """The spells' one spot: ONNX tactical core when enabled, else push/configured spot."""
         if getattr(acfg, "tactical_spells", True) and tact_scan is not None and tact_scan.detections:
@@ -4594,6 +4620,14 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                 led_at = game.clock()
                 if not ends:
                     _wait(game, cfg, acfg.star_ground_lead, SETTLE)
+            if list(edge_points.live) != sides and edge_points.live:
+                sides = list(edge_points.live)
+                sides, troop_edges = quake_front(edges, edges, center, sides, sides, game.deploy_origins,
+                                                 game.rng, game.size[0])
+                game.tactical_sides = list(sides)
+                fixed_points.live = [s for s in sides if s in fixed_points.streams] or fixed_points.live
+                quake_at = path_spots(troop_edges, center, sides, game.size[0])
+                log.info("Earthquakes aligned to shifted lead side: %s", ", ".join(sides))
         if quakes_first and (quakes or far) and page == 0:
             # Before anyone goes down: the walls are open when the troops get there.
             for card in quakes:

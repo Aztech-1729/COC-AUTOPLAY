@@ -162,6 +162,30 @@ BUILDINGS = ("factory", "defense", "defenses", "tower", "towers", "mortar", "mor
              "storage", "storages", "collector", "collectors", "drill", "drills", "mine", "mines", "monolith",
              "sweeper", "trap", "traps", "buildings", "walls", "hall")
 NEVER = ("donate", "donations", "war", "capital", "raid", "obstacles", "gems", "ability", "train", "boost")
+WALL_BREAKERS = (
+    "wall_breaker",
+    "super_wall_breaker",
+    "wall_breaker_squad",
+    "root_rider",
+    "earthquake_spell",
+    "wall_wrecker",
+    "log_launcher",
+)
+BUILDER_TROOPS = (
+    "raged barbarian",
+    "sneaky archer",
+    "boxer giant",
+    "beta minion",
+    "bomber",
+    "baby dragon",
+    "cannon cart",
+    "night witch",
+    "drop ship",
+    "hog glider",
+    "electrofire wizard",
+    "power pekka",
+)
+BUILDER_TROOP_TOKENS = ("bomber", "electrofire", "pekka")
 
 # Timings, in seconds (more beside what they're for, above).
 UNFOLD_WAIT = 0.8  # after unfolding the event buttons
@@ -331,6 +355,30 @@ def known_name(name: str) -> str | None:
     return best if difflib.SequenceMatcher(None, plain, best).ratio() >= NAME_ALIKE else None
 
 
+def is_wall_challenge(name: str, text: str) -> bool:
+    """True when a challenge asks to destroy walls (needs wall-breaking troops/spells)."""
+    words = _plain(f"{name} {text}").split()
+    return (_has(words, "wall") or _has(words, "walls")) and not _has(words, "using")
+
+
+def has_wall_breakers(army: dict[str, bool] | None) -> bool:
+    """True when ``army`` (from ``army_units``) includes any wall-capable troop, spell, or siege."""
+    return bool(army) and any(army.get(u, False) for u in WALL_BREAKERS)
+
+
+def is_builder_troop_challenge(name: str, text: str, unit: str | None = None) -> bool:
+    """True when a Builder Base challenge requires a specific Builder Base troop."""
+    if unit is not None:
+        return True
+    plain = _plain(f"{name} {text}")
+    words = plain.split()
+    if _has(words, "using"):
+        return True
+    if any(phrase in plain for phrase in BUILDER_TROOPS):
+        return True
+    return any(_has(words, tok, 5) for tok in BUILDER_TROOP_TOKENS)
+
+
 def classify(name: str, text: str, unit: str | None = None, builder_card: bool = False) -> str | None:
     """The kind of a challenge from its name and sentence as read (and the
     unit its picture shows, and whether its card is a Builder Base one):
@@ -339,7 +387,9 @@ def classify(name: str, text: str, unit: str | None = None, builder_card: bool =
     words = _plain(f"{name} {text}").split()
     if any(_has(words, w, 6) for w in NEVER):  # ("gems" reads alike "golems")
         return None
-    if builder_card:  # (whatever it asks, Builder Base battles play it)
+    if builder_card:  # (generic Builder Base challenges only; skip troop-specific ones)
+        if is_builder_troop_challenge(name, text, unit):
+            return None
         return "builder"
     known = known_name(name)
     if known is not None:
@@ -618,6 +668,34 @@ def _ocr(image: np.ndarray, zoom: float) -> list[str]:
     return [text for _, text in (redact.read_text(image, zoom) or [])]
 
 
+_DEFAULT_OCR = _ocr
+
+
+def _clip_card_box(screen: np.ndarray, x: int, y: int, spec: tuple[int, int, int, int]) -> np.ndarray:
+    """Crop ``spec`` around ``(x, y)`` clipped strictly within screen and bright card bounds."""
+    h, w = screen.shape[:2]
+    bx, by, bw, bh = spec
+    x0, y0 = max(0, x + bx), max(0, y + by)
+    x1, y1 = min(w, x + bx + bw), min(h, y + by + bh)
+    if x1 <= x0 or y1 <= y0:
+        return screen[0:0, 0:0]
+    crop = screen[y0:y1, x0:x1]
+    # On real screenshots the popup card interior is bright/cream (V >= 150) while
+    # neighboring tiles/dimmed backdrop outside the card edges are dark (V < 110).
+    # Trim any dark outer-edge margin columns so neighbor challenge names cannot bleed in.
+    if crop.shape[1] > 40:
+        hsv_v = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)[..., 2]
+        col_bright = np.percentile(hsv_v, 90, axis=0)
+        if float(col_bright.max()) >= 150 and float(col_bright.min()) < 110:
+            inside = np.flatnonzero(col_bright >= 120)
+            if inside.size >= 20:
+                cx0 = max(0, int(inside[0]) - 2)
+                cx1 = min(crop.shape[1], int(inside[-1]) + 3)
+                if cx1 > cx0:
+                    crop = crop[:, cx0:cx1]
+    return crop
+
+
 def read_popup(screen: np.ndarray, button: tuple[int, int], trash: bool = False) -> tuple[str, str]:
     """A challenge window's name and sentence, read from above its Start
     (or its Trash, which sits lower): both in one look (each look at the
@@ -625,16 +703,25 @@ def read_popup(screen: np.ndarray, button: tuple[int, int], trash: bool = False)
     x, y = button
     y -= TRASH_LOWER if trash else 0
 
-    def box(spec):
-        bx, by, bw, bh = spec
-        return screen[max(0, y + by):y + by + bh, max(0, x + bx):x + bx + bw]
-
-    name, text = box(NAME_BOX), cv2.cvtColor(cv2.cvtColor(box(TEXT_BOX), cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
-    if not name.size or not text.size:
+    name = _clip_card_box(screen, x, y, NAME_BOX)
+    text_crop = _clip_card_box(screen, x, y, TEXT_BOX)
+    if not name.size or not text_crop.size:
         return "", ""
+    text = cv2.cvtColor(cv2.cvtColor(text_crop, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
     width = max(name.shape[1], text.shape[1])
     pad = lambda im: cv2.copyMakeBorder(im, 0, 12, 0, width - im.shape[1], cv2.BORDER_CONSTANT, value=(235, 235, 235))
-    lines = _ocr(np.vstack([pad(name), pad(text)]), OCR_ZOOM)
+    stacked = np.vstack([pad(name), pad(text)])
+    if _ocr is _DEFAULT_OCR:
+        from farmbot import redact
+
+        raw_lines = redact.read_text(stacked, OCR_ZOOM) or []
+        if not raw_lines:
+            return "", ""
+        split_y = name.shape[0] + 6
+        name_parts = [t for r, t in raw_lines if r.y + r.h / 2 < split_y]
+        text_parts = [t for r, t in raw_lines if r.y + r.h / 2 >= split_y]
+        return " ".join(name_parts), " ".join(text_parts)
+    lines = _ocr(stacked, OCR_ZOOM)
     if not lines:
         return "", ""
     return lines[0], " ".join(lines[1:])
@@ -1032,6 +1119,8 @@ def cant_do(tile: Tile, builder: bool, memory: Memory | None) -> bool:
         return True
     if tile.kind == "unit":
         return memory is None or not memory.army.get(tile.unit or "", False)
+    if is_wall_challenge(tile.name, tile.text):
+        return memory is None or not has_wall_breakers(memory.army)
     return False
 
 
@@ -1059,22 +1148,28 @@ def _choose(game: Game, tiles: list[Tile], builder: bool, memory: Memory | None,
         doable = [t for t in doable if t not in filled]
     doable.sort(key=lambda t: -worth(t, t.kind) / battles_for(t, per_battle))
     units = [t.unit for t in doable if t.kind == "unit" and t.unit]
+    needs_wall_check = any(is_wall_challenge(t.name, t.text) for t in doable)
+    wall_units = [u for u in WALL_BREAKERS if u in pictures] if needs_wall_check else []
+    check_units = list(dict.fromkeys([*units, *wall_units]))
     has: dict[str, bool] = {}
-    if units:
+    if check_units:
         fresh = memory is not None and memory.army_read is not None and game.clock() - memory.army_read < ARMY_FRESH
-        if fresh and all(u in memory.army for u in units):
+        if fresh and all(u in memory.army for u in check_units):
             has = memory.army
         else:
-            read = army_units(game, units, pictures)
+            read = army_units(game, check_units, pictures)
             if read is not None:
                 has = read
                 if memory is not None:
                     memory.army.update(read)
                     memory.army_read = game.clock()
             log.info("Clan Games: the army has %s", ", ".join(u for u, there in has.items() if there) or "none of "
-                     + ", ".join(units))
+                     + ", ".join(check_units))
     for tile in doable:
         if tile.kind == "unit" and not has.get(tile.unit or "", False):
+            continue
+        if is_wall_challenge(tile.name, tile.text) and not has_wall_breakers(has):
+            log.info("Clan Games: skipping %r (no wall-breaking troops/spells in army)", tile.name or "wall challenge")
             continue
         return tile
     return None

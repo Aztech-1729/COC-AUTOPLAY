@@ -463,6 +463,22 @@ PICTURES: list[Picture] = [
             "dialog.", "Closing the rate-the-game dialog"),
     Picture(T.MAINTENANCE, "Maintenance break", "The yellow \"Maintenance break\" banner at the top of the "
             "news screen the game shows during a maintenance break.", "Stopping during a maintenance break"),
+    Picture(T.CONFIRM_EXIT_TITLE, "Confirm Exit", "Android's quit dialog: the title \"Confirm Exit\".",
+            "Closing notices"),
+    Picture(T.CONFIRM_EXIT_CANCEL, "Cancel (Confirm Exit)", "The \"Confirm Exit\" dialog: the orange \"Cancel\" "
+            "button (never Okay).", "Closing notices"),
+    Picture(T.BUY_DEAL_TITLE, "Buy Deal?", "Trader confirmation dialog: the title \"Buy Deal?\".",
+            "Claiming free Trader deals", folder=True),
+    Picture(T.TRADER_TITLE, "Trader Weekly Deals", "Trader window: the \"Weekly Deals\" header.",
+            "Claiming free Trader deals"),
+    Picture(T.TRADER_FREE, "Trader FREE label", "Trader Weekly Deals: the \"FREE\" label on the green free deal.",
+            "Claiming free Trader deals"),
+    Picture(T.SEASON_PASS_BTN, "Season Pass button", "Home village, bottom left right of Battle: the Season Pass "
+            "shield.", "Claiming Season Pass rewards", folder=True),
+    Picture(T.SEASON_PASS_REWARDS, "Pass Rewards tab", "Season Pass window: the \"Pass Rewards\" tab header.",
+            "Claiming Season Pass rewards"),
+    Picture(T.SEASON_PASS_CLAIM, "Season Pass Claim!", "Season Pass reward track: the neon-green \"Claim!\" label.",
+            "Claiming Season Pass rewards"),
     # Removing Home obstacles (each kind turned on in its setting).
     Picture("obstacles/map/gem_box", "Home Gem Box", "On the Home map, crop the Gem Box.", "Removing Gem Boxes",
             folder=True),

@@ -49,6 +49,24 @@ def _request(sock: socket.socket, message: str) -> None:
     raise DeviceError(f"adb failed: {reason}")
 
 
+def ping_server(port: int, timeout: float = 2.0) -> bool:
+    """Return True if an ADB server on ``port`` responds to ``host:version`` within ``timeout``."""
+    if not port or port <= 0:
+        return False
+    try:
+        sock = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+    except OSError:
+        return False
+    with sock:
+        sock.settimeout(timeout)
+        try:
+            _request(sock, "host:version")
+            _read_exact(sock, int(_read_exact(sock, 4), 16))
+            return True
+        except (OSError, DeviceError, ValueError):
+            return False
+
+
 def _server_features(port: int, serial: str) -> set[str]:
     """What the device's adbd can do (e.g. "shell_v2"), as the server knows it."""
     try:
@@ -56,9 +74,12 @@ def _server_features(port: int, serial: str) -> set[str]:
     except OSError as exc:
         raise _NoServer() from exc
     with sock:
+        sock.settimeout(SERVER_TIMEOUT)
         try:
             _request(sock, f"host-serial:{serial}:features")
             text = _read_exact(sock, int(_read_exact(sock, 4), 16)).decode(errors="replace")
+        except TimeoutError as exc:
+            raise DeviceError(f"adb timed out: features {serial}") from exc
         except OSError as exc:
             raise DeviceError(f"adb failed: connection closed ({exc})") from exc
     return set(text.strip().split(","))
@@ -117,6 +138,7 @@ def _server_push(port: int, serial: str, data: bytes, remote: str, mode: int = 0
     except OSError as exc:
         raise _NoServer() from exc
     with sock:
+        sock.settimeout(SERVER_TIMEOUT)
         try:
             _request(sock, f"host:transport:{serial}")
             _request(sock, "sync:")

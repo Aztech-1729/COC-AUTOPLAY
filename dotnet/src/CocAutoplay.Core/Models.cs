@@ -57,6 +57,16 @@ public sealed record UpgradeConfig(
     bool LabAssistant = true,
     int Builders = 0)
 {
+    public static readonly IReadOnlySet<string> HeroNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "Barbarian King",
+        "Archer Queen",
+        "Grand Warden",
+        "Royal Champion",
+        "Minion Prince",
+        "Dragon Duke",
+    };
+
     public static readonly IReadOnlyList<string> DefaultOrder =
         ["pets", "hero", "research", "equipment", "building", "walls"];
 
@@ -65,7 +75,10 @@ public sealed record UpgradeConfig(
     public IReadOnlyList<string> EffectiveResearchOnly => ResearchOnly ?? [];
     public IReadOnlyList<string> EffectivePetsOnly => PetsOnly ?? [];
     public IReadOnlyList<string> EffectiveEquipmentOnly => EquipmentOnly ?? [];
-    public bool IsHeroOnly => Enabled && Heroes && !Buildings;
+    public bool IsHeroOnly =>
+        Enabled &&
+        ((Heroes && !Buildings) ||
+         (EffectiveOnly.Count > 0 && EffectiveOnly.All(static name => !string.IsNullOrWhiteSpace(name) && HeroNames.Contains(name.Trim()))));
 }
 
 public sealed record AttackConfig(
@@ -104,7 +117,8 @@ public sealed record AttackConfig(
     bool TacticalFunnel = true,
     bool TacticalSpells = true,
     int ZapsPerTarget = 4,
-    bool ConcurrentSpeedUp = true)
+    bool ConcurrentSpeedUp = true,
+    string Cookbook = "")
 {
     public static readonly IReadOnlyList<string> DefaultSides = ["nw", "ne", "sw", "se"];
 

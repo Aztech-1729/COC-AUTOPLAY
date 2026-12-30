@@ -205,7 +205,13 @@ def upgrade(game: Game, cfg: Config, read_resources: Reader, full: set[str], las
     if not budget and not ore and survey is None and hand_over is None:
         return 0
     _drop_locked(kinds, locked)
-    lab_busy = "research" in kinds and "lab" in goblins(game)
+    goblin_slots = goblins(game)
+    if goblin_slots:
+        log.warning(
+            "1-Gem Goblin / Goblin Worker available (%s) — blocked by zero-gem safety policy (claim manually if desired)",
+            ", ".join(sorted(goblin_slots)),
+        )
+    lab_busy = "research" in kinds and "lab" in goblin_slots
     if lab_busy:
         log.info("Upgrades: the laboratory is busy (only the Goblin Researcher, for gems)")
         kinds = [k for k in kinds if k != "research"]

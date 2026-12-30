@@ -2476,6 +2476,7 @@
     "army_name": "",
     "battle_timeout": 180.0,
     "concurrent_speed_up": true,
+    "cookbook": "",
     "deploy_lines": {
      "ne": [
       1380,

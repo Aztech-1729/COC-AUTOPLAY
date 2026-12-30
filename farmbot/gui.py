@@ -6734,6 +6734,9 @@ class FarmbotWindow(FluentWindow):
         self.text(yours, "attack.recipe", FIF.PEOPLE, "Army recipe",
                   "One of the game's saved recipes (Battle, Edit Army, Saved Recipes), by its name: the bot makes "
                   "it your army, and a setup keeps it. Empty: the army is left as it is.", 200)
+        self.text(yours, "attack.cookbook", FIF.BOOK_SHELF, "Cookbook army",
+                  "Optional army name under Battle, Edit Army, Cookbook. Used before the saved recipe above when set. "
+                  "Empty: skipped.", 200)
         self.text(yours, "attack.star_bonus_recipe", FIF.PEOPLE, "Star-bonus recipe",
                   "Optional saved army recipe to switch to automatically while the daily Star Bonus is ready.", 200)
         from farmbot import army
@@ -6920,6 +6923,18 @@ class FarmbotWindow(FluentWindow):
                     "free order it can. Never Refresh, Trade or the Craft Pass.")
         self.switch(village, "bot.use_snacks", FIF.CAFE, "Use snacks and potions",
                     "Uses every item marked Use in the box left of Build.")
+        self.switch(village, "bot.claim_season_pass", FIF.CERTIFICATE, "Claim Season Pass rewards",
+                    "Off by default. Claims unlocked Silver and Gold Pass rewards when the Season Pass badge "
+                    "shows. Never buys the Gold Pass.")
+        self.switch(village, "bot.claim_trader_free", FIF.TAG, "Claim Trader free weekly deal",
+                    "Off by default. Opens the Trader's Weekly Deals and claims strictly FREE items only. "
+                    "Never spends gems or Raid Medals.")
+        self.switch(village, "bot.claim_shop_free", FIF.SHOPPING_CART, "Claim Shop free offers",
+                    "Off by default. Opens the Shop and claims strictly FREE bundles only. "
+                    "Never spends gems or real money.")
+        self.switch(village, "bot.play_single_player", FIF.GAME, "Attack Single Player Goblin maps",
+                    "Off by default. Attacks un-3-starred Single Player stages for free loot when storages are "
+                    "not full.")
         self.switch(village, "bot.clear_gravestones", FIF.BROOM, "Clear gravestones",
                     "After someone attacks you, taps a gravestone once: that clears them all.")
         obstacle_help = "Targets ordinary obstacles and Gem Boxes. Seasonal decorations are unsupported."
@@ -6952,6 +6967,9 @@ class FarmbotWindow(FluentWindow):
         village = page.add(SettingCardGroup("Village data"))
         self.switch(village, "bot.read_village", FIF.DICTIONARY, "Read the village data once a day",
                     "Reads your Town Hall and buildings from the game's Data Export, once a day.")
+        self.switch(village, "bot.warn_snow", FIF.FRIGID, "Warn if Settings Snow is ON",
+                    "Checks More Settings during village export and warns when Snow is ON, which can hurt "
+                    "OCR and enemy detection.")
         look = PushButton(FIF.VIEW, "Show")
         look.clicked.connect(self.show_village)
         self.village_card = self._card(village, None, FIF.DOCUMENT, "Your village data",
@@ -7287,6 +7305,8 @@ class FarmbotWindow(FluentWindow):
                                   else "None: the army is left as it is (or the recipe above makes it)")
         if "attack.recipe" in self.bindings:  # (greyed: an army set wins over it)
             self.bindings["attack.recipe"].enable(not wanted)
+        if "attack.cookbook" in self.bindings:
+            self.bindings["attack.cookbook"].enable(not wanted)
         card._fit_soon()
 
     def _take_army(self, read: list) -> None:

@@ -149,43 +149,61 @@ public static class ProfileLoader
         LabAssistant: GetBool(table, "lab_assistant", true),
         Builders: GetInt(table, "builders", 0));
 
-    private static AttackConfig ParseAttack(TomlTable? table) => new(
-        Recipe: GetString(table, "recipe", ""),
-        ArmyName: GetString(table, "army_name", ""),
-        Sides: GetStringList(table, "sides") is { Count: > 0 } sides ? sides : AttackConfig.DefaultSides,
-        PairSides: GetBool(table, "pair_sides", false),
-        Waves: GetInt(table, "waves", 1),
-        Objective: GetString(table, "objective", "farming"),
-        Placement: GetString(table, "placement", "spread"),
-        TroopSpeed: GetInt(table, "troop_speed", 7),
-        WaveSpeed: GetInt(table, "wave_speed", 8),
-        UseSiege: GetBool(table, "use_siege", false),
-        SuperTroops: GetBool(table, "super_troops", false),
-        HeroAbilities: GetBool(table, "hero_abilities", true),
-        HeroAbilityDelay: GetDouble(table, "hero_ability_delay", 10.0),
-        AbilityHealth: GetDouble(table, "ability_health", 0.0),
-        AbilityMaxWait: GetDouble(table, "ability_max_wait", 45.0),
-        HeroWalk: GetString(table, "hero_walk", "off"),
-        SpeedUp: GetBool(table, "speed_up", true),
-        StarBonus: GetBool(table, "star_bonus", true),
-        EndWhenNoLoot: GetBool(table, "end_when_no_loot", true),
-        NoLootSeconds: GetDouble(table, "no_loot_seconds", 15.0),
-        EndAtLootShare: GetDouble(table, "end_at_loot_share", 0.9),
-        EndAtDamage: GetDouble(table, "end_at_damage", 0.0),
-        EndAtStars: GetInt(table, "end_at_stars", 0),
-        EndWhenFull: GetBool(table, "end_when_full", true),
-        TapsPerBatch: GetInt(table, "taps_per_batch", 6),
-        MaxBatchesPerCard: GetInt(table, "max_batches_per_card", 12),
-        BattleTimeout: GetDouble(table, "battle_timeout", 180.0),
-        SpellPlacement: GetString(table, "spell_placement", "together"),
-        SpellReach: GetDouble(table, "spell_reach", 0.45),
-        Spells: GetString(table, "spells", "auto"),
-        SmartSpells: GetBool(table, "smart_spells", true),
-        TacticalAi: GetBool(table, "tactical_ai", true),
-        TacticalFunnel: GetBool(table, "tactical_funnel", true),
-        TacticalSpells: GetBool(table, "tactical_spells", true),
-        ZapsPerTarget: GetInt(table, "zaps_per_target", 4),
-        ConcurrentSpeedUp: GetBool(table, "concurrent_speed_up", true));
+    private static AttackConfig ParseAttack(TomlTable? table)
+    {
+        var rawSides = GetStringList(table, "sides");
+        List<string>? cleanedSides = null;
+        if (rawSides is { Count: > 0 })
+        {
+            cleanedSides = new List<string>(rawSides.Count);
+            foreach (var side in rawSides)
+            {
+                if (!string.IsNullOrWhiteSpace(side))
+                {
+                    cleanedSides.Add(side.Trim());
+                }
+            }
+        }
+
+        return new AttackConfig(
+            Recipe: GetString(table, "recipe", ""),
+            ArmyName: GetString(table, "army_name", ""),
+            Sides: cleanedSides is { Count: > 0 } ? cleanedSides : AttackConfig.DefaultSides,
+            PairSides: GetBool(table, "pair_sides", false),
+            Waves: GetInt(table, "waves", 1),
+            Objective: GetString(table, "objective", "farming"),
+            Placement: GetString(table, "placement", "spread"),
+            TroopSpeed: GetInt(table, "troop_speed", 7),
+            WaveSpeed: GetInt(table, "wave_speed", 8),
+            UseSiege: GetBool(table, "use_siege", false),
+            SuperTroops: GetBool(table, "super_troops", false),
+            HeroAbilities: GetBool(table, "hero_abilities", true),
+            HeroAbilityDelay: GetDouble(table, "hero_ability_delay", 10.0),
+            AbilityHealth: GetDouble(table, "ability_health", 0.0),
+            AbilityMaxWait: GetDouble(table, "ability_max_wait", 45.0),
+            HeroWalk: GetString(table, "hero_walk", "off"),
+            SpeedUp: GetBool(table, "speed_up", true),
+            StarBonus: GetBool(table, "star_bonus", true),
+            EndWhenNoLoot: GetBool(table, "end_when_no_loot", true),
+            NoLootSeconds: GetDouble(table, "no_loot_seconds", 15.0),
+            EndAtLootShare: GetDouble(table, "end_at_loot_share", 0.9),
+            EndAtDamage: GetDouble(table, "end_at_damage", 0.0),
+            EndAtStars: GetInt(table, "end_at_stars", 0),
+            EndWhenFull: GetBool(table, "end_when_full", true),
+            TapsPerBatch: GetInt(table, "taps_per_batch", 6),
+            MaxBatchesPerCard: GetInt(table, "max_batches_per_card", 12),
+            BattleTimeout: GetDouble(table, "battle_timeout", 180.0),
+            SpellPlacement: GetString(table, "spell_placement", "together"),
+            SpellReach: GetDouble(table, "spell_reach", 0.45),
+            Spells: GetString(table, "spells", "auto"),
+            SmartSpells: GetBool(table, "smart_spells", true),
+            TacticalAi: GetBool(table, "tactical_ai", true),
+            TacticalFunnel: GetBool(table, "tactical_funnel", true),
+            TacticalSpells: GetBool(table, "tactical_spells", true),
+            ZapsPerTarget: GetInt(table, "zaps_per_target", 4),
+            ConcurrentSpeedUp: GetBool(table, "concurrent_speed_up", true),
+            Cookbook: GetString(table, "cookbook", ""));
+    }
 
     private static StorageConfig ParseStorage(TomlTable? table) => new(
         Gold: GetLong(table, "gold", 0),

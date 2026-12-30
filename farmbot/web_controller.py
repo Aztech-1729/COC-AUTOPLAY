@@ -122,6 +122,11 @@ def fallback_nl_command(prompt: str) -> tuple[dict[str, Any], str]:
         ("enable walls", {"walls.enabled": True}),
         ("disable walls", {"walls.enabled": False}),
         ("maintain only", {"search.maintain_only": True}),
+        ("claim season pass", {"bot.claim_season_pass": True}),
+        ("claim trader free", {"bot.claim_trader_free": True}),
+        ("claim shop free", {"bot.claim_shop_free": True}),
+        ("single player", {"bot.play_single_player": True}),
+        ("warn snow", {"bot.warn_snow": True}),
     ):
         if phrase in low:
             changes.update(updates)

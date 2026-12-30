@@ -18,6 +18,11 @@ bst.feature.rooting="0"
 '''
 
 
+@pytest.fixture(autouse=True)
+def _reset_other_ports(monkeypatch):
+    monkeypatch.setattr(bluestacks, "other_ports", None)
+
+
 def test_parse_conf_lists_instances_main_first():
     enabled, instances = bluestacks.parse_conf(CONF)
     assert enabled

@@ -12,6 +12,7 @@
     <ProjectReference Include="..\..\src\CocAutoplay.Adb\CocAutoplay.Adb.csproj" />
     <ProjectReference Include="..\..\src\CocAutoplay.Vision\CocAutoplay.Vision.csproj" />
     <ProjectReference Include="..\..\src\CocAutoplay.Engine\CocAutoplay.Engine.csproj" />
+    <ProjectReference Include="..\..\src\CocAutoplay.App\CocAutoplay.App.csproj" />
   </ItemGroup>
 
   <ItemGroup>

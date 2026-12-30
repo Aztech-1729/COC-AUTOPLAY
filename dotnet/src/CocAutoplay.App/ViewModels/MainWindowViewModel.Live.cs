@@ -641,6 +641,20 @@ public sealed partial class MainWindowViewModel
                 {
                     if (captured.FarmNumber > 0)
                     {
+                        var isRaidIssue =
+                            (captured.Title.Contains("OCR", StringComparison.OrdinalIgnoreCase) &&
+                             captured.Title.Contains("raid", StringComparison.OrdinalIgnoreCase)) ||
+                            captured.Title.Contains("0★", StringComparison.OrdinalIgnoreCase);
+                        if (!isRaidIssue)
+                        {
+                            var targetTile = LiveAccounts.FirstOrDefault(t => t.FarmNumber == captured.FarmNumber);
+                            if (targetTile is not null)
+                            {
+                                SelectAccount(targetTile);
+                                return;
+                            }
+                        }
+
                         _severityFilter = "issues";
                         OnPropertyChanged(nameof(FilterAllActive));
                         OnPropertyChanged(nameof(FilterIssuesActive));
@@ -680,9 +694,10 @@ public sealed partial class MainWindowViewModel
 
         HeaderSummaryBadgeText = $"{snap.TotalAccounts} accounts · {snap.OnlineVms} online · {snap.TotalAttacksAllTime.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} raids";
         SidebarFooterSummary = $"{snap.TotalAccounts} acc · {snap.OnlineVms} live · {snap.TotalAttacksAllTime.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} raids";
+        var onnxSuffix = string.IsNullOrWhiteSpace(snap.OnnxStatusText) ? string.Empty : $" • {snap.OnnxStatusText}";
         WorkerRuntimeStatusLine = snap.PythonVenvPath is not null
-            ? $"Python .venv ready • ADB: {(snap.AdbPath is not null ? "OK" : "missing")}"
-            : "Python .venv missing — read-only mode";
+            ? $"Python .venv ready • ADB: {(snap.AdbPath is not null ? "OK" : "missing")}{onnxSuffix}"
+            : $"Python .venv missing — read-only mode{onnxSuffix}";
 
         Volatile.Write(ref _runningTileSnapshot, LiveAccounts.Where(static t => t.VmRunning).ToArray());
         UpdateDashboardExtrasSummary();

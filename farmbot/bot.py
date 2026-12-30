@@ -10,11 +10,11 @@ import sqlite3
 import threading
 from collections import Counter
 from dataclasses import replace
-from datetime import date, datetime, timedelta, timezone  # noqa: F401 (re-exported: see below)
+from datetime import date, datetime, timedelta, timezone, UTC  # noqa: F401 (re-exported: see below)
 from pathlib import Path
 from collections.abc import Callable
 
-from farmbot import (accounts, army, armydata, diag, display, gamedata, history, human, imagefile, instances, language, planner, screens,
+from farmbot import (accounts, army, armydata, diag, display, extras, gamedata, history, human, imagefile, instances, language, planner, screens,
                      starbonus, strategies, townhall, tracker, upgradable, wakeup)  # noqa: F401
 from farmbot.timings import Timings
 from farmbot.notify import Notifier
@@ -27,7 +27,7 @@ from farmbot.system2 import DEFAULT_SCREEN_SIZE, System2Advisor, System2Config, 
 from farmbot.watcher import FrameWatcher
 # (capital, clan, ranked, strategies, timezone and war are used in farmbot/botparts now: kept, as
 # farmbot.bot.<name> is how tests and older code reach them)
-from farmbot.tasks import army_build as army_task, attack, browse, builder, capital, clan, clan_games, craft, export, ranked, recipes, search, season_pass, snacks, super_troops, switch_account, trader, upgrade, village, war  # noqa: F401
+from farmbot.tasks import army_build as army_task, attack, browse, build_list, builder, capital, clan, clan_games, cookbook, craft, export, ranked, recipes, search, season_pass, shop, single_player, snacks, super_troops, switch_account, trader, upgrade, village, war  # noqa: F401
 from farmbot.tasks import army as army_reading
 from farmbot.tasks.search import Loot
 from farmbot.botparts.builder_base import BuilderBaseMixin
@@ -53,6 +53,9 @@ EXTRA_NAMES = {"_collect": "collecting", "_loot_cart": "the loot cart", "_graves
                "_snacks": "snacks and potions",
                "_season_pass": "Season Pass rewards",
                "_trader_free": "free Trader deals",
+               "_shop_free": "free Shop offers",
+               "_single_player": "Single Player Goblin Map",
+               "_check_goblin_worker": "1-Gem Goblin check",
                "_craft_orders": "Craft Event orders",
                "_treasury": "the Clan Castle treasury",
                "_clan_visit": "the clan (donations, requests)", "_capital": "Clan Capital raids",
@@ -63,7 +66,7 @@ EXTRA_NAMES = {"_collect": "collecting", "_loot_cart": "the loot cart", "_graves
                "_bb_obstacles": "removing builder base obstacles",
                "_upgrades": "upgrades", "builder": "the Builder Base", "_browse": "looking around the game",
                "ranked_attacks": "ranked battles", "war_attacks": "clan war attacks",
-               "_army": "the army", "_army_recipe": "the army recipe"}
+               "_army": "the army", "_army_recipe": "the army recipe", "_army_cookbook": "the cookbook army"}
 ERROR_SCREENS_KEPT = 200  # newest failed-round screens kept; older ones are deleted
 STORAGE_MAX_TRIES = 3  # readings a day of what a village's storages hold, until one works
 # Obstacles grow back a few at a time while the account is away: each
@@ -312,6 +315,8 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         # there: not looked for again until it changes), and tries that couldn't look.
         self._recipe_done: str | None = None
         self._recipe_tries = 0
+        self._cookbook_done: str | None = None
+        self._cookbook_tries = 0
         self._army_done: tuple | None = None  # attack.army as last built (or given up on)
         self._army_tries = 0
         self.storage_full = False  # set when the storages in bot.stop_when_full are all full
@@ -365,6 +370,10 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         self._treasury_after: datetime | None = None  # when to look at the Clan Castle's treasury again
         self._craft_after: datetime | None = None  # when to look at the Craft Event's board again
         self._pass_after: datetime | None = None  # when to look at the Season Pass rewards again
+        self._trader_after: datetime | None = None  # when to visit Trader Weekly Deals again
+        self._shop_after: datetime | None = None  # when to scan Shop FREE offers again
+        self._single_player_after: datetime | None = None  # when to scan Single Player Goblin Map again
+        self._goblin_warned_at: datetime | None = None
         self._capital_after: datetime | None = None  # when to look for Clan Capital raids again
         self._games_after: datetime | None = None  # when to look at the Clan Games board again
         self._games_memory = clan_games.Memory()  # challenges told apart, and the army's units
@@ -451,6 +460,8 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             self._bb_collected_at = self._since_home_collect = None
             self._collect_at = self._donate_at = None
             self._in_clan = self._next_request = self._treasury_after = self._capital_after = self._ranked_after = self._war_after = None
+            self._trader_after = self._shop_after = self._single_player_after = None
+            self._goblin_warned_at = None
             self._games_after, self._games_memory, self._games_choose = None, clan_games.Memory(), False
             self._games_going, self._games_quiet, self._games_kept = None, 0, False
             self._games_save = None  # (the other account's file)
@@ -458,6 +469,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             self.village, self._said_locked = None, set()
             self._bb_report, self._bb_started, self._bb_sent_home, self._wake_visit = None, False, False, None
             self._recipe_done, self._recipe_tries = None, 0  # (that account's recipes)
+            self._cookbook_done, self._cookbook_tries = None, 0
             self._army_done, self._army_tries = None, 0  # (and army)
         return True
 
@@ -1245,7 +1257,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         what it last made of it, and what it was at: for a failure's log line."""
         g = self.game
         said = [f"emulator {self.config.device.mode}", f"UI scale {g.ui_scale or 1.0:.2f}",
-                f"window scale {g.window_scale or g.vision.window_scale:.2f}"]
+                f"window scale {g.window_scale or getattr(g.vision, 'window_scale', 1.0):.2f}"]
         screen = getattr(g, "screen", None)
         if screen is not None and hasattr(screen, "shape"):
             said.append(f"screen {screen.shape[1]}x{screen.shape[0]}")
@@ -1479,14 +1491,26 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         return {k: max(round(maxes[k] * search.FULL_AMOUNT) - getattr(before, k), 0) for k in kinds} or None
 
     def _army(self) -> None:
-        """attack.army: My Army made it, once each time the setting changes
-        (fitted to what this account has unlocked and its army space). With
-        none set the recipe (attack.recipe) is used, as before."""
+        """Army preparation priority:
+        1. ``attack.army`` (shared My Army fit, if enabled)
+        2. ``attack.cookbook`` (or ``attack.recipe`` prefixed ``"cookbook:"``)
+        3. ``attack.recipe`` (Saved Recipes)
+        """
         if (self._account or "") in self.read_army:
             self._read_my_army()
             return  # (the army read goes to the setting through the window: nothing built this visit)
         wanted = self.config.attack.army if army.ENABLED else []
         if not wanted:
+            cookbook_name = " ".join(getattr(self.config.attack, "cookbook", "").split())
+            if cookbook_name:
+                self._army_cookbook(cookbook_name)
+                return
+            recipe_name = " ".join(self.config.attack.recipe.split())
+            if recipe_name.casefold().startswith("cookbook:"):
+                stripped = recipe_name.split(":", 1)[1].strip()
+                if stripped:
+                    self._army_cookbook(stripped)
+                    return
             self._army_recipe()
             return
         key = tuple((e["id"], e["count"]) for e in wanted)
@@ -1584,6 +1608,21 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         self.read_army.discard(self._account or "")
         self._army_read_tries.pop(self._account or "", None)
 
+    def _army_cookbook(self, name: str | None = None) -> None:
+        """attack.cookbook: the Cookbook army of that name made the army, once
+        each time the setting changes."""
+        target = " ".join((name if name is not None else getattr(self.config.attack, "cookbook", "")).split())
+        if not target or target == self._cookbook_done:
+            return
+        done = cookbook.use_cookbook(self.game, target)
+        if done is None:
+            self._cookbook_tries += 1
+            if self._cookbook_tries < RECIPE_TRIES:
+                return
+            log.warning("Army: Cookbook couldn't be looked at %d times: \"%s\" isn't tried again until "
+                        "Cookbook changes", RECIPE_TRIES, target)
+        self._cookbook_done, self._cookbook_tries = target, 0
+
     def _army_recipe(self) -> None:
         """attack.recipe: the saved recipe of that name made the army, once
         each time the setting changes (an attack setup loaded, say)."""
@@ -1669,6 +1708,9 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         self._extra(self._snacks)
         self._extra(self._season_pass)
         self._extra(self._trader_free)
+        self._extra(self._shop_free)
+        self._extra(self._single_player)
+        self._extra(self._check_goblin_worker)
         self.checkpoint()
         for job in human.order(self.game.rng, [self._clan_visit, self._capital, self._clan_games],
                                self.game.uses("chore_order")):
@@ -1866,6 +1908,21 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                 self._village_tries[account] = (today, tries + 1)
                 self.status("Reading the village data (Settings → Data Export)")
                 text = export.copy_village(self.game)
+                snow_on = getattr(self.game, "_last_snow_on", None)
+                edir = self._extras_dir()
+                if snow_on is True and self.config.bot.warn_snow:
+                    log.warning(
+                        "Settings: Snow is ON in More Settings — turn Snow OFF for cleaner OCR and enemy detection"
+                    )
+                    if edir is not None:
+                        extras.upsert_alert(
+                            edir,
+                            "warn",
+                            "Snow: ON in Settings",
+                            "Turn Snow OFF in More Settings for cleaner OCR",
+                        )
+                elif snow_on is False and edir is not None:
+                    extras.clear_alert(edir, "Snow: ON in Settings")
                 fresh = townhall.parse(text)
                 if fresh is not None:
                     fresh.read_on = today
@@ -2053,15 +2110,122 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         else:
             self._pass_badge = None
 
+    def _extras_dir(self) -> Path | None:
+        """Instance directory holding ``extras.json``, or ``None`` without a home dir."""
+        vpath_fn = getattr(self, "_village_path", None)
+        vpath = vpath_fn(getattr(self, "_account", None)) if callable(vpath_fn) else None
+        if vpath is not None:
+            vp = Path(vpath)
+            if vp.parent.name != "profiles":
+                return vp.parent
+        home = getattr(self.config, "home", None)
+        if home:
+            return instances.resolve(self.config, ".")
+        return None
+
     def _trader_free(self) -> None:
-        """Claim the Trader's strictly FREE weekly deal when Weekly Deals is open."""
+        """Claim the Trader's strictly FREE weekly deal (when open, or via Home -> Trader)."""
         if not self.config.bot.claim_trader_free or not trader.available(self.game):
             return
         self.game.refresh()
-        if not trader.is_open(self.game):
+        if trader.is_open(self.game):
+            if trader.claim_free_on_open_trader(self.game):
+                log.info("Trader: claimed FREE weekly deal")
             return
-        if trader.claim_free_on_open_trader(self.game):
+        if not (self.game.has(T.BATTLE) and self.game.find(T.BATTLE) is not None):
+            return
+        now_fn = getattr(self, "_now", None)
+        if now_fn is None:
+            return
+        now = now_fn()
+        trader_after = getattr(self, "_trader_after", None)
+        if trader_after and now < trader_after:
+            return
+        self._trader_after = now + trader.LOOK_EVERY
+        if hasattr(self, "_centred"):
+            self._centred()
+        if trader.open_and_claim_free(self.game):
             log.info("Trader: claimed FREE weekly deal")
+
+    def _shop_free(self) -> None:
+        """Claim strictly FREE zero-cost Shop offers (dual green + OCR + zero-gem/currency check)."""
+        if not self.config.bot.claim_shop_free:
+            return
+        if not (self.game.has(T.BATTLE) and self.game.has(T.CLOSE)):
+            return
+        now = self._now()
+        if self._shop_after and now < self._shop_after:
+            return
+        claimed = shop.claim_free_offers(self.game)
+        self._shop_after = now + shop.LOOK_EVERY
+        if claimed:
+            log.info("Shop: claimed %d FREE offer(s)", claimed)
+
+    def _single_player(self) -> None:
+        """Scan Single Player Goblin Map on a 6h cooldown and optionally play opt-in stages."""
+        if not self.config.bot.play_single_player:
+            return
+        edir = self._extras_dir()
+        if not (self.game.has(T.BATTLE) and self.game.has(T.CLOSE)):
+            return
+        now = self._now()
+        if self._single_player_after and now < self._single_player_after:
+            return
+        self._single_player_after = now + single_player.LOOK_EVERY
+        play = bool(not self.config.search.maintain_only and not self._all_full())
+        res = single_player.scan_or_attack(self.game, self.config, play=play)
+        if res.get("attacked"):
+            self.attacks += 1
+            self.attacks_today += 1
+        loot_avail = int(res.get("loot_available") or 0)
+        stars_earned = res.get("stars_earned")
+        stars_total = res.get("stars_total")
+        if edir is not None:
+            if loot_avail > 0:
+                stars_msg = f"{stars_earned}/{stars_total} stars, " if stars_earned is not None and stars_total else ""
+                extras.upsert_alert(
+                    edir,
+                    "info",
+                    "Single Player loot",
+                    f"{stars_msg}{loot_avail:,} visible loot available on Goblin Map",
+                )
+            elif stars_earned is not None and stars_total and stars_earned >= stars_total:
+                extras.clear_alert(edir, "Single Player loot")
+
+    def _check_goblin_worker(self) -> None:
+        """Detect active 1-Gem Goblin overlay and surface zero-gem safety warning & alert."""
+        slots = build_list.goblin_status(self.game)
+        edir = self._extras_dir()
+        if not slots:
+            if edir is not None:
+                extras.clear_alert(edir, "Goblin Worker available")
+            return
+        now_fn = getattr(self, "_now", datetime.now)
+        now = now_fn()
+        warned_at = getattr(self, "_goblin_warned_at", None)
+        if warned_at is None or (now - warned_at) >= timedelta(hours=1):
+            self._goblin_warned_at = now
+            log.warning(
+                "1-Gem Goblin / Goblin Worker available (%s) — blocked by zero-gem safety policy "
+                "(claim manually if desired)",
+                ", ".join(sorted(slots)),
+            )
+        if edir is not None:
+            extras.upsert_alert(
+                edir,
+                "info",
+                "Goblin Worker available",
+                f"Goblin Builder/Researcher active ({', '.join(sorted(slots))}; 1 Gem / gem-cost blocked by zero-gem policy)",
+            )
+
+    def _games_challenge_active(self) -> bool:
+        """Any active Clan Games challenge during the active phase (even if fight_on is off)."""
+        cfg = self.config.clan_games
+        if not (cfg.enabled and self._games_going):
+            return False
+        from farmbot.tasks import clan_games as cg_task
+
+        return cg_task.phase(self._now().astimezone(UTC))[0] == "games"
 
     def _craft_orders(self) -> None:
         """The Craft Event's free orders, crafted once a material is full
@@ -2676,7 +2840,8 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         bonus = self._star_bonus_due()  # (read on the village: the battle menu covers the strip)
         # (League bonus farming goes on: its bonus goes to the treasury.)
         if (not waiting and bonus is None and not cfg.attack.league_bonus
-                and not self._games_fighting() and self._nowhere_for_loot(before)):
+                and not self._games_fighting() and not self._games_challenge_active()
+                and self._nowhere_for_loot(before)):
             return self._rest_nowhere_for_loot()
         star_recipe = " ".join(getattr(cfg.attack, "star_bonus_recipe", "").split())
         if bonus is not None and star_recipe and star_recipe != self._recipe_done:

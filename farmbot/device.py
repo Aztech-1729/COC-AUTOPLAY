@@ -12,6 +12,7 @@ import logging
 import ntpath
 import os
 import re
+import socket
 import subprocess
 import tempfile
 import threading
@@ -34,7 +35,7 @@ from farmbot.touch import (ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_PRESSURE
                            pinch_events, tap_events, touch_events)
 # The adb server's socket protocol lives in farmbot/adb_server.py; imported here for AdbDevice.
 from farmbot.adb_server import (SERVER_TIMEOUT, SYNC_CHUNK, _NoServer, _read_exact,  # noqa: F401
-                                _request, _server_call, _server_features, _server_push)
+                                _request, _server_call, _server_features, _server_push, ping_server)
 
 log = logging.getLogger(__name__)
 
@@ -100,19 +101,43 @@ def switch_off_ad_apps(device: Device, packages: tuple[str, ...], emulator: str)
                      extra={"file_only": True})
 
 
+def _adb_key(adb_path: str) -> str:
+    key = os.path.normcase(os.path.abspath(adb_path)) if os.path.dirname(adb_path) else adb_path.lower()
+    if ntpath.splitdrive(adb_path)[0]:
+        key = ntpath.normcase(ntpath.normpath(adb_path))
+    return key
+
+
 def server_port_for(adb_path: str) -> int:
     """COCFARM's adb server for this adb: 15037 for the first, the next port
     for each other one (farms on two emulators run two adbs of their own
     versions, which mustn't share a server either)."""
     if not SERVER_PORT:  # the usual shared server
         return 0
-    key = os.path.normcase(os.path.abspath(adb_path)) if os.path.dirname(adb_path) else adb_path.lower()
-    if ntpath.splitdrive(adb_path)[0]:
-        key = ntpath.normcase(ntpath.normpath(adb_path))
+    key = _adb_key(adb_path)
     with _ports_lock:
         if key not in _ports:
             _ports[key] = SERVER_PORT + len(_ports)
         return _ports[key]
+
+
+def rotate_server_port(adb_path: str, old_port: int | None = None) -> int:
+    """Allocate a fresh private ADB server port for ``adb_path`` after a socket hang."""
+    if not SERVER_PORT:
+        return 0
+    key = _adb_key(adb_path)
+    with _ports_lock:
+        base = max(SERVER_PORT, max(_ports.values(), default=SERVER_PORT - 1) + 1, (old_port or 0) + 1)
+        candidate = base
+        for _ in range(32):
+            try:
+                with socket.create_connection(("127.0.0.1", candidate), timeout=0.1):
+                    candidate += 1
+                    continue
+            except OSError:
+                break
+        _ports[key] = candidate
+        return candidate
 
 TAPS_FILE = "/data/local/tmp/farmbot_taps"
 PINCH_FILE = "/data/local/tmp/farmbot_pinch"
@@ -176,9 +201,12 @@ class AdbDevice:
     def _other_online_devices(self) -> list[str] | None:
         """Online serials on this ADB server other than ``self.serial``, or
         ``None`` when the server itself cannot be queried."""
+        adb_path = getattr(self, "adb_path", "adb")
+        server = getattr(self, "_server", [])
+        serial = getattr(self, "serial", "")
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         result = subprocess.run(
-            [self.adb_path, *self._server, "devices"],
+            [adb_path, *server, "devices"],
             capture_output=True,
             timeout=10,
             creationflags=flags,
@@ -200,9 +228,25 @@ class AdbDevice:
             if not in_list:
                 continue
             parts = stripped.split()
-            if len(parts) >= 2 and parts[0] != self.serial and parts[1] == "device":
+            if len(parts) >= 2 and parts[0] != serial and parts[1] == "device":
                 others.append(parts[0])
         return others
+
+    def _rotate_server_port(self) -> int | None:
+        """Switch this device to a fresh private ADB server port."""
+        server = getattr(self, "_server", [])
+        adb_path = getattr(self, "adb_path", "adb")
+        old_port = getattr(self, "_port", 0)
+        if not server or not SERVER_PORT:
+            return None
+        new_port = rotate_server_port(adb_path, old_port)
+        if not new_port:
+            return None
+        log.warning("Rotating local ADB server port %s -> %d for %s", old_port or "?", new_port,
+                    getattr(self, "serial", ""))
+        self._port = new_port
+        self._server = ["-P", str(new_port)]
+        return new_port
 
     def _restart_adb_server(self) -> bool:
         """Reset a wedged private ADB server when no other device is online on it.
@@ -211,6 +255,9 @@ class AdbDevice:
         avoid dropping sibling farms (or if ``adb`` could not be executed).
         """
         self.stop_stream()
+        adb_path = getattr(self, "adb_path", "adb")
+        server = getattr(self, "_server", [])
+        serial = getattr(self, "serial", "")
 
         try:
             others = self._other_online_devices()
@@ -223,29 +270,50 @@ class AdbDevice:
         if others:
             log.warning(
                 "Skipping local ADB server restart for %s; other device(s) online: %s",
-                self.serial,
+                serial,
                 ", ".join(others),
             )
             return False
 
-        log.warning("Restarting local ADB server for %s", self.serial)
+        log.warning("Restarting local ADB server for %s", serial)
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        kill_timed_out = False
         for verb in ("kill-server", "start-server"):
             try:
                 subprocess.run(
-                    [self.adb_path, *self._server, verb],
+                    [adb_path, *server, verb],
                     capture_output=True,
                     timeout=10,
                     creationflags=flags,
                     check=False,
                 )
+            except subprocess.TimeoutExpired:
+                if verb == "kill-server":
+                    kill_timed_out = True
             except (OSError, subprocess.SubprocessError):
                 pass
             time.sleep(0.5 if verb == "kill-server" else 1.0)
+        direct = getattr(self, "_direct", False)
+        port = getattr(self, "_port", 0)
+        if server and (kill_timed_out or (direct and port and not ping_server(port, timeout=2.0))):
+            if self._rotate_server_port():
+                try:
+                    subprocess.run(
+                        [adb_path, *getattr(self, "_server", []), "start-server"],
+                        capture_output=True,
+                        timeout=10,
+                        creationflags=flags,
+                        check=False,
+                    )
+                except (OSError, subprocess.SubprocessError):
+                    pass
+                time.sleep(0.5)
         return True
 
     def _adb(self, *args: str, retry: bool = True) -> bytes:
-        command = [self.adb_path, *self._server, "-s", self.serial, *args]
+        adb_path = getattr(self, "adb_path", "adb")
+        serial = getattr(self, "serial", "")
+        command = [adb_path, *getattr(self, "_server", []), "-s", serial, *args]
         try:
             out = self._call(command, args)
         except DeviceError as exc:
@@ -260,9 +328,9 @@ class AdbDevice:
         else:
             self._gone = False
             return out
-        log.info("Lost the connection to %s; reconnecting", self.serial)
+        log.info("Lost the connection to %s; reconnecting", serial)
         since = _clock()
-        time.sleep(1 if ":" in self.serial else 3)  # an emulator-NNNN serial is found again by itself
+        time.sleep(1 if ":" in serial else 3)  # an emulator-NNNN serial is found again by itself
         afresh = "offline" in str(lost) or "timed out" in str(lost)
         while True:
             try:
@@ -271,20 +339,25 @@ class AdbDevice:
             except DeviceError as exc2:
                 if not any(s in str(exc2) for s in DROPPED):
                     raise
-                can_wait = self.patient and bool(UNREACHED.search(str(exc2))) and not self._gone and not self.stop_asked()
+                patient = getattr(self, "patient", False)
+                gone = getattr(self, "_gone", False)
+                stop_asked_fn = getattr(self, "stop_asked", None)
+                stopped = bool(stop_asked_fn()) if callable(stop_asked_fn) else False
+                can_wait = patient and bool(UNREACHED.search(str(exc2))) and not gone and not stopped
                 if can_wait and _clock() - since < RECONNECT_FOR:
                     time.sleep(RECONNECT_EVERY)
                     afresh = True  # (adb can go on calling a dead connection "already connected")
                     continue
                 log.warning("ADB still unresponsive (%s)", exc2)
                 self._restart_adb_server()
+                command = [adb_path, *getattr(self, "_server", []), "-s", serial, *args]
                 try:
                     self.connect(afresh=True)
                     out = self._call(command, args)
                 except DeviceError as exc3:
-                    if self.patient and UNREACHED.search(str(exc3)):
+                    if getattr(self, "patient", False) and UNREACHED.search(str(exc3)):
                         self._gone = True
-                        log.warning("No connection to %s for %.0fs", self.serial, _clock() - since)
+                        log.warning("No connection to %s for %.0fs", serial, _clock() - since)
                     raise
                 else:
                     self._gone = False
@@ -292,29 +365,31 @@ class AdbDevice:
             else:
                 self._gone = False
                 if _clock() - since >= RECONNECT_EVERY:
-                    log.info("Connected to %s again after %.0fs", self.serial, _clock() - since)
+                    log.info("Connected to %s again after %.0fs", serial, _clock() - since)
                 return out
 
     def _call(self, command: list[str], args: tuple[str, ...]) -> bytes:
-        if self._direct and args and args[0] in ("shell", "exec-out"):
+        if getattr(self, "_direct", False) and args and args[0] in ("shell", "exec-out"):
             try:
                 return self._via_server(args)
             except _NoServer:  # adb.exe starts the server; the next call finds it
                 log.debug("No adb server listening: %s through adb.exe", args[0])
-        return self._run(command)
+        return getattr(self, "_run", _run)(command)
 
     def _via_server(self, args: tuple[str, ...]) -> bytes:
         """``adb shell``/``adb exec-out`` spoken straight to the adb server."""
+        port = getattr(self, "_port", SERVER_PORT)
+        serial = getattr(self, "serial", "")
         line = " ".join(args[1:])
         if args[0] == "exec-out":
-            return _server_call(self._port, self.serial, "exec:" + line)
-        if self._shell_v2 is None:
-            self._shell_v2 = "shell_v2" in _server_features(self._port, self.serial)
+            return _server_call(port, serial, "exec:" + line)
+        if getattr(self, "_shell_v2", None) is None:
+            self._shell_v2 = "shell_v2" in _server_features(port, serial)
             if not self._shell_v2:
-                log.info("%s has no shell v2; using the plain shell", self.serial, extra={"file_only": True})
+                log.info("%s has no shell v2; using the plain shell", serial, extra={"file_only": True})
         if self._shell_v2:
-            return _server_call(self._port, self.serial, "shell,v2,raw:" + line, v2=True)
-        return _server_call(self._port, self.serial, "shell:" + line)
+            return _server_call(port, serial, "shell,v2,raw:" + line, v2=True)
+        return _server_call(port, serial, "shell:" + line)
 
     def shell(self, *args: str, retry: bool = True) -> str:
         """``adb shell`` with ``args``: its output, as text."""
@@ -329,16 +404,20 @@ class AdbDevice:
         offline stays so ("already connected") until it's disconnected."""
         if afresh:
             self.stop_stream()
-        if ":" in self.serial:
+        serial = getattr(self, "serial", "")
+        adb_path = getattr(self, "adb_path", "adb")
+        server = getattr(self, "_server", [])
+        runner = getattr(self, "_run", _run)
+        if ":" in serial:
             if afresh:
                 with contextlib.suppress(DeviceError):
-                    self._run([self.adb_path, *self._server, "disconnect", self.serial])
-            out = self._run([self.adb_path, *self._server, "connect", self.serial]).decode(errors="replace")
+                    runner([adb_path, *server, "disconnect", serial])
+            out = runner([adb_path, *server, "connect", serial]).decode(errors="replace")
             if "connected" not in out:
-                raise DeviceError(f"could not connect to {self.serial}: {out.strip()}")
-        if self.serial not in _announced:  # not again on every try while an emulator starts
-            _announced.add(self.serial)
-            log.info("Using device %s", self.serial)
+                raise DeviceError(f"could not connect to {serial}: {out.strip()}")
+        if serial not in _announced:  # not again on every try while an emulator starts
+            _announced.add(serial)
+            log.info("Using device %s", serial)
 
     def screenshot(self) -> np.ndarray:
         """The screen as a BGR image: live H264 stream when fresh, raw ``screencap``, else PNG."""

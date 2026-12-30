@@ -99,6 +99,105 @@ public static class AttackTask
     }
 
     /// <summary>
+    /// Computes deterministic funnel, main wave, and spell target points scaled to
+    /// <paramref name="targetWidth"/> x <paramref name="targetHeight"/>.
+    /// </summary>
+    public static BattlePlan BuildPlan(
+        AttackPlan plan,
+        int targetWidth,
+        int targetHeight,
+        bool fullNoSurrender = false)
+    {
+        var canonical = BuildPlan(plan, fullNoSurrender);
+        return ScalePlan(canonical, targetWidth, targetHeight);
+    }
+
+    /// <summary>
+    /// Scales a canonical <c>860x672</c> <see cref="DeployPoint"/> to <paramref name="targetWidth"/> x <paramref name="targetHeight"/>.
+    /// Returns the point unchanged when target dimensions are non-positive or match <c>860x672</c>.
+    /// </summary>
+    public static DeployPoint ScalePoint(DeployPoint point, int targetWidth, int targetHeight)
+    {
+        if (targetWidth <= 0 || targetHeight <= 0 ||
+            (targetWidth == ScreenWidth && targetHeight == ScreenHeight))
+        {
+            return point;
+        }
+
+        int x = Math.Clamp((int)Math.Round(point.X * (targetWidth / (double)ScreenWidth)), 0, targetWidth - 1);
+        int y = Math.Clamp((int)Math.Round(point.Y * (targetHeight / (double)ScreenHeight)), 0, targetHeight - 1);
+        return point with { X = x, Y = y };
+    }
+
+    /// <summary>
+    /// Scales all funnel, wave, and spell coordinates of a canonical <see cref="BattlePlan"/>
+    /// to <paramref name="targetWidth"/> x <paramref name="targetHeight"/>.
+    /// </summary>
+    public static BattlePlan ScalePlan(BattlePlan plan, int targetWidth, int targetHeight)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        if (targetWidth <= 0 || targetHeight <= 0 ||
+            (targetWidth == ScreenWidth && targetHeight == ScreenHeight))
+        {
+            return plan;
+        }
+
+        var funnel = new DeployPoint[plan.Funnel.Count];
+        for (int i = 0; i < plan.Funnel.Count; i++)
+        {
+            funnel[i] = ScalePoint(plan.Funnel[i], targetWidth, targetHeight);
+        }
+
+        var waves = new DeployPoint[plan.Waves.Count];
+        for (int i = 0; i < plan.Waves.Count; i++)
+        {
+            waves[i] = ScalePoint(plan.Waves[i], targetWidth, targetHeight);
+        }
+
+        var spells = new DeployPoint[plan.Spells.Count];
+        for (int i = 0; i < plan.Spells.Count; i++)
+        {
+            spells[i] = ScalePoint(plan.Spells[i], targetWidth, targetHeight);
+        }
+
+        return plan with
+        {
+            Funnel = funnel,
+            Waves = waves,
+            Spells = spells,
+        };
+    }
+
+    /// <summary>
+    /// Builds deterministic main-wave deploy points for a single corner (<c>nw</c>, <c>ne</c>,
+    /// <c>sw</c>, or <c>se</c>) scaled to <paramref name="targetWidth"/> x <paramref name="targetHeight"/>.
+    /// </summary>
+    public static IReadOnlyList<DeployPoint> BuildSideWaves(
+        string corner,
+        int targetWidth = ScreenWidth,
+        int targetHeight = ScreenHeight)
+    {
+        string normalized = NormalizeCorner(corner);
+        (float nx, float ny) = normalized switch
+        {
+            "ne" => (0.85f, 0.15f),
+            "sw" => (0.15f, 0.85f),
+            "se" => (0.85f, 0.85f),
+            _ => (0.15f, 0.15f),
+        };
+
+        var dummy = new AttackPlan(
+            normalized,
+            nx,
+            ny,
+            new Dictionary<string, double>(0),
+            string.Empty,
+            new BaseScanSummary(0, null, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, new Dictionary<string, int>()));
+
+        return BuildPlan(dummy, targetWidth, targetHeight).Waves;
+    }
+
+    /// <summary>
     /// Computes a deterministic confidence score in <c>[0, 1]</c> reflecting threat/Air Sweeper
     /// avoidance of the selected entry corner and proximity to the detected Town Hall.
     /// </summary>

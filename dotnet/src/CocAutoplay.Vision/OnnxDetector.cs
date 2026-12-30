@@ -8,6 +8,23 @@ using OpenCvSharp;
 namespace CocAutoplay.Vision;
 
 /// <summary>
+/// Input preprocessing &amp; coordinate unscaling mode for <see cref="OnnxDetector"/>.
+/// </summary>
+public enum OnnxResizeMode
+{
+    /// <summary>
+    /// Aspect-preserving letterbox resize padded with value 114 (legacy default for <see cref="OnnxDetector"/>).
+    /// </summary>
+    Letterbox = 0,
+
+    /// <summary>
+    /// Direct stretch resize to <c>InputWidth x InputHeight</c> without padding, matching Python
+    /// <c>vision52.py</c> (<c>cv2.dnn.blobFromImage(image, 1/255.0, (640, 480), swapRB=True)</c>).
+    /// </summary>
+    DirectStretch = 1,
+}
+
+/// <summary>
 /// Thread-safe, disposable ONNX Runtime detector wrapper supporting DirectML GPU execution
 /// with automatic CPU fallback.
 /// </summary>
@@ -117,6 +134,7 @@ public sealed class OnnxDetector : IDisposable
     private readonly List<Detection> _candidateScratch = new(64);
     private Mat? _resizedScratch;
     private Mat? _paddedScratch;
+    private Mat? _convertScratch;
     private bool _ioBindingDisabled;
 
     private static float[] BuildByteLut()
@@ -133,6 +151,7 @@ public sealed class OnnxDetector : IDisposable
     public string InputName { get; }
     public int InputWidth { get; }
     public int InputHeight { get; }
+    public OnnxResizeMode ResizeMode { get; }
     public IReadOnlyList<string> ClassNames { get; }
     public float DefaultConfidenceThreshold { get; }
     public string ExecutionProvider
@@ -151,6 +170,7 @@ public sealed class OnnxDetector : IDisposable
     /// <summary>
     /// Creates an ONNX session for any local model file, attempting DirectML first (when preferred)
     /// and falling back safely to CPU if DirectML is unavailable or fails initialization.
+    /// Defaults to <see cref="OnnxResizeMode.Letterbox"/> for backward compatibility.
     /// </summary>
     public OnnxDetector(
         string modelPath,
@@ -159,7 +179,8 @@ public sealed class OnnxDetector : IDisposable
         bool preferDirectMl = true,
         int directMlDeviceId = 0,
         int? intraOpThreads = null,
-        bool verifySha256 = false)
+        bool verifySha256 = false,
+        OnnxResizeMode resizeMode = OnnxResizeMode.Letterbox)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modelPath);
         ArgumentOutOfRangeException.ThrowIfNegative(directMlDeviceId);
@@ -193,6 +214,7 @@ public sealed class OnnxDetector : IDisposable
         _preferDirectMl = preferDirectMl;
         _directMlDeviceId = directMlDeviceId;
         _intraOpThreads = intraOpThreads;
+        ResizeMode = resizeMode;
         ClassNames = classNames ?? config?.Classes ?? [];
         DefaultConfidenceThreshold = config?.LiveThreshold ?? DefaultLiveThreshold;
 
@@ -221,8 +243,13 @@ public sealed class OnnxDetector : IDisposable
 
     /// <summary>
     /// Convenience factory for loading bundled <c>v5_640.onnx</c> together with <c>vision52.json</c>.
+    /// Defaults to <see cref="OnnxResizeMode.DirectStretch"/> matching Python <c>vision52.py</c>.
     /// </summary>
-    public static OnnxDetector FromVision52(string assetsDirectory, bool preferDirectMl = true, bool verifySha256 = false)
+    public static OnnxDetector FromVision52(
+        string assetsDirectory,
+        bool preferDirectMl = true,
+        bool verifySha256 = false,
+        OnnxResizeMode resizeMode = OnnxResizeMode.DirectStretch)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(assetsDirectory);
         string modelPath = Path.Combine(assetsDirectory, "v5_640.onnx");
@@ -232,7 +259,8 @@ public sealed class OnnxDetector : IDisposable
             classNames: null,
             configJsonPath: configPath,
             preferDirectMl: preferDirectMl,
-            verifySha256: verifySha256);
+            verifySha256: verifySha256,
+            resizeMode: resizeMode);
     }
 
     /// <summary>
@@ -378,6 +406,73 @@ public sealed class OnnxDetector : IDisposable
         float x2 = (modelBox.X2 - info.PadX) / info.Scale;
         float y2 = (modelBox.Y2 - info.PadY) / info.Scale;
         return new BoundingBox(x1, y1, x2, y2).Clamp(info.SourceWidth, info.SourceHeight);
+    }
+
+    /// <summary>
+    /// Maps a bounding box from direct-stretch model coordinates back to clamped source pixel coordinates
+    /// (<c>x * sourceWidth / inputWidth</c>, <c>y * sourceHeight / inputHeight</c>), matching Python <c>vision52.py</c>.
+    /// </summary>
+    public static BoundingBox UnscaleDirectStretch(
+        BoundingBox modelBox,
+        int inputWidth,
+        int inputHeight,
+        int sourceWidth,
+        int sourceHeight)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(inputWidth, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(inputHeight, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(sourceWidth, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(sourceHeight, 1);
+
+        float scaleX = (float)sourceWidth / inputWidth;
+        float scaleY = (float)sourceHeight / inputHeight;
+        return new BoundingBox(
+            modelBox.X1 * scaleX,
+            modelBox.Y1 * scaleY,
+            modelBox.X2 * scaleX,
+            modelBox.Y2 * scaleY).Clamp(sourceWidth, sourceHeight);
+    }
+
+    /// <summary>
+    /// Direct-stretch resizes a BGR <see cref="Mat"/> to <c>(inputWidth, inputHeight)</c> without padding
+    /// into a normalized RGB NCHW <c>float[]</c> tensor buffer, matching <c>cv2.dnn.blobFromImage(1/255.0, swapRB=True)</c>.
+    /// </summary>
+    public static float[] PreprocessDirectStretch(Mat bgrFrame, int inputWidth, int inputHeight)
+    {
+        ArgumentNullException.ThrowIfNull(bgrFrame);
+        ArgumentOutOfRangeException.ThrowIfLessThan(inputWidth, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(inputHeight, 1);
+        if (bgrFrame.Empty())
+        {
+            throw new ArgumentException("Input frame is empty.", nameof(bgrFrame));
+        }
+
+        using var resized = new Mat();
+        Cv2.Resize(bgrFrame, resized, new Size(inputWidth, inputHeight), 0, 0, InterpolationFlags.Linear);
+
+        int planeSize = inputWidth * inputHeight;
+        int byteCount = planeSize * 3;
+        byte[] rawBgr = new byte[byteCount];
+        float[] tensor = new float[byteCount];
+
+        if (resized.Channels() == 3)
+        {
+            FillTensorFromBgrLut(resized, rawBgr, tensor, planeSize);
+        }
+        else if (resized.Channels() == 4)
+        {
+            using var bgr = new Mat();
+            Cv2.CvtColor(resized, bgr, ColorConversionCodes.BGRA2BGR);
+            FillTensorFromBgrLut(bgr, rawBgr, tensor, planeSize);
+        }
+        else
+        {
+            using var bgr = new Mat();
+            Cv2.CvtColor(resized, bgr, ColorConversionCodes.GRAY2BGR);
+            FillTensorFromBgrLut(bgr, rawBgr, tensor, planeSize);
+        }
+
+        return tensor;
     }
 
     /// <summary>
@@ -527,15 +622,53 @@ public sealed class OnnxDetector : IDisposable
         }
         else if (_paddedScratch.Channels() == 4)
         {
-            using var bgr = new Mat();
-            Cv2.CvtColor(_paddedScratch, bgr, ColorConversionCodes.BGRA2BGR);
-            FillTensorFromBgrLut(bgr, _bgrScratch, _tensorScratch, planeSize);
+            _convertScratch ??= new Mat();
+            Cv2.CvtColor(_paddedScratch, _convertScratch, ColorConversionCodes.BGRA2BGR);
+            FillTensorFromBgrLut(_convertScratch, _bgrScratch, _tensorScratch, planeSize);
         }
         else
         {
-            using var bgr = new Mat();
-            Cv2.CvtColor(_paddedScratch, bgr, ColorConversionCodes.GRAY2BGR);
-            FillTensorFromBgrLut(bgr, _bgrScratch, _tensorScratch, planeSize);
+            _convertScratch ??= new Mat();
+            Cv2.CvtColor(_paddedScratch, _convertScratch, ColorConversionCodes.GRAY2BGR);
+            FillTensorFromBgrLut(_convertScratch, _bgrScratch, _tensorScratch, planeSize);
+        }
+
+        return _tensorScratch;
+    }
+
+    private float[] PreprocessDirectStretchPooled(Mat bgrFrame)
+    {
+        ArgumentNullException.ThrowIfNull(bgrFrame);
+        if (bgrFrame.Empty())
+        {
+            throw new ArgumentException("Input frame is empty.", nameof(bgrFrame));
+        }
+
+        _resizedScratch ??= new Mat();
+        Cv2.Resize(bgrFrame, _resizedScratch, new Size(InputWidth, InputHeight), 0, 0, InterpolationFlags.Linear);
+
+        int planeSize = InputWidth * InputHeight;
+        int byteCount = planeSize * 3;
+        if (_bgrScratch is null || _bgrScratch.Length != byteCount)
+            _bgrScratch = new byte[byteCount];
+        if (_tensorScratch is null || _tensorScratch.Length != byteCount)
+            _tensorScratch = new float[byteCount];
+
+        if (_resizedScratch.Channels() == 3)
+        {
+            FillTensorFromBgrLut(_resizedScratch, _bgrScratch, _tensorScratch, planeSize);
+        }
+        else if (_resizedScratch.Channels() == 4)
+        {
+            _convertScratch ??= new Mat();
+            Cv2.CvtColor(_resizedScratch, _convertScratch, ColorConversionCodes.BGRA2BGR);
+            FillTensorFromBgrLut(_convertScratch, _bgrScratch, _tensorScratch, planeSize);
+        }
+        else
+        {
+            _convertScratch ??= new Mat();
+            Cv2.CvtColor(_resizedScratch, _convertScratch, ColorConversionCodes.GRAY2BGR);
+            FillTensorFromBgrLut(_convertScratch, _bgrScratch, _tensorScratch, planeSize);
         }
 
         return _tensorScratch;
@@ -680,6 +813,84 @@ public sealed class OnnxDetector : IDisposable
     }
 
     /// <summary>
+    /// Decodes a YOLO CHW prediction tensor <c>[4 + numClasses, anchors]</c> using direct-stretch coordinate unscaling.
+    /// </summary>
+    public static IReadOnlyList<Detection> DecodeYoloOutputDirectStretch(
+        ReadOnlySpan<float> output,
+        int channels,
+        int anchors,
+        IReadOnlyList<string> classNames,
+        float confidenceThreshold,
+        int inputWidth,
+        int inputHeight,
+        int sourceWidth,
+        int sourceHeight,
+        float iouThreshold = DefaultIouThreshold,
+        int maxDetections = 300,
+        bool classAgnostic = false)
+    {
+        ArgumentNullException.ThrowIfNull(classNames);
+        ArgumentOutOfRangeException.ThrowIfLessThan(channels, 5);
+        ArgumentOutOfRangeException.ThrowIfNegative(anchors);
+
+        int required = checked(channels * anchors);
+        if (output.Length < required)
+        {
+            throw new ArgumentException($"Output buffer length {output.Length} is smaller than {channels}x{anchors}={required}.", nameof(output));
+        }
+
+        int numClasses = channels - 4;
+        List<Detection> candidates = [];
+
+        for (int a = 0; a < anchors; a++)
+        {
+            float bestScore = -1f;
+            int bestClass = -1;
+
+            for (int c = 0; c < numClasses; c++)
+            {
+                float score = output[((4 + c) * anchors) + a];
+                if (float.IsFinite(score) && score > bestScore)
+                {
+                    bestScore = score;
+                    bestClass = c;
+                }
+            }
+
+            if (bestClass < 0 || bestScore < confidenceThreshold)
+            {
+                continue;
+            }
+
+            float cx = output[a];
+            float cy = output[anchors + a];
+            float w = output[(2 * anchors) + a];
+            float h = output[(3 * anchors) + a];
+            if (!float.IsFinite(cx) || !float.IsFinite(cy) || !float.IsFinite(w) || !float.IsFinite(h) || w <= 0f || h <= 0f)
+            {
+                continue;
+            }
+
+            BoundingBox box = UnscaleDirectStretch(
+                BoundingBox.FromCenterSize(cx, cy, w, h),
+                inputWidth,
+                inputHeight,
+                sourceWidth,
+                sourceHeight);
+            if (!box.IsValid)
+            {
+                continue;
+            }
+
+            string className = bestClass < classNames.Count ? classNames[bestClass] : $"class_{bestClass}";
+            string label = MapClassNameToLabel(bestClass, className);
+            candidates.Add(new Detection(bestClass, className, label, bestScore, box));
+        }
+
+        return NonMaxSuppression(candidates, iouThreshold, confidenceThreshold, maxDetections, classAgnostic);
+    }
+
+    /// <summary>
     /// Runs a raw tensor forward pass (useful for <c>detail52.onnx</c>, <c>hall_r6.onnx</c>, and <c>coc_cards_v4.onnx</c>).
     /// Automatically retries on CPU if DirectML fails at runtime.
     /// </summary>
@@ -713,8 +924,10 @@ public sealed class OnnxDetector : IDisposable
                     _directMlDeviceId,
                     _intraOpThreads);
                 InferenceSession oldSession = _session;
+                DisposeBindingUnlocked();
                 _session = cpuSession;
                 _executionProvider = cpuProvider;
+                _ioBindingDisabled = false;
                 try
                 {
                     oldSession.Dispose();
@@ -738,8 +951,9 @@ public sealed class OnnxDetector : IDisposable
     }
 
     /// <summary>
-    /// Runs letterbox preprocessing, zero-allocation OrtValue/IoBinding inference, and
-    /// cache-friendly sequential class-major YOLO decoding + NMS on a BGR OpenCV frame.
+    /// Runs configured preprocessing (<see cref="OnnxResizeMode.Letterbox"/> or <see cref="OnnxResizeMode.DirectStretch"/>),
+    /// zero-allocation OrtValue/IoBinding inference, and cache-friendly sequential class-major YOLO decoding + NMS
+    /// on a BGR OpenCV frame.
     /// </summary>
     public IReadOnlyList<Detection> Detect(
         Mat bgrFrame,
@@ -748,11 +962,17 @@ public sealed class OnnxDetector : IDisposable
         int maxDetections = 300,
         bool classAgnostic = true)
     {
+        ArgumentNullException.ThrowIfNull(bgrFrame);
         float cutoff = confidenceThreshold ?? DefaultConfidenceThreshold;
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            float[] input = PreprocessLetterboxPooled(bgrFrame, out LetterboxInfo letterbox);
+            int sourceWidth = bgrFrame.Cols;
+            int sourceHeight = bgrFrame.Rows;
+            LetterboxInfo? letterbox = null;
+            float[] input = ResizeMode == OnnxResizeMode.DirectStretch
+                ? PreprocessDirectStretchPooled(bgrFrame)
+                : PreprocessLetterboxPooled(bgrFrame, out letterbox);
 
             if (TryRunBoundUnlocked(input, out ReadOnlySpan<float> boundOut, out int[] boundDims))
             {
@@ -760,7 +980,7 @@ public sealed class OnnxDetector : IDisposable
                 {
                     throw new InvalidDataException($"Unexpected detector output shape: [{string.Join(", ", boundDims)}]. Expected [1, C, N].");
                 }
-                return DecodeYoloOutputPooled(boundOut, boundDims[1], boundDims[2], cutoff, iouThreshold, letterbox, maxDetections, classAgnostic);
+                return DecodeYoloOutputPooled(boundOut, boundDims[1], boundDims[2], cutoff, iouThreshold, letterbox, sourceWidth, sourceHeight, maxDetections, classAgnostic);
             }
 
             (float[] data, int[] dims) = RunRaw(input, [1, 3, InputHeight, InputWidth]);
@@ -768,7 +988,7 @@ public sealed class OnnxDetector : IDisposable
             {
                 throw new InvalidDataException($"Unexpected detector output shape: [{string.Join(", ", dims)}]. Expected [1, C, N].");
             }
-            return DecodeYoloOutputPooled(data, dims[1], dims[2], cutoff, iouThreshold, letterbox, maxDetections, classAgnostic);
+            return DecodeYoloOutputPooled(data, dims[1], dims[2], cutoff, iouThreshold, letterbox, sourceWidth, sourceHeight, maxDetections, classAgnostic);
         }
     }
 
@@ -807,6 +1027,9 @@ public sealed class OnnxDetector : IDisposable
 
         try
         {
+            // DirectML caches CPU->GPU uploads inside OrtIoBinding unless BindInput is refreshed
+            // before RunWithBinding; re-binding the reused OrtValue prevents stale-frame detections.
+            _ioBinding.BindInput(InputName, _inputOrtValue);
             _session.RunWithBinding(_runOptions, _ioBinding);
         }
         catch (Exception) when (string.Equals(_executionProvider, DirectMlProvider, StringComparison.OrdinalIgnoreCase))
@@ -834,7 +1057,9 @@ public sealed class OnnxDetector : IDisposable
         int anchors,
         float confidenceThreshold,
         float iouThreshold,
-        LetterboxInfo letterbox,
+        LetterboxInfo? letterbox,
+        int sourceWidth,
+        int sourceHeight,
         int maxDetections,
         bool classAgnostic)
     {
@@ -889,7 +1114,10 @@ public sealed class OnnxDetector : IDisposable
                 continue;
             }
 
-            BoundingBox box = Unletterbox(BoundingBox.FromCenterSize(cx, cy, w, h), letterbox);
+            BoundingBox rawBox = BoundingBox.FromCenterSize(cx, cy, w, h);
+            BoundingBox box = letterbox is not null
+                ? Unletterbox(rawBox, letterbox)
+                : UnscaleDirectStretch(rawBox, InputWidth, InputHeight, sourceWidth, sourceHeight);
             if (!box.IsValid)
             {
                 continue;
@@ -929,8 +1157,10 @@ public sealed class OnnxDetector : IDisposable
             _runOptions.Dispose();
             _resizedScratch?.Dispose();
             _paddedScratch?.Dispose();
+            _convertScratch?.Dispose();
             _resizedScratch = null;
             _paddedScratch = null;
+            _convertScratch = null;
             _bgrScratch = null;
             _tensorScratch = null;
             _outputScratch = null;

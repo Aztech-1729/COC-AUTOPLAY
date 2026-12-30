@@ -260,6 +260,9 @@ class AttackConfig:
     # Recipes) by its name, made the army at the bot's next visit home when it
     # changes ("": the army is left as it is). Saved with each attack setup.
     recipe: str = ""
+    # Optional Cookbook army name (Battle, Edit Army, Cookbook) when attack.army
+    # is empty ("" = unused).
+    cookbook: str = ""
     # An army by the game's ids (units, spells, siege machines, heroes) and
     # counts, shared in codes and saved with each attack setup: made the army
     # at the bot's next visit home, the recipe above not used (empty: the army
@@ -836,10 +839,16 @@ class BotConfig:
     # Claim unlocked Season Pass / Gold Pass rewards (Silver and Gold tracks)
     # when the shield button right of Battle shows a red badge (season_pass.py).
     claim_season_pass: bool = False
-    # Claim the Trader's strictly FREE weekly deal slot when Weekly Deals is
-    # already open (farmbot/tasks/trader.py). Zero-gem only: requires the green
-    # FREE card backdrop and rejects any confirmation dialog showing a gem icon.
+    # Claim the Trader's strictly FREE weekly deal slot (farmbot/tasks/trader.py).
+    # Zero-gem only: requires the green FREE card backdrop and rejects any
+    # confirmation dialog showing a gem icon.
     claim_trader_free: bool = False
+    # Auto-open Shop and claim strictly FREE (0-currency, 0-gem) bundles/offers.
+    claim_shop_free: bool = False
+    # Opt-in attack of un-3-starred Single Player Goblin Map stages.
+    play_single_player: bool = False
+    # Passive inspection & warning when Snow: ON is detected in More Settings.
+    warn_snow: bool = True
     # The Clan Castle's treasury (Clan War and Star Bonus loot): off by
     # default, since loot moved from it to the storages can be raided. Needs
     # a picture of your own castle's badge (Advanced → Pictures).
@@ -1177,6 +1186,8 @@ class Config:
             raise ValueError("attack.sides needs at least one side")
         if len(self.attack.recipe) > RECIPE_NAME_MAX:
             raise ValueError(f"attack.recipe is a recipe's name: {RECIPE_NAME_MAX} characters at most")
+        if len(self.attack.cookbook) > RECIPE_NAME_MAX:
+            raise ValueError(f"attack.cookbook is a cookbook army's name: {RECIPE_NAME_MAX} characters at most")
         for rname in ("star_bonus_recipe",):
             if len(getattr(self.attack, rname)) > RECIPE_NAME_MAX:
                 raise ValueError(f"attack.{rname} is a recipe's name: {RECIPE_NAME_MAX} characters at most")

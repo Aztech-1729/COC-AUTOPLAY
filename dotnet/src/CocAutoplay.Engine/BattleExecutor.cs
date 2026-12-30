@@ -55,6 +55,12 @@ public sealed record BattleHooks(
     /// <see cref="DiscoverCardsAsync"/> is not overridden.
     /// </summary>
     public OnnxDetector? CardDetector { get; init; }
+
+    /// <summary>
+    /// Optional ONNX card classifier (<c>coc_cards_v4.onnx</c>) used by <see cref="CardBarSlotMapper"/>
+    /// when <see cref="DiscoverCardsAsync"/> is not overridden.
+    /// </summary>
+    public CardClassifier? CardClassifier { get; init; }
 }
 
 /// <summary>
@@ -212,6 +218,10 @@ public static class BattleExecutor
     private static readonly string[] SurrenderTemplates = ["end_battle", "surrender"];
     private static readonly string[] ConfirmTemplates = ["okay", "confirm"];
     private static readonly string[] ReturnHomeTemplates = ["return_home", "lockout_return_home"];
+    private static readonly string[] Speed1xTemplates = ["speed_1x"];
+    private static readonly string[] Speed4xTemplates = ["speed_4x"];
+    private static readonly TimeSpan ReturnHomeWaitTimeout = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan ReturnHomePollInterval = TimeSpan.FromMilliseconds(500);
     private static readonly Func<TimeSpan, CancellationToken, Task> DefaultDelayAsync =
         static (span, token) => span <= TimeSpan.Zero ? Task.CompletedTask : Task.Delay(span, token);
     private static readonly Dictionary<string, double> EmptyCornerScores =
@@ -414,13 +424,12 @@ public static class BattleExecutor
         var captureFrame = h.CaptureFrameAsync ?? session.ReadFrameAsync;
         var tap = h.TapAsync ?? session.TapAsync;
         var delay = h.DelayAsync ?? DefaultDelayAsync;
-        var discoverCards = h.DiscoverCardsAsync ?? ((frame, token) => DefaultDiscoverCardsAsync(frame, h.Templates, h.CardDetector, token));
+        var discoverCards = h.DiscoverCardsAsync ?? ((frame, token) => DefaultDiscoverCardsAsync(frame, h.Templates, h.CardDetector, h.CardClassifier, token));
         var pollBattle = h.PollBattleAsync ?? ((frame, last, token) => DefaultPollBattleAsync(frame, last, h.Templates, h.LootGlyphs, token));
         // Defense in depth: never even bind a surrender delegate when fullNoSurrender is active.
         Func<CancellationToken, Task<bool>>? clickSurrender = fullNoSurrender
             ? null
             : (h.ClickSurrenderAsync ?? (token => DefaultClickSurrenderAsync(captureFrame, tap, delay, h.Templates, token)));
-        var clickReturnHome = h.ClickReturnHomeAsync ?? (token => DefaultClickReturnHomeAsync(captureFrame, tap, h.Templates, token));
 
         var actionDelay = h.ActionDelay ?? DefaultActionDelay;
         var waveDelay = h.WaveDelay ?? DefaultWaveDelay;
@@ -429,10 +438,23 @@ public static class BattleExecutor
 
         var startSeconds = clock();
 
-        // Phase 1: Scout frame & battle plan.
+        // Phase 1: Scout frame & battle plan (scale only when scoutFrame decodes to valid non-empty dimensions).
         GuardStep(session, ct);
         var scoutFrame = await captureFrame(ct).ConfigureAwait(false);
-        var plan = BuildBattlePlan(session, cfg, scoutFrame, fullNoSurrender);
+        bool hasFrameDims = TryDecodeImageDimensions(scoutFrame, out int frameWidth, out int frameHeight);
+        var plan = BuildBattlePlan(session, cfg, scoutFrame, fullNoSurrender, hasFrameDims, frameWidth, frameHeight);
+        var (fallbackReturnX, fallbackReturnY) = hasFrameDims
+            ? ScaleCanonicalPoint(DefaultReturnHomeX, DefaultReturnHomeY, frameWidth, frameHeight)
+            : (DefaultReturnHomeX, DefaultReturnHomeY);
+        var clickReturnHome = h.ClickReturnHomeAsync ?? (token => DefaultClickReturnHomeAsync(
+            captureFrame,
+            tap,
+            delay,
+            h.Templates,
+            clock,
+            fallbackReturnX,
+            fallbackReturnY,
+            token));
 
         // Phase 2: Card bar discovery (single-pass partition, zero empty list allocations).
         GuardStep(session, ct);
@@ -471,32 +493,53 @@ public static class BattleExecutor
             }
         }
 
-        // Phase 4: Main wave batches.
+        // Phase 4: Main wave batches (deploy all troop cards, wall breakers/tanks first, spread across EffectiveSides).
         GuardStep(session, ct);
         if (troops.Count > 0 && plan.Waves.Count > 0)
         {
+            var orderedTroops = OrderTroopsForDeployment(troops);
             var waveCount = Math.Clamp(cfg.Waves, 1, 5);
             var maxPerCard = cfg.MaxBatchesPerCard > 0 ? cfg.MaxBatchesPerCard : 12;
-            var tapsPerWave = Math.Clamp(cfg.TapsPerBatch, 1, maxPerCard);
+            var tapsPerBatch = Math.Clamp(cfg.TapsPerBatch, 1, maxPerCard);
+            var sideWaveSets = BuildWavePointSets(
+                cfg,
+                plan,
+                hasFrameDims ? frameWidth : AttackTask.ScreenWidth,
+                hasFrameDims ? frameHeight : AttackTask.ScreenHeight);
+            var cardTapsUsed = new int[orderedTroops.Count];
 
             for (int w = 0; w < waveCount; w++)
             {
-                GuardStep(session, ct);
-                var card = troops[w % troops.Count];
-                await tap(card.X, card.Y, ct).ConfigureAwait(false);
-
-                for (int i = 0; i < tapsPerWave; i++)
+                bool deployedAnyInWave = false;
+                for (int c = 0; c < orderedTroops.Count; c++)
                 {
-                    GuardStep(session, ct);
-                    var pt = plan.Waves[i % plan.Waves.Count];
-                    await tap(pt.X, pt.Y, ct).ConfigureAwait(false);
-                    if (actionDelay > TimeSpan.Zero)
+                    int remaining = maxPerCard - cardTapsUsed[c];
+                    if (remaining <= 0)
                     {
-                        await delay(actionDelay, ct).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    GuardStep(session, ct);
+                    var card = orderedTroops[c];
+                    await tap(card.X, card.Y, ct).ConfigureAwait(false);
+
+                    int tapsThisCard = Math.Min(tapsPerBatch, remaining);
+                    for (int i = 0; i < tapsThisCard; i++)
+                    {
+                        GuardStep(session, ct);
+                        var sidePoints = sideWaveSets[i % sideWaveSets.Count];
+                        var pt = sidePoints[(i / sideWaveSets.Count) % sidePoints.Count];
+                        await tap(pt.X, pt.Y, ct).ConfigureAwait(false);
+                        cardTapsUsed[c]++;
+                        deployedAnyInWave = true;
+                        if (actionDelay > TimeSpan.Zero)
+                        {
+                            await delay(actionDelay, ct).ConfigureAwait(false);
+                        }
                     }
                 }
 
-                if (waveDelay > TimeSpan.Zero && w < waveCount - 1)
+                if (deployedAnyInWave && waveDelay > TimeSpan.Zero && w < waveCount - 1)
                 {
                     await delay(waveDelay, ct).ConfigureAwait(false);
                 }
@@ -543,14 +586,15 @@ public static class BattleExecutor
             }
         }
 
-        // Phase 6: Smart spell targets.
+        // Phase 6: Smart spell targets (filtered by cfg.Spells) + Speed-Up (4x).
         GuardStep(session, ct);
-        if (spells.Count > 0 && plan.Spells.Count > 0)
+        var filteredSpells = FilterSpellsByConfig(spells, cfg.Spells);
+        if (filteredSpells.Count > 0 && plan.Spells.Count > 0)
         {
-            for (int s = 0; s < spells.Count; s++)
+            for (int s = 0; s < filteredSpells.Count; s++)
             {
                 GuardStep(session, ct);
-                var spell = spells[s];
+                var spell = filteredSpells[s];
                 var drops = Math.Max(1, spell.Count);
                 await tap(spell.X, spell.Y, ct).ConfigureAwait(false);
                 for (int d = 0; d < drops; d++)
@@ -564,6 +608,13 @@ public static class BattleExecutor
                     }
                 }
             }
+        }
+
+        bool speedUpTapped = false;
+        if (cfg.SpeedUp && h.Templates is not null && scoutFrame is { Length: > 0 })
+        {
+            GuardStep(session, ct);
+            speedUpTapped = await TryTapSpeedUpOnFrameAsync(scoutFrame, tap, h.Templates, ct).ConfigureAwait(false);
         }
 
         // Phase 7: Hero abilities.
@@ -589,24 +640,70 @@ public static class BattleExecutor
             }
         }
 
-        // Phase 8: Poll battle completion with adaptive delay and strict fullNoSurrender guard.
+        // Phase 8: Poll battle completion with PopupSafetyGuard, adaptive delay, and strict fullNoSurrender guard.
         var battleTimeout = cfg.BattleTimeout > 0.0 ? cfg.BattleTimeout : 180.0;
         var maxIterations = h.MaxPollIterations ?? int.MaxValue;
         var initialTotalLoot = initialOffer.TotalValue;
         var lastPoll = new BattlePollState(Ended: false, RemainingLoot: initialOffer);
         var endedEarly = false;
         var timedOut = false;
+        var popupRefused = false;
 
         for (int iter = 0; iter < maxIterations; iter++)
         {
             GuardStep(session, ct);
             var frame = await captureFrame(ct).ConfigureAwait(false);
+
+            if (h.Templates is not null && frame is { Length: > 0 })
+            {
+                var safety = PopupSafetyGuard.EvaluateFrameBytes(h.Templates, frame, allowGenericOkay: false);
+                if (safety.Handled)
+                {
+                    if (safety.ShouldTap)
+                    {
+                        GuardStep(session, ct);
+                        await tap(safety.X, safety.Y, ct).ConfigureAwait(false);
+                        session.RecordEvent(
+                            kind: "popup_dismissed",
+                            message: safety.Reason,
+                            screen: "battle",
+                            meta: new Dictionary<string, object?>
+                            {
+                                ["modal"] = safety.Modal,
+                                ["template"] = safety.TemplateName ?? string.Empty,
+                                ["x"] = safety.X,
+                                ["y"] = safety.Y,
+                            });
+
+                        if (pollInterval > TimeSpan.Zero)
+                        {
+                            await delay(pollInterval, ct).ConfigureAwait(false);
+                        }
+                        continue;
+                    }
+
+                    session.RecordEvent(
+                        kind: "popup_refused",
+                        message: safety.Reason,
+                        screen: "battle",
+                        meta: new Dictionary<string, object?> { ["modal"] = safety.Modal });
+                    popupRefused = true;
+                    break;
+                }
+            }
+
             lastPoll = await pollBattle(frame, lastPoll.RemainingLoot, ct).ConfigureAwait(false);
 
             var elapsed = Math.Max(0.0, clock() - startSeconds);
             if (lastPoll.Ended)
             {
                 break;
+            }
+
+            if (!speedUpTapped && cfg.SpeedUp && h.Templates is not null && frame is { Length: > 0 })
+            {
+                GuardStep(session, ct);
+                speedUpTapped = await TryTapSpeedUpOnFrameAsync(frame, tap, h.Templates, ct).ConfigureAwait(false);
             }
 
             if (!fullNoSurrender && clickSurrender is not null)
@@ -622,8 +719,7 @@ public static class BattleExecutor
                 if (shouldEndEarly)
                 {
                     GuardStep(session, ct);
-                    await clickSurrender(ct).ConfigureAwait(false);
-                    endedEarly = true;
+                    endedEarly = await clickSurrender(ct).ConfigureAwait(false);
                     break;
                 }
             }
@@ -651,9 +747,12 @@ public static class BattleExecutor
             }
         }
 
-        // Phase 9: Return Home and record result.
+        // Phase 9: Return Home and record result (skip blind Return Home when a guarded modal refused dismissal).
         GuardStep(session, ct);
-        await clickReturnHome(ct).ConfigureAwait(false);
+        if (!popupRefused)
+        {
+            await clickReturnHome(ct).ConfigureAwait(false);
+        }
 
         var totalDuration = Math.Max(0.0, clock() - startSeconds);
         BattleRecord? finalRecord = null;
@@ -670,7 +769,8 @@ public static class BattleExecutor
             endedEarly,
             timedOut,
             fullNoSurrender,
-            h.StrategyArm);
+            h.StrategyArm,
+            popupRefused);
 
         if (record.Notes.Length == 0 && fullNoSurrender)
         {
@@ -685,7 +785,10 @@ public static class BattleExecutor
         GameSession session,
         AttackConfig cfg,
         byte[]? scoutFrame,
-        bool fullNoSurrender)
+        bool fullNoSurrender,
+        bool hasFrameDims,
+        int frameWidth,
+        int frameHeight)
     {
         if (session.Detector is not null && scoutFrame is { Length: > 0 })
         {
@@ -695,11 +798,14 @@ public static class BattleExecutor
                 if (!mat.Empty())
                 {
                     var detections = session.Detector.Detect(mat);
-                    return AttackTask.PlanFromDetections(
+                    var detectedPlan = AttackTask.PlanFromDetections(
                         detections,
                         mat.Cols,
                         mat.Rows,
                         fullNoSurrender: fullNoSurrender);
+                    return hasFrameDims
+                        ? AttackTask.ScalePlan(detectedPlan, frameWidth, frameHeight)
+                        : detectedPlan;
                 }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -717,25 +823,32 @@ public static class BattleExecutor
             EmptyCornerScores,
             $"Fallback corner plan '{corner}' (detector unavailable or empty scout frame).",
             new BaseScanSummary(0, null, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, new Dictionary<string, int>(), null));
-        return AttackTask.BuildPlan(fallbackPlan, fullNoSurrender);
+        return hasFrameDims
+            ? AttackTask.BuildPlan(fallbackPlan, frameWidth, frameHeight, fullNoSurrender)
+            : AttackTask.BuildPlan(fallbackPlan, fullNoSurrender);
     }
 
     private static Task<IReadOnlyList<BattleCardSlot>> DefaultDiscoverCardsAsync(
         byte[]? scoutFrame,
         TemplateMatcher? templates,
         OnnxDetector? cardDetector,
+        CardClassifier? cardClassifier,
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
 
-        if (scoutFrame is { Length: > 0 } && (templates is not null || cardDetector is not null))
+        if (scoutFrame is { Length: > 0 } && (templates is not null || cardDetector is not null || cardClassifier is not null))
         {
             try
             {
                 using var screen = Cv2.ImDecode(scoutFrame, ImreadModes.Color);
                 if (!screen.Empty())
                 {
-                    return Task.FromResult(CardBarSlotMapper.DiscoverCardSlots(screen, templates, cardDetector));
+                    return Task.FromResult(CardBarSlotMapper.DiscoverCardSlots(
+                        screen,
+                        templates,
+                        cardDetector,
+                        cardClassifier: cardClassifier));
                 }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -766,14 +879,27 @@ public static class BattleExecutor
             return Task.FromResult(new BattlePollState(false, lastRemaining));
         }
 
+        if (templates is not null)
+        {
+            var safety = PopupSafetyGuard.EvaluateScreen(templates, mat, allowGenericOkay: false);
+            if (safety.Handled)
+            {
+                return Task.FromResult(new BattlePollState(false, lastRemaining));
+            }
+        }
+
         bool ended = FindBestButton(templates, mat, ReturnHomeEndTemplates, threshold: 0.80) is not null;
         var remaining = lastRemaining;
 
         if (!ended && lootGlyphs is { Count: > 0 })
         {
-            var gold = TryReadLootRoi(mat, GoldLootRoi, lootGlyphs);
-            var elixir = TryReadLootRoi(mat, ElixirLootRoi, lootGlyphs);
-            var dark = TryReadLootRoi(mat, DarkLootRoi, lootGlyphs);
+            var goldRoi = ScaleLootRoi(GoldLootRoi, mat.Cols, mat.Rows);
+            var elixirRoi = ScaleLootRoi(ElixirLootRoi, mat.Cols, mat.Rows);
+            var darkRoi = ScaleLootRoi(DarkLootRoi, mat.Cols, mat.Rows);
+
+            var gold = TryReadLootRoi(mat, goldRoi, lootGlyphs);
+            var elixir = TryReadLootRoi(mat, elixirRoi, lootGlyphs);
+            var dark = TryReadLootRoi(mat, darkRoi, lootGlyphs);
             remaining = new LootOffer(
                 Gold: gold.HasValue ? (int)Math.Clamp(gold.Value, 0, int.MaxValue) : lastRemaining.Gold,
                 Elixir: elixir.HasValue ? (int)Math.Clamp(elixir.Value, 0, int.MaxValue) : lastRemaining.Elixir,
@@ -862,28 +988,311 @@ public static class BattleExecutor
     private static async Task<bool> DefaultClickReturnHomeAsync(
         Func<CancellationToken, Task<byte[]?>> captureFrame,
         Func<int, int, CancellationToken, Task> tap,
+        Func<TimeSpan, CancellationToken, Task> delay,
         TemplateMatcher? templates,
+        Func<double> clock,
+        int fallbackX,
+        int fallbackY,
         CancellationToken ct)
     {
         if (templates is not null)
         {
-            var frame = await captureFrame(ct).ConfigureAwait(false);
-            if (frame is { Length: > 0 })
+            double startSeconds = clock();
+            const int maxAttempts = 8;
+            double waitedSeconds = 0.0;
+
+            for (int attempt = 0; attempt < maxAttempts; attempt++)
             {
-                using var screen = Cv2.ImDecode(frame, ImreadModes.Color);
-                var btn = screen.Empty()
-                    ? null
-                    : FindBestButton(templates, screen, ReturnHomeTemplates, threshold: 0.80);
-                if (btn is not null)
+                ct.ThrowIfCancellationRequested();
+                var frame = await captureFrame(ct).ConfigureAwait(false);
+                if (frame is null || frame.Length == 0)
                 {
-                    await tap(btn.Value.X, btn.Value.Y, ct).ConfigureAwait(false);
-                    return true;
+                    break;
                 }
+
+                using var screen = Cv2.ImDecode(frame, ImreadModes.Color);
+                if (screen.Empty())
+                {
+                    break;
+                }
+
+                var safety = PopupSafetyGuard.EvaluateScreen(templates, screen, allowGenericOkay: false);
+                if (safety.Handled)
+                {
+                    if (safety.ShouldTap)
+                    {
+                        await tap(safety.X, safety.Y, ct).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        return false;
+                    }
+                }
+                else
+                {
+                    var btn = FindBestButton(templates, screen, ReturnHomeTemplates, threshold: 0.80);
+                    if (btn is not null)
+                    {
+                        await tap(btn.Value.X, btn.Value.Y, ct).ConfigureAwait(false);
+                        return true;
+                    }
+                }
+
+                double elapsedSeconds = Math.Max(waitedSeconds, clock() - startSeconds);
+                if (elapsedSeconds >= ReturnHomeWaitTimeout.TotalSeconds || attempt == maxAttempts - 1)
+                {
+                    break;
+                }
+
+                await delay(ReturnHomePollInterval, ct).ConfigureAwait(false);
+                waitedSeconds += ReturnHomePollInterval.TotalSeconds;
             }
         }
 
-        await tap(DefaultReturnHomeX, DefaultReturnHomeY, ct).ConfigureAwait(false);
+        await tap(fallbackX, fallbackY, ct).ConfigureAwait(false);
         return true;
+    }
+
+    private static bool TryDecodeImageDimensions(byte[]? frameBytes, out int width, out int height)
+    {
+        width = 0;
+        height = 0;
+        if (frameBytes is null || frameBytes.Length == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var mat = Cv2.ImDecode(frameBytes, ImreadModes.Color);
+            if (!mat.Empty() && mat.Cols > 0 && mat.Rows > 0)
+            {
+                width = mat.Cols;
+                height = mat.Rows;
+                return true;
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Preserve canonical coordinates for synthetic/unreadable byte buffers.
+        }
+
+        return false;
+    }
+
+    private static (int X, int Y) ScaleCanonicalPoint(int x, int y, int targetWidth, int targetHeight)
+    {
+        if (targetWidth <= 0 || targetHeight <= 0 ||
+            (targetWidth == AttackTask.ScreenWidth && targetHeight == AttackTask.ScreenHeight))
+        {
+            return (x, y);
+        }
+
+        int sx = Math.Clamp((int)Math.Round(x * (targetWidth / (double)AttackTask.ScreenWidth)), 0, targetWidth - 1);
+        int sy = Math.Clamp((int)Math.Round(y * (targetHeight / (double)AttackTask.ScreenHeight)), 0, targetHeight - 1);
+        return (sx, sy);
+    }
+
+    private static Rect ScaleLootRoi(Rect roi, int targetWidth, int targetHeight)
+    {
+        if (targetWidth <= 0 || targetHeight <= 0 ||
+            (targetWidth == AttackTask.ScreenWidth && targetHeight == AttackTask.ScreenHeight))
+        {
+            return roi;
+        }
+
+        double sx = targetWidth / (double)AttackTask.ScreenWidth;
+        double sy = targetHeight / (double)AttackTask.ScreenHeight;
+        int x = Math.Clamp((int)Math.Round(roi.X * sx), 0, Math.Max(0, targetWidth - 1));
+        int y = Math.Clamp((int)Math.Round(roi.Y * sy), 0, Math.Max(0, targetHeight - 1));
+        int w = Math.Max(1, (int)Math.Round(roi.Width * sx));
+        int h = Math.Max(1, (int)Math.Round(roi.Height * sy));
+        return new Rect(x, y, Math.Min(w, targetWidth - x), Math.Min(h, targetHeight - y));
+    }
+
+    private static IReadOnlyList<BattleCardSlot> OrderTroopsForDeployment(IReadOnlyList<BattleCardSlot> troops)
+    {
+        if (troops.Count <= 1)
+        {
+            return troops;
+        }
+
+        bool anyKnownPriority = false;
+        for (int i = 0; i < troops.Count; i++)
+        {
+            if (GetTroopDeployPriority(troops[i].Label) != 2)
+            {
+                anyKnownPriority = true;
+                break;
+            }
+        }
+
+        if (!anyKnownPriority)
+        {
+            return troops;
+        }
+
+        return troops
+            .OrderBy(static c => GetTroopDeployPriority(c.Label))
+            .ToArray();
+    }
+
+    private static int GetTroopDeployPriority(string? label)
+    {
+        if (string.IsNullOrWhiteSpace(label))
+        {
+            return 2;
+        }
+
+        string norm = label.Trim().ToLowerInvariant();
+        if (norm.Contains("wall_breaker", StringComparison.Ordinal))
+        {
+            return 0;
+        }
+
+        if (norm is "giant" or "golem" or "ice_golem" or "lava_hound" or "yeti" or "root_rider" or
+            "pekka" or "electro_titan" or "meteor_golem" or "giant_wizard_squad" or "golem_witch_squad" or "pekka_titan_squad" ||
+            norm.Contains("giant", StringComparison.Ordinal) ||
+            norm.Contains("golem", StringComparison.Ordinal) ||
+            norm.Contains("hound", StringComparison.Ordinal))
+        {
+            return 1;
+        }
+
+        if (norm is "archer" or "wizard" or "minion" or "healer" or "druid" or "headhunter" or
+            "apprentice_warden" or "thrower" or "healer_squad" or "minion_squad")
+        {
+            return 3;
+        }
+
+        return 2;
+    }
+
+    private static IReadOnlyList<IReadOnlyList<DeployPoint>> BuildWavePointSets(
+        AttackConfig cfg,
+        BattlePlan plan,
+        int targetWidth,
+        int targetHeight)
+    {
+        bool spread = string.Equals(cfg.Placement, "spread", StringComparison.OrdinalIgnoreCase);
+        if (!spread || cfg.EffectiveSides.Count <= 1)
+        {
+            return [plan.Waves];
+        }
+
+        var sets = new List<IReadOnlyList<DeployPoint>>(cfg.EffectiveSides.Count)
+        {
+            plan.Waves,
+        };
+
+        foreach (string rawSide in cfg.EffectiveSides)
+        {
+            string normalized = (rawSide ?? string.Empty).Trim().ToLowerInvariant();
+            if (normalized.Length == 0 || string.Equals(normalized, plan.EntryCorner, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            sets.Add(AttackTask.BuildSideWaves(normalized, targetWidth, targetHeight));
+        }
+
+        return sets;
+    }
+
+    private static IReadOnlyList<BattleCardSlot> FilterSpellsByConfig(
+        IReadOnlyList<BattleCardSlot> spells,
+        string? spellsSetting)
+    {
+        if (spells.Count == 0)
+        {
+            return spells;
+        }
+
+        string mode = (spellsSetting ?? "auto").Trim().ToLowerInvariant();
+        if (mode is "none" or "off")
+        {
+            return Array.Empty<BattleCardSlot>();
+        }
+
+        if (mode == "bat")
+        {
+            var bats = new List<BattleCardSlot>(spells.Count);
+            for (int i = 0; i < spells.Count; i++)
+            {
+                if (IsBatSpell(spells[i].Label))
+                {
+                    bats.Add(spells[i]);
+                }
+            }
+            return bats;
+        }
+
+        if (mode is "earthquake" or "earthquakes" or "quake")
+        {
+            var chosen = new List<BattleCardSlot>(spells.Count);
+            for (int i = 0; i < spells.Count; i++)
+            {
+                string label = spells[i].Label;
+                if (IsBatSpell(label) || IsEarthquakeSpell(label))
+                {
+                    chosen.Add(spells[i]);
+                }
+            }
+            return chosen;
+        }
+
+        // "all" / "auto" (and unknown fallback): cast all discovered spells.
+        return spells;
+    }
+
+    private static bool IsBatSpell(string? label) =>
+        !string.IsNullOrWhiteSpace(label) &&
+        label.Contains("bat", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsEarthquakeSpell(string? label) =>
+        !string.IsNullOrWhiteSpace(label) &&
+        (label.Contains("earthquake", StringComparison.OrdinalIgnoreCase) ||
+         label.Contains("quake", StringComparison.OrdinalIgnoreCase));
+
+    private static async Task<bool> TryTapSpeedUpOnFrameAsync(
+        byte[]? frame,
+        Func<int, int, CancellationToken, Task> tap,
+        TemplateMatcher templates,
+        CancellationToken ct)
+    {
+        if (frame is null || frame.Length == 0 ||
+            ResolveExistingTemplates(templates, Speed1xTemplates).Count == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var screen = Cv2.ImDecode(frame, ImreadModes.Color);
+            if (screen.Empty())
+            {
+                return false;
+            }
+
+            var speed1x = FindBestButton(templates, screen, Speed1xTemplates, threshold: 0.78);
+            if (speed1x is null)
+            {
+                return false;
+            }
+
+            var speed4x = FindBestButton(templates, screen, Speed4xTemplates, threshold: 0.78);
+            if (speed4x is not null && speed4x.Value.Score >= speed1x.Value.Score)
+            {
+                return true;
+            }
+
+            await tap(speed1x.Value.X, speed1x.Value.Y, ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return false;
+        }
     }
 
     private static BattleRecord BuildDefaultBattleRecord(
@@ -894,14 +1303,19 @@ public static class BattleExecutor
         bool endedEarly,
         bool timedOut,
         bool fullNoSurrender,
-        string? strategyArm)
+        string? strategyArm,
+        bool popupRefused = false)
     {
         var goldLooted = Math.Max(0, initialOffer.Gold - lastPoll.RemainingLoot.Gold);
         var elixirLooted = Math.Max(0, initialOffer.Elixir - lastPoll.RemainingLoot.Elixir);
         var darkLooted = Math.Max(0, initialOffer.Dark - lastPoll.RemainingLoot.Dark);
 
         string result;
-        if (!string.IsNullOrWhiteSpace(lastPoll.Result))
+        if (popupRefused)
+        {
+            result = "popup_refused";
+        }
+        else if (!string.IsNullOrWhiteSpace(lastPoll.Result))
         {
             result = lastPoll.Result;
         }

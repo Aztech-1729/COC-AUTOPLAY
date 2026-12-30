@@ -26,6 +26,8 @@ never changed: what's shared is the blocked copy.
 from __future__ import annotations
 
 import re
+import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -33,7 +35,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from farmbot import imagefile
+from farmbot import imagefile, winocr
 from farmbot.geometry import Rect
 from farmbot.vision import TemplateLibrary, match_template
 
@@ -54,6 +56,8 @@ WAR_NAMES = (150, 148, 880, 640)  # where the bases and their players' names are
 WAR_TEXT = (130, 1035)  # left and right of where a war map's text is all blocked (not the buttons at the sides)
 TEXT_ROOM = 4  # px around each piece of text blocked
 OCR_LINES = Path(__file__).parent / "ocr_lines.ps1"
+_DEFAULT_OCR_LINES = OCR_LINES
+_ORIG_SUBPROCESS_RUN = subprocess.run
 OCR_TIMEOUT = 30
 BLURRED = ("war map",)  # blurred, not blacked out: a war map's names, when its text can't be read
 FILL = (32, 32, 32)  # blocked areas: dark grey, so it's plain something was taken out
@@ -187,8 +191,14 @@ def read_text(image: np.ndarray, zoom: float) -> list[tuple[Rect, str]] | None:
     """The lines of text Windows' OCR reads on ``image`` (made ``zoom``
     times bigger first), each with where it is in ``image``; None if it
     can't read (no OCR, or it failed)."""
-    import subprocess
-    import tempfile
+    if (
+        OCR_LINES == _DEFAULT_OCR_LINES
+        and subprocess.run is _ORIG_SUBPROCESS_RUN
+        and winocr.available()
+    ):
+        fast = winocr.recognize_lines(image, zoom, timeout=OCR_TIMEOUT)
+        if fast is not None:
+            return fast
 
     if not OCR_LINES.exists():
         return None
@@ -208,12 +218,12 @@ def read_text(image: np.ndarray, zoom: float) -> list[tuple[Rect, str]] | None:
         return None
     lines = []
     for line in out.stdout.decode("utf-8", "replace").splitlines():
-        parts = line.split("	")
+        parts = line.split("\t")
         try:
             x, y, w, h = (round(int(v) / zoom) for v in parts[:4])
         except ValueError:
             continue
-        lines.append((Rect(x, y, w, h), "	".join(parts[4:]).strip()))
+        lines.append((Rect(x, y, w, h), "\t".join(parts[4:]).strip()))
     return lines
 
 

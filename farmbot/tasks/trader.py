@@ -12,11 +12,14 @@ Safety invariants:
 from __future__ import annotations
 
 import logging
+import re
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
 
+from farmbot import wordbuttons
 from farmbot.game import Game, T
 from farmbot.geometry import Rect
 
@@ -24,6 +27,8 @@ if TYPE_CHECKING:
     from farmbot.vision import Match
 
 log = logging.getLogger(__name__)
+
+LOOK_EVERY = timedelta(hours=4)
 
 TITLE_LIKENESS = 0.85
 FREE_LIKENESS = 0.85
@@ -39,8 +44,8 @@ DEALS_GRID = Rect(300, 195, 815, 595)
 
 
 def available(game: Game) -> bool:
-    """True when all Trader FREE-only template assets are loaded."""
-    return all(game.has(name) for name in (T.TRADER_TITLE, T.TRADER_FREE, T.BUY_DEAL_TITLE, T.CLOSE))
+    """True when all Trader FREE-only template assets (including ``T.GEM``) are loaded."""
+    return all(game.has(name) for name in (T.TRADER_TITLE, T.TRADER_FREE, T.BUY_DEAL_TITLE, T.CLOSE, T.GEM))
 
 
 def is_open(game: Game) -> bool:
@@ -87,7 +92,10 @@ def confirm_is_free(game: Game) -> Match | None:
     if title is None:
         return None
     btn_region = game.region(Rect(max(title.x - 260, 0), title.y + 80, 520, 260))
-    if game.has(T.GEM) and game.find(T.GEM, region=btn_region) is not None:
+    if not game.has(T.GEM):
+        log.warning("Trader: missing icons/gem template; refusing to confirm")
+        return None
+    if game.find(T.GEM, region=btn_region) is not None:
         log.warning("Trader: Buy Deal? shows a gem icon — refusing to confirm")
         return None
     if not game.has(T.TRADER_FREE):
@@ -136,3 +144,75 @@ def claim_free_on_open_trader(game: Game) -> bool:
         return True
     finally:
         close(game)
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", text.lower())).strip()
+
+
+def _find_trader_in_village(game: Game) -> tuple[int, int] | None:
+    """Locate the Trader tent/cart along the left-edge village road strip."""
+    screen = game._current()
+    w, h = game.size
+    road_strip = Rect(0, int(h * 0.12), int(w * 0.34), int(h * 0.58))
+    lines = wordbuttons.read(screen)
+    for rect, text in lines:
+        norm = _norm(text)
+        if ("trader" in norm or norm == "free" or "weekly deals" in norm) and (
+            road_strip.x <= rect.x + rect.w // 2 <= road_strip.x + road_strip.w
+            and road_strip.y <= rect.y + rect.h // 2 <= road_strip.y + road_strip.h
+        ):
+            return rect.x + rect.w // 2, rect.y + rect.h // 2
+    if game.has("trader/button"):
+        btn = game.find("trader/button", region=road_strip)
+        if btn is not None:
+            return btn.x, btn.y
+    if game.has(T.TRADER_FREE):
+        badge = game.find(T.TRADER_FREE, FREE_LIKENESS, region=road_strip)
+        if badge is not None:
+            return badge.x, badge.y
+    # Known zoomed-out, centered Trader tent position on the left village road.
+    return round(w * 0.175), round(h * 0.38)
+
+
+def open_and_claim_free(game: Game) -> bool:
+    """Navigate from Home Village to Trader -> Weekly Deals and claim strictly FREE deals.
+
+    Preserves all ``claim_free_on_open_trader`` safety checks (green FREE card +
+    zero-gem ``Buy Deal?`` guard) and always dismisses any ``Buy Deal?`` / Trader
+    dialog before returning.
+    """
+    from farmbot.tasks import village
+
+    if not available(game):
+        return False
+    game.refresh()
+    if is_open(game):
+        return claim_free_on_open_trader(game)
+    if not game.has(T.BATTLE) or game.find(T.BATTLE) is None:
+        return False
+
+    game.zoom_out()
+    spot = _find_trader_in_village(game)
+    if spot is None:
+        return False
+    try:
+        game.tap(*spot)
+        game.wait(SETTLE_WAIT)
+        game.refresh()
+        if not is_open(game):
+            # If the Trader window opened on another tab (e.g. Raid Medals), switch to Weekly Deals via OCR.
+            lines = wordbuttons.read(game._current())
+            weekly_tab = next((r for r, t in lines if "weekly deals" in _norm(t)), None)
+            if weekly_tab is not None:
+                game.tap(weekly_tab.x + weekly_tab.w // 2, weekly_tab.y + weekly_tab.h // 2)
+                game.wait(SETTLE_WAIT)
+                game.refresh()
+        if not is_open(game):
+            log.info("Trader: Weekly Deals did not open from village road")
+            return False
+        return claim_free_on_open_trader(game)
+    finally:
+        village.close_buy_deal(game)
+        close(game)
+        game.deselect()

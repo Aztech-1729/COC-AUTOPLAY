@@ -1334,7 +1334,7 @@ def goblins(game: Game, build: Match | None = None) -> set[str]:
     """The counters above the Build button that show a goblin ("builder",
     "lab"): the Goblin Builder or Goblin Researcher, offered for gems once
     the real ones are busy."""
-    if not game.has(T.GOBLIN):
+    if not (hasattr(game, "has") and hasattr(game, "find") and game.has(T.GOBLIN)):
         return set()
     build = build or game.find(T.BUILD)
     if build is None:
@@ -1346,6 +1346,16 @@ def goblins(game: Game, build: Match | None = None) -> set[str]:
             build.x + round(x0 * h), build.y + round(y0 * h), round((x1 - x0) * h), round((y1 - y0) * h))):
         found.add("builder" if goblin.x < build.x else "lab")
     return found
+
+
+def goblin_status(game: Game) -> set[str]:
+    """Return active 1-Gem Goblin worker slots (``"builder"`` / ``"lab"``) on Home Village."""
+    if not (hasattr(game, "has") and hasattr(game, "find") and game.has(T.BUILD) and game.has(T.GOBLIN)):
+        return set()
+    build = game.find(T.BUILD)
+    if build is None:
+        return set()
+    return goblins(game, build)
 
 
 def tab_free(game: Game, tab: str, lst: BuildList = HOME) -> int | None:

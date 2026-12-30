@@ -112,7 +112,8 @@ public sealed record FullLiveTelemetry(
     string? PythonVenvPath,
     IReadOnlyList<AccountLiveSnapshot> Accounts,
     IReadOnlyList<CsvBattleEntry> AllBattles,
-    IReadOnlyList<DiagnosticIssueInfo> Issues);
+    IReadOnlyList<DiagnosticIssueInfo> Issues,
+    string OnnxStatusText = "");
 
 /// <summary>
 /// Read-only real-time telemetry aggregator across <c>profiles/*.toml</c>,
@@ -128,6 +129,7 @@ public static class LiveTelemetryService
         [28000002] = "Grand Warden",
         [28000004] = "Royal Champion",
         [28000006] = "Minion Prince",
+        [28000007] = "Dragon Duke",
     };
 
     private static readonly Dictionary<int, string> HeroShortNames = new()
@@ -137,6 +139,7 @@ public static class LiveTelemetryService
         [28000002] = "Warden",
         [28000004] = "RC",
         [28000006] = "MP",
+        [28000007] = "Duke",
     };
 
     private static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
@@ -194,6 +197,7 @@ public static class LiveTelemetryService
         "Grand Warden",
         "Royal Champion",
         "Minion Prince",
+        "Dragon Duke",
     };
 
     public static bool IsHeroName(string? name) =>
@@ -206,6 +210,7 @@ public static class LiveTelemetryService
         "Grand Warden" => "Warden",
         "Royal Champion" => "RC",
         "Minion Prince" => "MP",
+        "Dragon Duke" => "Duke",
         _ => fullName
     };
 
@@ -255,6 +260,27 @@ public static class LiveTelemetryService
         return File.Exists(candidate) ? candidate : null;
     }
 
+    public static string FindOnnxStatus(string? workspaceRoot)
+    {
+        if (string.IsNullOrWhiteSpace(workspaceRoot))
+            return string.Empty;
+
+        string[] requiredModels = ["v5_640.onnx", "coc_cards_v4.onnx", "detail52.onnx", "hall_r6.onnx"];
+        var assetsDir = Path.Combine(workspaceRoot, "farmbot", "assets");
+        var found = 0;
+        foreach (var model in requiredModels)
+        {
+            if (File.Exists(Path.Combine(assetsDir, model)))
+                found++;
+        }
+
+        return found == requiredModels.Length
+            ? $"ONNX ready ({found}/{requiredModels.Length})"
+            : found > 0
+                ? $"ONNX partial ({found}/{requiredModels.Length})"
+                : "ONNX missing";
+    }
+
     public static async Task<FullLiveTelemetry> CollectAsync(
         string? workspaceRoot,
         IReadOnlyList<FarmCardViewModel> farmCards,
@@ -291,6 +317,7 @@ public static class LiveTelemetryService
 
         var adbPath = FindBestAdbPath(consolePath);
         var pythonVenv = FindPythonVenv(workspaceRoot);
+        var onnxStatus = FindOnnxStatus(workspaceRoot);
         var nowLocal = DateTimeOffset.Now;
         var todayDate = nowLocal.Date;
 
@@ -390,7 +417,7 @@ public static class LiveTelemetryService
 
         var sortedBattles = allBattles.OrderByDescending(static b => b.Timestamp).ToList();
         var overallLast20 = sortedBattles.Take(20).ToList();
-        var issues = BuildDiagnostics(accountSnapshots, queryLdPlayer);
+        var issues = BuildIssues(accountSnapshots, queryLdPlayer);
 
         return new FullLiveTelemetry(
             CapturedAt: nowLocal,
@@ -412,8 +439,13 @@ public static class LiveTelemetryService
             PythonVenvPath: pythonVenv,
             Accounts: accountSnapshots,
             AllBattles: sortedBattles,
-            Issues: issues);
+            Issues: issues,
+            OnnxStatusText: onnxStatus);
     }
+
+    public static List<DiagnosticIssueInfo> BuildIssues(
+        IReadOnlyList<AccountLiveSnapshot> accounts,
+        bool checkedVms = false) => BuildDiagnostics(accounts, checkedVms);
 
     private static List<DiagnosticIssueInfo> BuildDiagnostics(
         IReadOnlyList<AccountLiveSnapshot> accounts,
@@ -458,6 +490,51 @@ public static class LiveTelemetryService
                         ? $"Upgradable heroes: {string.Join(", ", readyHeroes)} ({acc.ActiveUpgradesCount} active)."
                         : $"Active upgrades: {acc.ActiveUpgradesCount}.",
                     ActionHint: "Check Upgrades view to keep builders busy."));
+            }
+
+            var goblinUpgrades = acc.ActiveUpgrades.Where(static u => u.IsGoblinExtra).ToList();
+            if (goblinUpgrades.Count > 0)
+            {
+                var names = string.Join(", ", goblinUpgrades.Select(static u => $"{u.Name} {u.CurrentLevel}→{u.TargetLevel}"));
+                issues.Add(new DiagnosticIssueInfo(
+                    Severity: "INFO",
+                    AccountName: acc.AccountName,
+                    FarmNumber: acc.FarmNumber,
+                    Title: $"{acc.AccountName}: 1-Gem Goblin Worker active ({goblinUpgrades.Count})",
+                    Detail: $"{names} — gem-cost Goblin slots are blocked by the zero-gem safety policy.",
+                    ActionHint: "Manage 1-Gem Goblin Worker jobs manually in-game."));
+            }
+
+            if (acc.Extras is { EffectiveAlerts.Count: > 0 } extras)
+            {
+                foreach (var alert in extras.EffectiveAlerts)
+                {
+                    if (goblinUpgrades.Count > 0 &&
+                        alert.Title.Contains("Goblin", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var severity = AccountExtrasFormatter.NormalizeAlertSeverity(alert.Severity);
+                    var actionHint = alert.Title.Contains("Snow", StringComparison.OrdinalIgnoreCase)
+                        ? "Turn Snow OFF in Settings -> More Settings for cleaner OCR."
+                        : alert.Title.Contains("Shop", StringComparison.OrdinalIgnoreCase) ||
+                          alert.Title.Contains("Trader", StringComparison.OrdinalIgnoreCase)
+                            ? "Claim strictly FREE rewards only (zero gems / zero Raid Medals)."
+                            : alert.Title.Contains("Goblin", StringComparison.OrdinalIgnoreCase)
+                                ? "Manage 1-Gem Goblin Worker manually (blocked by zero-gem policy)."
+                                : alert.Title.Contains("Single Player", StringComparison.OrdinalIgnoreCase)
+                                    ? "Enable bot.play_single_player or attack manually in Single Player."
+                                    : "Inspect Helpers & Live Alerts in Account Detail.";
+
+                    issues.Add(new DiagnosticIssueInfo(
+                        Severity: severity,
+                        AccountName: acc.AccountName,
+                        FarmNumber: acc.FarmNumber,
+                        Title: $"{acc.AccountName}: {alert.Title}",
+                        Detail: alert.Detail?.Trim() ?? string.Empty,
+                        ActionHint: actionHint));
+                }
             }
         }
 

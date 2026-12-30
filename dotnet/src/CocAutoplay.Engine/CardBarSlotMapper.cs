@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Runtime.InteropServices;
 using CocAutoplay.Vision;
 using OpenCvSharp;
 
@@ -449,9 +451,10 @@ public static class CardBarSlotMapper
     }
 
     /// <summary>
-    /// Safely discovers deployment bar slots using an optional <see cref="OnnxDetector"/> and/or
-    /// <see cref="TemplateMatcher"/> against real <c>templates/cards/</c> folders (plus legacy
-    /// <c>cards/troop|siege|hero|cc|spell</c> paths). Never crashes when either is absent or fails.
+    /// Safely discovers deployment bar slots using an optional <see cref="OnnxDetector"/>,
+    /// <see cref="TemplateMatcher"/>, and/or <see cref="CardClassifier"/> (<c>coc_cards_v4.onnx</c>)
+    /// against real <c>templates/cards/</c> folders (plus legacy <c>cards/troop|siege|hero|cc|spell</c> paths).
+    /// Never crashes when any of them are absent or fail.
     /// </summary>
     public static IReadOnlyList<BattleCardSlot> DiscoverCardSlots(
         Mat? screen,
@@ -459,7 +462,8 @@ public static class CardBarSlotMapper
         OnnxDetector? detector = null,
         float onnxMinConfidence = DefaultMinOnnxConfidence,
         double templateThreshold = DefaultTemplateThreshold,
-        bool includeDefaultFallback = true)
+        bool includeDefaultFallback = true,
+        CardClassifier? cardClassifier = null)
     {
         if (screen is null || screen.Empty())
         {
@@ -493,6 +497,18 @@ public static class CardBarSlotMapper
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 // Gracefully degrade when a template directory or PNG cannot be loaded.
+            }
+        }
+
+        if (cardClassifier is not null && cardBar.Width > 0 && cardBar.Height > 0)
+        {
+            try
+            {
+                RefineAndDiscoverWithCardClassifier(cardClassifier, screen, width, height, collected);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // Gracefully degrade when card classification fails.
             }
         }
 
@@ -584,6 +600,187 @@ public static class CardBarSlotMapper
                 int y = Math.Clamp(hit.Y, 0, screenHeight - 1);
                 output.Add(new ScoredSlot(new BattleCardSlot(kind, x, y, 1, ExtractSlotLabel(hit.Name)), hit.Score));
             }
+        }
+    }
+
+    private static void RefineAndDiscoverWithCardClassifier(
+        CardClassifier classifier,
+        Mat screen,
+        int screenWidth,
+        int screenHeight,
+        List<ScoredSlot> collected)
+    {
+        Rect band = ComputeCardBarRoi(screenWidth, screenHeight, includeBottomMargin: false);
+        if (band.Width < 20 || band.Height < 20)
+        {
+            return;
+        }
+
+        int cardW = Math.Max(20, (int)Math.Round(screenWidth * (91.0 / 1177.0)));
+
+        // 1. Refine existing troop/spell slots whose labels are missing/generic or confirmed by coc_cards_v4.onnx.
+        for (int i = 0; i < collected.Count; i++)
+        {
+            ScoredSlot existing = collected[i];
+            if (!string.Equals(existing.Slot.Kind, "troop", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(existing.Slot.Kind, "spell", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            int slotLeft = Math.Clamp(existing.Slot.X - (cardW / 2), 0, Math.Max(0, screenWidth - cardW));
+            CardClassification? cls = classifier.ClassifyCardSlot(screen, slotLeft, band.Y, cardW, band.Height);
+            if (cls is null)
+            {
+                continue;
+            }
+
+            string? kind = ClassifyCardKind(cls.Label);
+            if (kind is null)
+            {
+                continue;
+            }
+
+            bool existingGeneric = string.IsNullOrWhiteSpace(existing.Slot.Label) ||
+                                   string.Equals(existing.Slot.Label, "troop", StringComparison.OrdinalIgnoreCase) ||
+                                   string.Equals(existing.Slot.Label, "spell", StringComparison.OrdinalIgnoreCase) ||
+                                   string.Equals(existing.Slot.Label, "unit", StringComparison.OrdinalIgnoreCase);
+
+            if (existingGeneric || string.Equals(existing.Slot.Label, cls.Label, StringComparison.OrdinalIgnoreCase))
+            {
+                collected[i] = new ScoredSlot(
+                    existing.Slot with { Kind = kind, Label = cls.Label },
+                    Math.Max(existing.Score, cls.Score));
+            }
+        }
+
+        // 2. Discover additional uncollected troop/spell slots using vertical card edges in the bar band.
+        List<int> edges = FindCardEdgeColumns(screen, band);
+        if (edges.Count < 2)
+        {
+            return;
+        }
+
+        int minW = Math.Max(16, (int)Math.Round(cardW * 0.85));
+        int maxW = Math.Max(minW + 2, (int)Math.Round(cardW * 1.15));
+
+        for (int i = 0; i < edges.Count; i++)
+        {
+            int left = edges[i];
+            for (int j = i + 1; j < edges.Count; j++)
+            {
+                int w = edges[j] - left;
+                if (w < minW)
+                {
+                    continue;
+                }
+                if (w > maxW)
+                {
+                    break;
+                }
+
+                int centerX = Math.Clamp(band.X + left + (w / 2), 0, screenWidth - 1);
+                int centerY = Math.Clamp(band.Y + (band.Height / 2), 0, screenHeight - 1);
+
+                bool alreadyCollected = false;
+                for (int k = 0; k < collected.Count; k++)
+                {
+                    if (Math.Abs(collected[k].Slot.X - centerX) < MinSlotSpacingX)
+                    {
+                        alreadyCollected = true;
+                        break;
+                    }
+                }
+
+                if (alreadyCollected)
+                {
+                    continue;
+                }
+
+                CardClassification? cls = classifier.ClassifyCardSlot(screen, left, band.Y, w, band.Height);
+                if (cls is null)
+                {
+                    continue;
+                }
+
+                string? kind = ClassifyCardKind(cls.Label);
+                if (kind is null)
+                {
+                    continue;
+                }
+
+                collected.Add(new ScoredSlot(new BattleCardSlot(kind, centerX, centerY, 1, cls.Label), cls.Score));
+            }
+        }
+    }
+
+    private static List<int> FindCardEdgeColumns(Mat screen, Rect band)
+    {
+        using var bandView = new Mat(screen, band);
+        using var gray = new Mat();
+        if (bandView.Channels() == 3)
+        {
+            Cv2.CvtColor(bandView, gray, ColorConversionCodes.BGR2GRAY);
+        }
+        else if (bandView.Channels() == 4)
+        {
+            Cv2.CvtColor(bandView, gray, ColorConversionCodes.BGRA2GRAY);
+        }
+        else
+        {
+            bandView.CopyTo(gray);
+        }
+
+        int rows = gray.Rows;
+        int cols = gray.Cols;
+        if (rows <= 0 || cols < 2)
+        {
+            return [];
+        }
+
+        int total = rows * cols;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(total);
+        try
+        {
+            if (gray.IsContinuous())
+            {
+                Marshal.Copy(gray.Data, buffer, 0, total);
+            }
+            else
+            {
+                using Mat contiguous = gray.Clone();
+                Marshal.Copy(contiguous.Data, buffer, 0, total);
+            }
+
+            int minEdgeRows = Math.Max(1, (int)Math.Ceiling(rows * 0.45));
+            List<int> edges = [];
+
+            for (int x = 0; x < cols - 1; x++)
+            {
+                int hits = 0;
+                for (int y = 0; y < rows; y++)
+                {
+                    int idx = (y * cols) + x;
+                    if (Math.Abs(buffer[idx + 1] - buffer[idx]) > 40)
+                    {
+                        hits++;
+                    }
+                }
+
+                if (hits >= minEdgeRows)
+                {
+                    if (edges.Count == 0 || x - edges[^1] > 3)
+                    {
+                        edges.Add(x);
+                    }
+                }
+            }
+
+            return edges;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 

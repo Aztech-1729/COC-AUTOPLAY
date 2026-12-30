@@ -464,7 +464,7 @@
                             <ItemsControl.ItemTemplate>
                               <DataTemplate x:DataType="vm:AccountAlertRowViewModel">
                                 <Border BorderBrush="#1C1915" BorderThickness="0,0,0,1" Padding="0,3">
-                                  <Grid ColumnDefinitions="50,*" ColumnSpacing="6">
+                                  <Grid ColumnDefinitions="58,*" ColumnSpacing="6">
                                     <Border CornerRadius="2.5" Padding="4,1" Background="{Binding BadgeBg}" BorderBrush="{Binding BadgeBorder}" BorderThickness="1" VerticalAlignment="Center" HorizontalAlignment="Stretch">
                                       <TextBlock Text="{Binding SeverityText}" FontSize="7.5" FontWeight="SemiBold" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="{Binding BadgeFg}" HorizontalAlignment="Center" />
                                     </Border>

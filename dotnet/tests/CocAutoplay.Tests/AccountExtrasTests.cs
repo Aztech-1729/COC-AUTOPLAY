@@ -34,7 +34,7 @@ public sealed class AccountExtrasTests : IDisposable
             {
               "updated_at": "2026-12-30T19:30:00Z",
               "source": "live_audit",
-              "player_tag": "#YQC0GPPU0",
+              "player_tag": "#ABC12345",
               "xp_level": 172,
               "clan_name": "Iron Vanguard",
               "war_stars": 1412,
@@ -83,7 +83,7 @@ public sealed class AccountExtrasTests : IDisposable
         Assert.NotNull(extras);
         Assert.Equal("2026-12-30T19:30:00Z", extras.UpdatedAt);
         Assert.Equal("live_audit", extras.Source);
-        Assert.Equal("#YQC0GPPU0", extras.PlayerTag);
+        Assert.Equal("#ABC12345", extras.PlayerTag);
         Assert.Equal(172, extras.XpLevel);
         Assert.Equal("Iron Vanguard", extras.ClanName);
         Assert.Equal(1412, extras.WarStars);

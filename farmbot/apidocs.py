@@ -16,7 +16,7 @@ ENDPOINT_CATEGORIES: dict[str, tuple[str, str]] = {
     "/api/v1/profiles": ("Telemetry", "{}"),
     "/api/v1/config": (
         "Configuration",
-        '{\n  "farm": 1,\n  "changes": {\n    "search.min_gold": 800000,\n    "search.min_elixir": 800000,\n    "search.range_enabled": true,\n    "search.range_mode": "balanced",\n    "search.range_gold": 700000,\n    "search.range_elixir": 700000,\n    "attack.placement": "tactical",\n    "attack.tactical_ai": true,\n    "attack.tactical_funnel": true,\n    "attack.tactical_spells": true\n  }\n}',
+        '{\n  "farm": 1,\n  "changes": {\n    "search.min_gold": 800000,\n    "search.min_elixir": 800000,\n    "search.range_enabled": true,\n    "search.range_mode": "balanced",\n    "search.range_gold": 700000,\n    "search.range_elixir": 700000,\n    "attack.placement": "tactical",\n    "attack.tactical_ai": true,\n    "attack.tactical_funnel": true,\n    "attack.tactical_spells": true,\n    "attack.cookbook": "",\n    "bot.claim_season_pass": false,\n    "bot.claim_trader_free": false,\n    "bot.claim_shop_free": false,\n    "bot.play_single_player": false,\n    "bot.warn_snow": true\n  }\n}',
     ),
     "/api/v1/config/schema": ("Configuration", "{}"),
     "/api/v1/config/preset": ("Configuration", '{\n  "farm": 1,\n  "preset": "max_farm"\n}'),
@@ -46,7 +46,8 @@ def openapi_spec(base_url: str, version: str) -> dict[str, Any]:
             "version": version,
             "description": (
                 "100% local HTTP REST API for AI agents and automation tools to inspect, configure "
-                "(including Loot Range, Attack AI, and Walls/Obstacles), apply presets/strategies/TH plans, "
+                "(including Loot Range, Attack AI, Cookbook, Shop/Trader/Season Pass FREE claimers, "
+                "Single Player, Snow warning, and Walls/Obstacles), apply presets/strategies/TH plans, "
                 "read village exports & logs, and control COCFARM instances."
             ),
         },

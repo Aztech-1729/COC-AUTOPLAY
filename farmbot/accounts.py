@@ -28,7 +28,7 @@ from collections.abc import Callable
 import cv2
 import numpy as np
 
-from farmbot import imagefile
+from farmbot import imagefile, winocr
 from farmbot.config import Config, load_config, save_config
 
 log = logging.getLogger(__name__)
@@ -56,10 +56,40 @@ LETTERS_SAME = 0.72  # each window at least this alike: maybe the same name
 LETTERS_DIFFERENT = 0.62  # a window less alike than this: another name
 
 OCR_SCRIPT = Path(__file__).parent / "ocr.ps1"
+_DEFAULT_OCR_SCRIPT = OCR_SCRIPT
+_ORIG_SUBPROCESS_RUN = subprocess.run
 OCR_ZOOM = 4  # the letters are about 12 px tall: Windows reads them better bigger
 PICTURE_ZOOM = 3  # (the name as it shows: read best a little less big)
 NAME_ROOM = 12  # px either side of the name in its picture
 OCR_TIMEOUT = 30.0
+
+# Popup/UI labels that OCR can misread as a player's name when an overlay
+# covers the top-left corner (e.g. "TRY AGAIN" on a Connection Lost popup).
+BOGUS_NAMES = frozenset({
+    "try again",
+    "reload",
+    "reload game",
+    "connection lost",
+    "connecting",
+    "loading",
+    "maintenance break",
+    "new content",
+    "confirm",
+    "cancel",
+    "okay",
+    "close",
+    "refresh",
+    "return home",
+    "log in with supercell id",
+})
+
+
+def is_bogus_name(name: str) -> bool:
+    """True when ``name`` looks like a game popup/overlay label rather than a player name."""
+    norm = " ".join(re.sub(r"[^a-z0-9 ]", " ", str(name).casefold()).split())
+    if not norm:
+        return False
+    return norm in BOGUS_NAMES or norm.startswith(("try again", "connection lost", "reload game"))
 
 # Kept in the main settings file, shared by every profile.
 SHARED_SECTIONS = ("device", "regions", "notify", "profiles", "ai", "web")  # (this PC's: every account's)
@@ -213,13 +243,25 @@ def read_name(mask: np.ndarray) -> str:
     if out is None:
         return ""
     name = " ".join(out.split())
+    if is_bogus_name(name):
+        log.warning("Ignoring bogus OCR player name %r", name)
+        return ""
     log.info("Player name read as %r", name)
     return name
 
 
 def _ocr(picture: np.ndarray, lines: bool = False) -> str | None:
-    """What Windows' OCR reads in ``picture`` (``ocr.ps1``), or None if it
-    couldn't run."""
+    """What Windows' OCR reads in ``picture`` (via ``winocr`` or ``ocr.ps1``),
+    or None if it couldn't run."""
+    if (
+        OCR_SCRIPT == _DEFAULT_OCR_SCRIPT
+        and subprocess.run is _ORIG_SUBPROCESS_RUN
+        and winocr.available()
+    ):
+        fast = winocr.recognize_lines_tsv(picture) if lines else winocr.recognize_text(picture)
+        if fast is not None:
+            return fast
+
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "text.png"
         imagefile.write(str(path), picture)
@@ -497,6 +539,9 @@ def for_account(profiles: Profiles, config: Config, mask: np.ndarray,
         log.info("Account name looks a little like %s (%.2f): not switching", name, score)
         return None, False
     read = namer(mask)
+    if read and is_bogus_name(read):
+        log.warning("Rejecting bogus OCR account name %r; waiting for clean frame", read)
+        return None, False
     active = config.profiles.active
     if active and read and profiles.path(active).is_file():
         # A similar OCR reading is insufficient evidence to reuse a profile.
@@ -522,6 +567,85 @@ def for_account(profiles: Profiles, config: Config, mask: np.ndarray,
     return profiles.create(new, fresh, mask), True
 
 
+def normalize_tag(tag: str) -> str:
+    """Normalize a Clash of Clans player tag (e.g. ' #abc12345 ' -> '#ABC12345')."""
+    raw = re.sub(r"\s+", "", str(tag or "")).upper()
+    if not raw:
+        return ""
+    if not raw.startswith("#"):
+        raw = "#" + raw
+    return raw if re.fullmatch(r"#[A-Z0-9]{4,12}", raw) else ""
+
+
+def tag_for_village(village_path: Path) -> str:
+    """Read the normalized player tag from a saved ``village.json`` file, or ''."""
+    if not village_path or not village_path.is_file():
+        return ""
+    try:
+        data = json.loads(village_path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return ""
+    return normalize_tag(str(data.get("tag", ""))) if isinstance(data, dict) else ""
+
+
+def find_by_tag(profiles: Profiles, tag: str) -> str | None:
+    """Find the existing profile whose saved village export carries ``tag``."""
+    norm = normalize_tag(tag)
+    if not norm:
+        return None
+    for name in profiles.names():
+        if is_bogus_name(name):
+            continue
+        if tag_for_village(profiles.village_path(name)) == norm:
+            return name
+    return None
+
+
+def disambiguate_account(
+    profiles: Profiles,
+    config: Config,
+    mask: np.ndarray,
+    *,
+    tag: str = "",
+    namer: Callable[[np.ndarray], str] = read_name,
+) -> tuple[str | None, bool]:
+    """Resolve account profile using ``tag`` disambiguation + ``for_account``.
+
+    If ``tag`` matches a known profile's saved ``village.json`` tag, returns that
+    profile even when player name OCR is noisy or changed. Prevents bogus OCR
+    labels (such as ``TRY AGAIN``) and cross-tag collisions from hijacking profiles.
+    """
+    norm = normalize_tag(tag)
+    if norm:
+        by_tag = find_by_tag(profiles, norm)
+        if by_tag is not None:
+            return by_tag, False
+
+    name, made = for_account(profiles, config, mask, namer=namer)
+    if name is None:
+        return None, False
+    if is_bogus_name(name):
+        log.warning("Refusing bogus profile match %r", name)
+        return None, False
+
+    if norm and not made:
+        existing_tag = tag_for_village(profiles.village_path(name))
+        if existing_tag and existing_tag != norm:
+            log.warning(
+                "Player tag mismatch (%s vs %s on profile %r): refusing hijack and creating distinct profile",
+                norm, existing_tag, name,
+            )
+            read = namer(mask)
+            if read and is_bogus_name(read):
+                return None, False
+            fresh = copy.deepcopy(config)
+            fresh.profiles = copy.deepcopy(config.profiles)
+            fresh.profiles.active = ""
+            distinct = profiles.new_name(read or norm.lstrip("#"))
+            return profiles.create(distinct, fresh, mask), True
+    return name, made
+
+
 FALLBACK_NAME = re.compile(r"Account \d+")  # a profile named while the account's name couldn't be read
 
 
@@ -533,7 +657,7 @@ def read_later(profiles: Profiles, name: str, mask: np.ndarray,
     if not FALLBACK_NAME.fullmatch(name):
         return None
     read = _safe(namer(mask))
-    if not read or FALLBACK_NAME.fullmatch(read):
+    if not read or is_bogus_name(read) or FALLBACK_NAME.fullmatch(read):
         return None
     if read.lower() in {n.lower() for n in profiles.names() if n != name}:
         log.info("Player name read as %s, but another profile has that name: keeping %s", read, name)

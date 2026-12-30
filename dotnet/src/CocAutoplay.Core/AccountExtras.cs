@@ -158,7 +158,14 @@ public static class AccountExtrasReader
             foreach (var h in raw.Helpers)
             {
                 if (h is not null && !string.IsNullOrWhiteSpace(h.Name))
-                    clean.Add(h with { Name = h.Name.Trim(), Status = (h.Status ?? string.Empty).Trim() });
+                {
+                    clean.Add(h with
+                    {
+                        Name = h.Name.Trim(),
+                        Status = (h.Status ?? string.Empty).Trim(),
+                        Detail = string.IsNullOrWhiteSpace(h.Detail) ? null : h.Detail.Trim()
+                    });
+                }
             }
             helpers = clean;
         }
@@ -172,7 +179,12 @@ public static class AccountExtrasReader
                 if (a is not null && !string.IsNullOrWhiteSpace(a.Title))
                 {
                     var sev = string.IsNullOrWhiteSpace(a.Severity) ? "info" : a.Severity.Trim();
-                    clean.Add(a with { Severity = sev, Title = a.Title.Trim() });
+                    clean.Add(a with
+                    {
+                        Severity = sev,
+                        Title = a.Title.Trim(),
+                        Detail = string.IsNullOrWhiteSpace(a.Detail) ? null : a.Detail.Trim()
+                    });
                 }
             }
             alerts = clean;
