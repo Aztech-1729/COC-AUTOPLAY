@@ -398,7 +398,10 @@ public sealed partial class ScrcpyFrameStream : IFrameStream
 
     public async Task<byte[]?> ReadFrameAsync(CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+        }
         cancellationToken.ThrowIfCancellationRequested();
 
         // Fast path: drain already-buffered newest frame immediately.
@@ -890,7 +893,7 @@ public sealed partial class ScrcpyFrameStream : IFrameStream
         private readonly Task _pipeTask;
         private readonly Task _adbErrTask;
         private readonly Task _ffmpegErrTask;
-        private volatile bool _disposed;
+        private int _disposed;
 
         public Stream StandardOutput => _ffmpegProcess.StandardOutput.BaseStream;
 
@@ -936,11 +939,10 @@ public sealed partial class ScrcpyFrameStream : IFrameStream
 
         public void Dispose()
         {
-            if (_disposed)
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
             {
                 return;
             }
-            _disposed = true;
 
             KillTree();
             var allTasks = Task.WhenAll(_pipeTask, _adbErrTask, _ffmpegErrTask);

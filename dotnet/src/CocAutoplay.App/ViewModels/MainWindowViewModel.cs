@@ -889,6 +889,9 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
 
         PostToUi(() =>
         {
+            if (_disposed)
+                return;
+
             var snap = _dataService.GetFarmState(farmName);
             var card = Farms.FirstOrDefault(f => string.Equals(f.Name, farmName, StringComparison.OrdinalIgnoreCase));
             if (card is not null && snap is not null)
@@ -1189,6 +1192,9 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
 
         PostToUi(() =>
         {
+            if (_disposed)
+                return;
+
             FrameWatcherLastInterruptLine = $"Last interrupt: [{ev.Kind}] {ev.Reason}";
             RefreshEventLogView();
         });
