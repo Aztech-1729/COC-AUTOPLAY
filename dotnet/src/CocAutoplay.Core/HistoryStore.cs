@@ -67,10 +67,27 @@ public sealed class RollingContext
             }
             if (limit is null || limit.Value >= _events.Count)
             {
-                return _events.Select(e => e.CloneWithMetaCopy()).ToArray();
+                var all = new HistoryEvent[_events.Count];
+                var idx = 0;
+                foreach (var ev in _events)
+                {
+                    all[idx++] = ev.CloneWithMetaCopy();
+                }
+                return all;
             }
-            var skip = _events.Count - limit.Value;
-            return _events.Skip(skip).Select(e => e.CloneWithMetaCopy()).ToArray();
+            var take = limit.Value;
+            var skip = _events.Count - take;
+            var result = new HistoryEvent[take];
+            var seen = 0;
+            var outIdx = 0;
+            foreach (var ev in _events)
+            {
+                if (seen++ >= skip)
+                {
+                    result[outIdx++] = ev.CloneWithMetaCopy();
+                }
+            }
+            return result;
         }
     }
 
@@ -160,6 +177,51 @@ public sealed class RollingContext
         }
         return collapsed;
     }
+
+    internal static void AppendCleanInline(StringBuilder sb, string? text, int maxLen)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        var startLen = sb.Length;
+        var written = 0;
+        var needSpace = false;
+        var hasContent = false;
+
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (char.IsWhiteSpace(c))
+            {
+                if (hasContent)
+                {
+                    needSpace = true;
+                }
+                continue;
+            }
+
+            var needed = needSpace ? 2 : 1;
+            if (written + needed > maxLen)
+            {
+                sb.Length = startLen + Math.Max(0, maxLen - 3);
+                sb.Append("...");
+                return;
+            }
+
+            if (needSpace)
+            {
+                sb.Append(' ');
+                written++;
+                needSpace = false;
+            }
+
+            sb.Append(c);
+            written++;
+            hasContent = true;
+        }
+    }
 }
 
 /// <summary>
@@ -208,6 +270,11 @@ public sealed class HistoryStore : IDisposable
         CREATE INDEX IF NOT EXISTS idx_battles_farm ON battles(farm);
         """;
 
+    private static readonly IReadOnlyDictionary<string, int> EmptyEventsByKind =
+        new Dictionary<string, int>(StringComparer.Ordinal);
+    private static readonly IReadOnlyDictionary<string, object?> EmptyMeta =
+        new Dictionary<string, object?>(StringComparer.Ordinal);
+
     private readonly Lock _lock = new();
     private readonly SqliteConnection _connection;
     private readonly SqliteCommand _insertEventCmd;
@@ -219,6 +286,19 @@ public sealed class HistoryStore : IDisposable
     private readonly SqliteParameter _evMessage;
     private readonly SqliteParameter _evMeta;
     private readonly SqliteParameter _evFramePath;
+    private readonly SqliteCommand _insertBattleCmd;
+    private readonly SqliteParameter _btTs;
+    private readonly SqliteParameter _btFarm;
+    private readonly SqliteParameter _btAccount;
+    private readonly SqliteParameter _btGold;
+    private readonly SqliteParameter _btElixir;
+    private readonly SqliteParameter _btDark;
+    private readonly SqliteParameter _btStars;
+    private readonly SqliteParameter _btDamage;
+    private readonly SqliteParameter _btDurationS;
+    private readonly SqliteParameter _btStrategyArm;
+    private readonly SqliteParameter _btResult;
+    private readonly SqliteParameter _btNotes;
     private bool _disposed;
 
     public string DbPath { get; }
@@ -269,6 +349,8 @@ public sealed class HistoryStore : IDisposable
                 ExecuteNonQuery("PRAGMA journal_mode=WAL;");
                 ExecuteNonQuery("PRAGMA synchronous=NORMAL;");
                 ExecuteNonQuery($"PRAGMA busy_timeout={BusyTimeoutMs};");
+                ExecuteNonQuery("PRAGMA cache_size=-8000;");
+                ExecuteNonQuery("PRAGMA temp_store=MEMORY;");
                 ExecuteNonQuery(SchemaSql);
                 _insertEventCmd = _connection.CreateCommand();
                 _insertEventCmd.CommandText = """
@@ -285,10 +367,37 @@ public sealed class HistoryStore : IDisposable
                 _evMeta = _insertEventCmd.Parameters.Add("$meta", SqliteType.Text);
                 _evFramePath = _insertEventCmd.Parameters.Add("$frame_path", SqliteType.Text);
                 _insertEventCmd.Prepare();
+
+                _insertBattleCmd = _connection.CreateCommand();
+                _insertBattleCmd.CommandText = """
+                    INSERT INTO battles (
+                        ts, farm, account, gold, elixir, dark,
+                        stars, damage, duration_s, strategy_arm, result, notes
+                    )
+                    VALUES (
+                        $ts, $farm, $account, $gold, $elixir, $dark,
+                        $stars, $damage, $duration_s, $strategy_arm, $result, $notes
+                    );
+                    SELECT last_insert_rowid();
+                    """;
+                _btTs = _insertBattleCmd.Parameters.Add("$ts", SqliteType.Real);
+                _btFarm = _insertBattleCmd.Parameters.Add("$farm", SqliteType.Text);
+                _btAccount = _insertBattleCmd.Parameters.Add("$account", SqliteType.Text);
+                _btGold = _insertBattleCmd.Parameters.Add("$gold", SqliteType.Integer);
+                _btElixir = _insertBattleCmd.Parameters.Add("$elixir", SqliteType.Integer);
+                _btDark = _insertBattleCmd.Parameters.Add("$dark", SqliteType.Integer);
+                _btStars = _insertBattleCmd.Parameters.Add("$stars", SqliteType.Integer);
+                _btDamage = _insertBattleCmd.Parameters.Add("$damage", SqliteType.Real);
+                _btDurationS = _insertBattleCmd.Parameters.Add("$duration_s", SqliteType.Real);
+                _btStrategyArm = _insertBattleCmd.Parameters.Add("$strategy_arm", SqliteType.Text);
+                _btResult = _insertBattleCmd.Parameters.Add("$result", SqliteType.Text);
+                _btNotes = _insertBattleCmd.Parameters.Add("$notes", SqliteType.Text);
+                _insertBattleCmd.Prepare();
             }
         }
         catch
         {
+            _insertBattleCmd?.Dispose();
             _insertEventCmd?.Dispose();
             _connection.Dispose();
             throw;
@@ -313,7 +422,7 @@ public sealed class HistoryStore : IDisposable
         var messageS = message ?? "";
         var frameS = framePath ?? "";
         var metaJson = (meta is null || meta.Count == 0) ? "{}" : SerializeMeta(meta);
-        var metaClean = metaJson == "{}" ? new Dictionary<string, object?>(StringComparer.Ordinal) : DeserializeMeta(metaJson);
+        var metaClean = metaJson == "{}" ? null : DeserializeMeta(metaJson);
 
         lock (_lock)
         {
@@ -346,6 +455,114 @@ public sealed class HistoryStore : IDisposable
         }
     }
 
+    public int RecordEventsBatch(IReadOnlyList<HistoryEvent> events)
+    {
+        ArgumentNullException.ThrowIfNull(events);
+
+        var count = events.Count;
+        if (count == 0)
+        {
+            lock (_lock)
+            {
+                EnsureOpen();
+                return 0;
+            }
+        }
+
+        // Validate upfront so null entries never open or partially execute a transaction.
+        for (var i = 0; i < count; i++)
+        {
+            if (events[i] is null)
+            {
+                throw new ArgumentNullException(nameof(events), $"Event at index {i} is null.");
+            }
+        }
+
+        var batchNow = UnixNow();
+        var rollingMax = Rolling.MaxLen;
+        var rollingStart = rollingMax > 0 ? Math.Max(0, count - rollingMax) : count;
+        var rollingCount = count - rollingStart;
+        var toPush = rollingCount > 0 ? new HistoryEvent[rollingCount] : null;
+
+        lock (_lock)
+        {
+            EnsureOpen();
+            using var tx = _connection.BeginTransaction();
+            _insertEventCmd.Transaction = tx;
+            try
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    var ev = events[i];
+                    var eventTs = ev.Ts != 0.0 ? ev.Ts : batchNow;
+                    var farmS = ev.Farm ?? "";
+                    var accountS = ev.Account ?? "";
+                    var kindS = string.IsNullOrEmpty(ev.Kind) ? "event" : ev.Kind;
+                    var screenS = ev.Screen ?? "";
+                    var messageS = ev.Message ?? "";
+                    var frameS = ev.FramePath ?? "";
+                    var metaJson = (ev.Meta is null || ev.Meta.Count == 0) ? "{}" : SerializeMeta(ev.Meta);
+
+                    _evTs.Value = eventTs;
+                    _evFarm.Value = farmS;
+                    _evAccount.Value = accountS;
+                    _evKind.Value = kindS;
+                    _evScreen.Value = screenS;
+                    _evMessage.Value = messageS;
+                    _evMeta.Value = metaJson;
+                    _evFramePath.Value = frameS;
+
+                    var rawId = _insertEventCmd.ExecuteScalar();
+                    if (toPush is not null && i >= rollingStart)
+                    {
+                        var eventId = rawId is null or DBNull ? 0L : Convert.ToInt64(rawId, CultureInfo.InvariantCulture);
+                        var metaClean = metaJson == "{}" ? null : DeserializeMeta(metaJson);
+                        toPush[i - rollingStart] = new HistoryEvent(
+                            Id: eventId,
+                            Ts: eventTs,
+                            Farm: farmS,
+                            Account: accountS,
+                            Kind: kindS,
+                            Screen: screenS,
+                            Message: messageS,
+                            Meta: metaClean,
+                            FramePath: frameS);
+                    }
+                }
+
+                tx.Commit();
+            }
+            catch
+            {
+                try
+                {
+                    tx.Rollback();
+                }
+                catch
+                {
+                    // Preserve original exception; transaction disposal also rolls back if needed.
+                }
+                throw;
+            }
+            finally
+            {
+                _insertEventCmd.Transaction = null;
+            }
+
+            // Push only after commit succeeds so Rolling stays consistent on rollback.
+            // Lock order is always HistoryStore._lock -> RollingContext._lock.
+            if (toPush is not null)
+            {
+                for (var i = 0; i < toPush.Length; i++)
+                {
+                    Rolling.Push(toPush[i]);
+                }
+            }
+
+            return count;
+        }
+    }
+
     public long RecordBattle(
         string farm = "",
         string account = "",
@@ -365,32 +582,20 @@ public sealed class HistoryStore : IDisposable
         lock (_lock)
         {
             EnsureOpen();
-            using var cmd = _connection.CreateCommand();
-            cmd.CommandText = """
-                INSERT INTO battles (
-                    ts, farm, account, gold, elixir, dark,
-                    stars, damage, duration_s, strategy_arm, result, notes
-                )
-                VALUES (
-                    $ts, $farm, $account, $gold, $elixir, $dark,
-                    $stars, $damage, $duration_s, $strategy_arm, $result, $notes
-                );
-                SELECT last_insert_rowid();
-                """;
-            cmd.Parameters.AddWithValue("$ts", battleTs);
-            cmd.Parameters.AddWithValue("$farm", farm ?? "");
-            cmd.Parameters.AddWithValue("$account", account ?? "");
-            cmd.Parameters.AddWithValue("$gold", gold);
-            cmd.Parameters.AddWithValue("$elixir", elixir);
-            cmd.Parameters.AddWithValue("$dark", dark);
-            cmd.Parameters.AddWithValue("$stars", stars.HasValue ? stars.Value : DBNull.Value);
-            cmd.Parameters.AddWithValue("$damage", damage.HasValue ? damage.Value : DBNull.Value);
-            cmd.Parameters.AddWithValue("$duration_s", durationS.HasValue ? durationS.Value : DBNull.Value);
-            cmd.Parameters.AddWithValue("$strategy_arm", strategyArm ?? "");
-            cmd.Parameters.AddWithValue("$result", result ?? "");
-            cmd.Parameters.AddWithValue("$notes", notes ?? "");
+            _btTs.Value = battleTs;
+            _btFarm.Value = farm ?? "";
+            _btAccount.Value = account ?? "";
+            _btGold.Value = gold;
+            _btElixir.Value = elixir;
+            _btDark.Value = dark;
+            _btStars.Value = stars.HasValue ? stars.Value : DBNull.Value;
+            _btDamage.Value = damage.HasValue ? damage.Value : DBNull.Value;
+            _btDurationS.Value = durationS.HasValue ? durationS.Value : DBNull.Value;
+            _btStrategyArm.Value = strategyArm ?? "";
+            _btResult.Value = result ?? "";
+            _btNotes.Value = notes ?? "";
 
-            var rawId = cmd.ExecuteScalar();
+            var rawId = _insertBattleCmd.ExecuteScalar();
             return rawId is null or DBNull ? 0L : Convert.ToInt64(rawId, CultureInfo.InvariantCulture);
         }
     }
@@ -544,38 +749,37 @@ public sealed class HistoryStore : IDisposable
 
     public HistorySummary Summary(string? farm = null, double? since = null)
     {
-        var clauses = new List<string>();
-        var parameters = new List<(string Name, object Value)>();
-
-        if (!string.IsNullOrEmpty(farm))
+        var hasFarm = !string.IsNullOrEmpty(farm);
+        var hasSince = since.HasValue;
+        var where = (hasFarm, hasSince) switch
         {
-            clauses.Add("farm = $farm");
-            parameters.Add(("$farm", farm));
-        }
-        if (since.HasValue)
-        {
-            clauses.Add("ts >= $since");
-            parameters.Add(("$since", since.Value));
-        }
-
-        var where = clauses.Count > 0 ? $"WHERE {string.Join(" AND ", clauses)}" : "";
+            (true, true) => "WHERE farm = $farm AND ts >= $since",
+            (true, false) => "WHERE farm = $farm",
+            (false, true) => "WHERE ts >= $since",
+            _ => ""
+        };
 
         lock (_lock)
         {
             EnsureOpen();
 
-            var eventsByKind = new Dictionary<string, int>(StringComparer.Ordinal);
+            Dictionary<string, int>? eventsByKind = null;
             var eventTotal = 0;
             using (var kindCmd = _connection.CreateCommand())
             {
                 kindCmd.CommandText = $"SELECT kind, COUNT(*) AS n FROM events {where} GROUP BY kind;";
-                foreach (var (name, value) in parameters)
+                if (hasFarm)
                 {
-                    kindCmd.Parameters.AddWithValue(name, value);
+                    kindCmd.Parameters.AddWithValue("$farm", farm!);
+                }
+                if (hasSince)
+                {
+                    kindCmd.Parameters.AddWithValue("$since", since!.Value);
                 }
                 using var reader = kindCmd.ExecuteReader();
                 while (reader.Read())
                 {
+                    eventsByKind ??= new Dictionary<string, int>(StringComparer.Ordinal);
                     var count = reader.GetInt32(1);
                     eventsByKind[reader.GetString(0)] = count;
                     eventTotal += count;
@@ -605,9 +809,13 @@ public sealed class HistoryStore : IDisposable
                     AVG(dark) AS avg_dark
                 FROM battles {where};
                 """;
-            foreach (var (name, value) in parameters)
+            if (hasFarm)
             {
-                battleCmd.Parameters.AddWithValue(name, value);
+                battleCmd.Parameters.AddWithValue("$farm", farm!);
+            }
+            if (hasSince)
+            {
+                battleCmd.Parameters.AddWithValue("$since", since!.Value);
             }
 
             using var bReader = battleCmd.ExecuteReader();
@@ -617,7 +825,7 @@ public sealed class HistoryStore : IDisposable
                 Farm: farm,
                 Since: since,
                 Events: eventTotal,
-                EventsByKind: eventsByKind,
+                EventsByKind: eventsByKind ?? EmptyEventsByKind,
                 Battles: battles,
                 Wins: bReader.GetInt32(4),
                 Losses: bReader.GetInt32(5),
@@ -674,6 +882,7 @@ public sealed class HistoryStore : IDisposable
                 return;
             }
             _disposed = true;
+            _insertBattleCmd.Dispose();
             _insertEventCmd.Dispose();
             _connection.Close();
             _connection.Dispose();
@@ -705,7 +914,13 @@ public sealed class HistoryStore : IDisposable
     private static double? OptionalRound(SqliteDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : Math.Round(reader.GetDouble(ordinal), 2);
 
-    private static string SerializeMeta(IDictionary<string, object?>? meta)
+    private static string SerializeMeta(IDictionary<string, object?>? meta) =>
+        SerializeMetaObject(meta);
+
+    private static string SerializeMeta(IReadOnlyDictionary<string, object?>? meta) =>
+        SerializeMetaObject(meta);
+
+    private static string SerializeMetaObject(object? meta)
     {
         if (meta is null)
         {
@@ -725,11 +940,11 @@ public sealed class HistoryStore : IDisposable
         }
     }
 
-    private static Dictionary<string, object?> DeserializeMeta(string? raw)
+    private static IReadOnlyDictionary<string, object?> DeserializeMeta(string? raw)
     {
-        if (string.IsNullOrEmpty(raw))
+        if (string.IsNullOrEmpty(raw) || string.Equals(raw, "{}", StringComparison.Ordinal))
         {
-            return new Dictionary<string, object?>();
+            return EmptyMeta;
         }
         try
         {

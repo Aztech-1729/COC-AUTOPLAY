@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
 using OpenCvSharp;
 
@@ -24,11 +25,17 @@ public readonly record struct TemplateMatch(
 /// </remarks>
 public sealed class TemplateMatcher : IDisposable
 {
+    /// <summary>Default score threshold at which <see cref="FindBest(Mat, IEnumerable{string}, double, Rect?)"/> stops scanning remaining variants.</summary>
+    public const double DefaultEarlyExitScore = 0.985;
+
     /// <summary>Lower HSV bound isolating the neon-green Season Pass <c>Claim!</c> lettering.</summary>
     public static readonly Scalar SeasonPassClaimHsvLow = new(42, 170, 190);
 
     /// <summary>Upper HSV bound isolating the neon-green Season Pass <c>Claim!</c> lettering.</summary>
     public static readonly Scalar SeasonPassClaimHsvHigh = new(75, 255, 255);
+
+    [ThreadStatic]
+    private static ThreadScratch? t_scratch;
 
     private readonly object _cacheLock = new();
     private readonly string _rootDirectory;
@@ -86,14 +93,17 @@ public sealed class TemplateMatcher : IDisposable
             return null;
         }
 
-        using Mat roiMat = new(screen, roi);
-        using Mat preparedScreen = EnsureMatchableFrame(roiMat);
+        ThreadScratch scratch = GetScratch();
+        using Mat? roiMat = region is null ? null : new Mat(screen, roi);
+        Mat sourceFrame = roiMat ?? screen;
+        Mat preparedScreen = EnsureBgrScratch(sourceFrame, scratch);
 
         TemplateMatch? best = null;
-        foreach ((string relName, string fullPath) in files)
+        for (int i = 0; i < files.Count; i++)
         {
-            using ClonedTemplate template = LoadTemplateClone(fullPath);
-            TemplateMatch? hit = FindBestSingle(preparedScreen, template.Image, template.Mask, relName, roi.X, roi.Y, threshold);
+            (string relName, string fullPath) = files[i];
+            using TemplateLease template = AcquireTemplate(fullPath);
+            TemplateMatch? hit = FindBestSingle(preparedScreen, template.Image, template.Mask, relName, roi.X, roi.Y, threshold, scratch);
             if (hit is not null && (best is null || hit.Value.Score > best.Value.Score))
             {
                 best = hit;
@@ -135,14 +145,17 @@ public sealed class TemplateMatcher : IDisposable
             return [];
         }
 
-        using Mat roiMat = new(screen, roi);
-        using Mat preparedScreen = EnsureMatchableFrame(roiMat);
+        ThreadScratch scratch = GetScratch();
+        using Mat? roiMat = region is null ? null : new Mat(screen, roi);
+        Mat sourceFrame = roiMat ?? screen;
+        Mat preparedScreen = EnsureBgrScratch(sourceFrame, scratch);
 
         List<TemplateMatch> candidates = [];
-        foreach ((string relName, string fullPath) in files)
+        for (int i = 0; i < files.Count; i++)
         {
-            using ClonedTemplate template = LoadTemplateClone(fullPath);
-            CollectMatchesSingle(preparedScreen, template.Image, template.Mask, relName, roi.X, roi.Y, threshold, candidates);
+            (string relName, string fullPath) = files[i];
+            using TemplateLease template = AcquireTemplate(fullPath);
+            CollectMatchesSingle(preparedScreen, template.Image, template.Mask, relName, roi.X, roi.Y, threshold, candidates, scratch);
         }
 
         if (candidates.Count == 0)
@@ -154,13 +167,26 @@ public sealed class TemplateMatcher : IDisposable
     }
 
     /// <summary>
-    /// Searches multiple template names and returns the single highest-scoring match meeting <paramref name="threshold"/>.
+    /// Searches multiple template names and returns the single highest-scoring match meeting <paramref name="threshold"/>,
+    /// exiting early when a match reaches <see cref="DefaultEarlyExitScore"/>.
     /// </summary>
     public TemplateMatch? FindBest(
         Mat screen,
         IEnumerable<string> names,
         double threshold = 0.85,
         Rect? region = null)
+        => FindBest(screen, names, threshold, region, DefaultEarlyExitScore);
+
+    /// <summary>
+    /// Searches multiple template names and returns the single highest-scoring match meeting <paramref name="threshold"/>,
+    /// exiting early as soon as a match reaches <paramref name="earlyExitScore"/>.
+    /// </summary>
+    public TemplateMatch? FindBest(
+        Mat screen,
+        IEnumerable<string> names,
+        double threshold,
+        Rect? region,
+        double earlyExitScore)
     {
         ArgumentNullException.ThrowIfNull(screen);
         ArgumentNullException.ThrowIfNull(names);
@@ -177,8 +203,10 @@ public sealed class TemplateMatcher : IDisposable
             return null;
         }
 
-        using Mat roiMat = new(screen, roi);
-        using Mat preparedScreen = EnsureMatchableFrame(roiMat);
+        ThreadScratch scratch = GetScratch();
+        using Mat? roiMat = region is null ? null : new Mat(screen, roi);
+        Mat sourceFrame = roiMat ?? screen;
+        Mat preparedScreen = EnsureBgrScratch(sourceFrame, scratch);
 
         TemplateMatch? best = null;
         foreach (string name in names)
@@ -189,13 +217,18 @@ public sealed class TemplateMatcher : IDisposable
             }
 
             List<(string RelativeName, string FullPath)> files = ResolveTemplateFiles(name);
-            foreach ((string relName, string fullPath) in files)
+            for (int i = 0; i < files.Count; i++)
             {
-                using ClonedTemplate template = LoadTemplateClone(fullPath);
-                TemplateMatch? hit = FindBestSingle(preparedScreen, template.Image, template.Mask, relName, roi.X, roi.Y, threshold);
+                (string relName, string fullPath) = files[i];
+                using TemplateLease template = AcquireTemplate(fullPath);
+                TemplateMatch? hit = FindBestSingle(preparedScreen, template.Image, template.Mask, relName, roi.X, roi.Y, threshold, scratch);
                 if (hit is not null && (best is null || hit.Value.Score > best.Value.Score))
                 {
                     best = hit;
+                    if (best.Value.Score >= earlyExitScore)
+                    {
+                        return best;
+                    }
                 }
             }
         }
@@ -226,27 +259,31 @@ public sealed class TemplateMatcher : IDisposable
             return 0.0;
         }
 
-        using Mat roiMat = new(screen, roi);
-        using Mat bgr = EnsureBgr(roiMat);
-        using Mat hsv = new();
+        ThreadScratch scratch = GetScratch();
+        using Mat? roiMat = region is null ? null : new Mat(screen, roi);
+        Mat sourceFrame = roiMat ?? screen;
+        Mat bgr = EnsureBgrScratch(sourceFrame, scratch);
+
+        Mat hsv = scratch.Hsv;
         Cv2.CvtColor(bgr, hsv, ColorConversionCodes.BGR2HSV);
 
-        using Mat mask = new();
+        Mat mask = scratch.Mask;
+        int matched;
         if (lower.Val0 <= upper.Val0)
         {
             Cv2.InRange(hsv, lower, upper, mask);
+            matched = Cv2.CountNonZero(mask);
         }
         else
         {
-            // Support wrap-around hues such as red badges (e.g. hue >= 172 or hue <= 8).
-            using Mat highBand = new();
-            using Mat lowBand = new();
-            Cv2.InRange(hsv, lower, new Scalar(180, upper.Val1, upper.Val2, upper.Val3), highBand);
-            Cv2.InRange(hsv, new Scalar(0, lower.Val1, lower.Val2, lower.Val3), upper, lowBand);
-            Cv2.BitwiseOr(highBand, lowBand, mask);
+            // Wrap-around hues (e.g. hue >= 172 or hue <= 8) are strictly disjoint when lower.Val0 > upper.Val0,
+            // so reusing a single mask buffer avoids extra allocations and a full-frame BitwiseOr pass.
+            Cv2.InRange(hsv, lower, new Scalar(180, upper.Val1, upper.Val2, upper.Val3), mask);
+            matched = Cv2.CountNonZero(mask);
+            Cv2.InRange(hsv, new Scalar(0, lower.Val1, lower.Val2, lower.Val3), upper, mask);
+            matched += Cv2.CountNonZero(mask);
         }
 
-        int matched = Cv2.CountNonZero(mask);
         double total = (double)roi.Width * roi.Height;
         return total <= 0.0 ? 0.0 : matched / total;
     }
@@ -279,9 +316,10 @@ public sealed class TemplateMatcher : IDisposable
         (Mat templateBgr, Mat? mask) = PrepareTemplate(rawTemplate);
         using (templateBgr)
         using (mask)
-        using (Mat preparedScreen = EnsureMatchableFrame(screen))
         {
-            return FindBestSingle(preparedScreen, templateBgr, mask, name, offsetX: 0, offsetY: 0, threshold);
+            ThreadScratch scratch = GetScratch();
+            Mat preparedScreen = EnsureBgrScratch(screen, scratch);
+            return FindBestSingle(preparedScreen, templateBgr, mask, name, offsetX: 0, offsetY: 0, threshold, scratch);
         }
     }
 
@@ -294,22 +332,21 @@ public sealed class TemplateMatcher : IDisposable
                 return;
             }
 
-            _disposed = true;
+            Volatile.Write(ref _disposed, true);
             foreach (CachedTemplate entry in _cache.Values)
             {
-                entry.Dispose();
+                entry.Release();
             }
 
             _cache.Clear();
         }
     }
 
+    private static ThreadScratch GetScratch() => t_scratch ??= new ThreadScratch();
+
     private void ThrowIfDisposed()
     {
-        lock (_cacheLock)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-        }
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
     }
 
     private List<(string RelativeName, string FullPath)> ResolveTemplateFiles(string name)
@@ -351,9 +388,9 @@ public sealed class TemplateMatcher : IDisposable
         {
             string[] variantFiles = Directory.GetFiles(candidateBase, "*.png", SearchOption.TopDirectoryOnly);
             Array.Sort(variantFiles, StringComparer.OrdinalIgnoreCase);
-            foreach (string file in variantFiles)
+            for (int i = 0; i < variantFiles.Length; i++)
             {
-                string full = Path.GetFullPath(file);
+                string full = Path.GetFullPath(variantFiles[i]);
                 if (full.StartsWith(_rootPrefix, pathComparison))
                 {
                     found.Add((ToRelativeName(full), full));
@@ -370,7 +407,7 @@ public sealed class TemplateMatcher : IDisposable
         return rel.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? rel[..^4] : rel;
     }
 
-    private ClonedTemplate LoadTemplateClone(string fullPath)
+    private TemplateLease AcquireTemplate(string fullPath)
     {
         DateTime writeTimeUtc = File.GetLastWriteTimeUtc(fullPath);
 
@@ -388,12 +425,14 @@ public sealed class TemplateMatcher : IDisposable
 
                 (Mat image, Mat? mask) = PrepareTemplate(raw);
                 var replacement = new CachedTemplate(writeTimeUtc, image, mask);
-                cached?.Dispose();
+                replacement.AddRef(); // Caller lease ref; initial ref (1) belongs to _cache.
                 _cache[fullPath] = replacement;
-                cached = replacement;
+                cached?.Release();
+                return new TemplateLease(replacement);
             }
 
-            return new ClonedTemplate(cached.Image.Clone(), cached.Mask?.Clone());
+            cached.AddRef();
+            return new TemplateLease(cached);
         }
     }
 
@@ -439,27 +478,26 @@ public sealed class TemplateMatcher : IDisposable
         return (raw.Clone(), null);
     }
 
-    private static Mat EnsureMatchableFrame(Mat mat) => EnsureBgr(mat);
-
-    private static Mat EnsureBgr(Mat mat)
+    private static Mat EnsureBgrScratch(Mat mat, ThreadScratch scratch)
     {
-        if (mat.Channels() == 3)
+        int channels = mat.Channels();
+        if (channels == 3)
         {
-            return mat.Clone();
+            return mat;
         }
 
-        var bgr = new Mat();
-        if (mat.Channels() == 4)
+        Mat bgr = scratch.Bgr;
+        if (channels == 4)
         {
             Cv2.CvtColor(mat, bgr, ColorConversionCodes.BGRA2BGR);
         }
-        else if (mat.Channels() == 1)
+        else if (channels == 1)
         {
             Cv2.CvtColor(mat, bgr, ColorConversionCodes.GRAY2BGR);
         }
         else
         {
-            throw new ArgumentException($"Unsupported channel count: {mat.Channels()}.", nameof(mat));
+            throw new ArgumentException($"Unsupported channel count: {channels}.", nameof(mat));
         }
 
         return bgr;
@@ -498,56 +536,99 @@ public sealed class TemplateMatcher : IDisposable
         string name,
         int offsetX,
         int offsetY,
-        double threshold)
+        double threshold,
+        ThreadScratch scratch)
     {
         if (screen.Rows < template.Rows || screen.Cols < template.Cols)
         {
             return null;
         }
 
-        using Mat scores = new();
+        Mat scores = scratch.Scores;
         MatchTemplateCore(screen, template, mask, scores);
 
-        int rows = scores.Rows;
-        int cols = scores.Cols;
-        float[] buffer = ReadScores(scores);
-
-        double bestScore = double.NegativeInfinity;
-        int bestX = 0;
-        int bestY = 0;
-
-        for (int y = 0; y < rows; y++)
+        Cv2.MinMaxLoc(scores, out _, out double maxVal, out _, out Point maxLoc);
+        if (!double.IsFinite(maxVal) ||
+            maxLoc.X < 0 || maxLoc.Y < 0 ||
+            maxLoc.X >= scores.Cols || maxLoc.Y >= scores.Rows ||
+            !float.IsFinite(scores.At<float>(maxLoc.Y, maxLoc.X)))
         {
-            int rowOffset = y * cols;
-            for (int x = 0; x < cols; x++)
-            {
-                float s = buffer[rowOffset + x];
-                if (!float.IsFinite(s))
-                {
-                    continue;
-                }
-
-                if (s > bestScore)
-                {
-                    bestScore = s;
-                    bestX = x;
-                    bestY = y;
-                }
-            }
+            return FindBestFiniteFallback(scores, name, offsetX, offsetY, template.Cols, template.Rows, threshold, scratch);
         }
 
-        if (bestScore < threshold)
+        if (maxVal < threshold)
         {
             return null;
         }
 
         return new TemplateMatch(
             name,
-            offsetX + bestX + (template.Cols / 2),
-            offsetY + bestY + (template.Rows / 2),
-            bestScore,
+            offsetX + maxLoc.X + (template.Cols / 2),
+            offsetY + maxLoc.Y + (template.Rows / 2),
+            maxVal,
             template.Cols,
             template.Rows);
+    }
+
+    private static TemplateMatch? FindBestFiniteFallback(
+        Mat scores,
+        string name,
+        int offsetX,
+        int offsetY,
+        int templateCols,
+        int templateRows,
+        double threshold,
+        ThreadScratch scratch)
+    {
+        int rows = scores.Rows;
+        int cols = scores.Cols;
+        int total = rows * cols;
+        float[] buffer = ArrayPool<float>.Shared.Rent(total);
+        try
+        {
+            CopyScoresInto(scores, buffer, total, scratch);
+
+            double bestScore = double.NegativeInfinity;
+            int bestX = 0;
+            int bestY = 0;
+
+            for (int y = 0; y < rows; y++)
+            {
+                int rowOffset = y * cols;
+                for (int x = 0; x < cols; x++)
+                {
+                    float s = buffer[rowOffset + x];
+                    if (!float.IsFinite(s))
+                    {
+                        continue;
+                    }
+
+                    if (s > bestScore)
+                    {
+                        bestScore = s;
+                        bestX = x;
+                        bestY = y;
+                    }
+                }
+            }
+
+            if (bestScore < threshold)
+            {
+                return null;
+            }
+
+            return new TemplateMatch(
+                name,
+                offsetX + bestX + (templateCols / 2),
+                offsetY + bestY + (templateRows / 2),
+                bestScore,
+                templateCols,
+                templateRows);
+        }
+        finally
+        {
+            ArrayPool<float>.Shared.Return(buffer);
+        }
     }
 
     private static void CollectMatchesSingle(
@@ -558,41 +639,61 @@ public sealed class TemplateMatcher : IDisposable
         int offsetX,
         int offsetY,
         double threshold,
-        List<TemplateMatch> output)
+        List<TemplateMatch> output,
+        ThreadScratch scratch)
     {
         if (screen.Rows < template.Rows || screen.Cols < template.Cols)
         {
             return;
         }
 
-        using Mat scores = new();
+        Mat scores = scratch.Scores;
         MatchTemplateCore(screen, template, mask, scores);
+
+        Cv2.MinMaxLoc(scores, out _, out double maxVal, out _, out Point maxLoc);
+        if (double.IsFinite(maxVal) &&
+            maxLoc.X >= 0 && maxLoc.Y >= 0 &&
+            maxLoc.X < scores.Cols && maxLoc.Y < scores.Rows &&
+            float.IsFinite(scores.At<float>(maxLoc.Y, maxLoc.X)) &&
+            maxVal < threshold)
+        {
+            return;
+        }
 
         int rows = scores.Rows;
         int cols = scores.Cols;
-        float[] buffer = ReadScores(scores);
-        int halfW = template.Cols / 2;
-        int halfH = template.Rows / 2;
-
-        for (int y = 0; y < rows; y++)
+        int total = rows * cols;
+        float[] buffer = ArrayPool<float>.Shared.Rent(total);
+        try
         {
-            int rowOffset = y * cols;
-            for (int x = 0; x < cols; x++)
-            {
-                float s = buffer[rowOffset + x];
-                if (!float.IsFinite(s) || s < threshold)
-                {
-                    continue;
-                }
+            CopyScoresInto(scores, buffer, total, scratch);
+            int halfW = template.Cols / 2;
+            int halfH = template.Rows / 2;
 
-                output.Add(new TemplateMatch(
-                    name,
-                    offsetX + x + halfW,
-                    offsetY + y + halfH,
-                    s,
-                    template.Cols,
-                    template.Rows));
+            for (int y = 0; y < rows; y++)
+            {
+                int rowOffset = y * cols;
+                for (int x = 0; x < cols; x++)
+                {
+                    float s = buffer[rowOffset + x];
+                    if (!float.IsFinite(s) || s < threshold)
+                    {
+                        continue;
+                    }
+
+                    output.Add(new TemplateMatch(
+                        name,
+                        offsetX + x + halfW,
+                        offsetY + y + halfH,
+                        s,
+                        template.Cols,
+                        template.Rows));
+                }
             }
+        }
+        finally
+        {
+            ArrayPool<float>.Shared.Return(buffer);
         }
     }
 
@@ -608,21 +709,18 @@ public sealed class TemplateMatcher : IDisposable
         }
     }
 
-    private static float[] ReadScores(Mat scores)
+    private static void CopyScoresInto(Mat scores, float[] destination, int total, ThreadScratch scratch)
     {
-        int total = scores.Rows * scores.Cols;
-        float[] buffer = new float[total];
         if (scores.IsContinuous())
         {
-            Marshal.Copy(scores.Data, buffer, 0, total);
+            Marshal.Copy(scores.Data, destination, 0, total);
         }
         else
         {
-            using Mat contiguous = scores.Clone();
-            Marshal.Copy(contiguous.Data, buffer, 0, total);
+            Mat contiguous = scratch.ContiguousScores;
+            scores.CopyTo(contiguous);
+            Marshal.Copy(contiguous.Data, destination, 0, total);
         }
-
-        return buffer;
     }
 
     private static IReadOnlyList<TemplateMatch> SuppressDuplicates(List<TemplateMatch> candidates, int maxMatches)
@@ -696,28 +794,47 @@ public sealed class TemplateMatcher : IDisposable
         return unionArea <= 0.0 ? 0.0 : interArea / unionArea;
     }
 
-    private sealed class CachedTemplate(DateTime lastWriteTimeUtc, Mat image, Mat? mask) : IDisposable
+    private sealed class ThreadScratch
     {
+        private Mat? _scores;
+        private Mat? _contiguousScores;
+        private Mat? _bgr;
+        private Mat? _hsv;
+        private Mat? _mask;
+
+        public Mat Scores => _scores ??= new Mat();
+        public Mat ContiguousScores => _contiguousScores ??= new Mat();
+        public Mat Bgr => _bgr ??= new Mat();
+        public Mat Hsv => _hsv ??= new Mat();
+        public Mat Mask => _mask ??= new Mat();
+    }
+
+    private sealed class CachedTemplate(DateTime lastWriteTimeUtc, Mat image, Mat? mask)
+    {
+        private int _refCount = 1;
+
         public DateTime LastWriteTimeUtc { get; } = lastWriteTimeUtc;
         public Mat Image { get; } = image;
         public Mat? Mask { get; } = mask;
 
-        public void Dispose()
+        // Caller must hold _cacheLock while the entry is still resident in _cache (_refCount >= 1).
+        public void AddRef() => Interlocked.Increment(ref _refCount);
+
+        public void Release()
         {
-            Image.Dispose();
-            Mask?.Dispose();
+            if (Interlocked.Decrement(ref _refCount) == 0)
+            {
+                Image.Dispose();
+                Mask?.Dispose();
+            }
         }
     }
 
-    private readonly struct ClonedTemplate(Mat image, Mat? mask) : IDisposable
+    private readonly struct TemplateLease(CachedTemplate entry) : IDisposable
     {
-        public Mat Image { get; } = image;
-        public Mat? Mask { get; } = mask;
+        public Mat Image => entry.Image;
+        public Mat? Mask => entry.Mask;
 
-        public void Dispose()
-        {
-            Image.Dispose();
-            Mask?.Dispose();
-        }
+        public void Dispose() => entry.Release();
     }
 }

@@ -62,12 +62,76 @@ public static class BattleExecutor
     public static readonly TimeSpan DefaultSpellDelay = TimeSpan.FromMilliseconds(220);
     public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromSeconds(1);
 
+    private const double EarlyPollWindowMaxSeconds = 15.0;
+    private const double EarlyPollWindowRatio = 0.15;
+    private const double EarlyPollFactor = 0.65;
+    private const double MidBattlePollFactor = 1.60;
+    private const double EndBattlePollProgress = 0.78;
+    private const double EndBattleLootShare = 0.85;
+    private const double EndBattlePollFactor = 0.55;
+
     // Canonical 860x672 loot bar and Return Home ROIs used by default template/glyph readers.
     private static readonly Rect GoldLootRoi = new(40, 56, 130, 26);
     private static readonly Rect ElixirLootRoi = new(40, 86, 130, 26);
     private static readonly Rect DarkLootRoi = new(40, 116, 110, 24);
+    private static readonly string[] ReturnHomeEndTemplates = ["buttons/return_home", "battle/return_home", "battle/end"];
+    private static readonly string[] SurrenderTemplates = ["buttons/end_battle", "buttons/surrender"];
+    private static readonly string[] ConfirmTemplates = ["buttons/okay", "buttons/confirm"];
+    private static readonly string[] ReturnHomeTemplates = ["buttons/return_home", "battle/return_home"];
+    private static readonly Func<TimeSpan, CancellationToken, Task> DefaultDelayAsync =
+        static (span, token) => span <= TimeSpan.Zero ? Task.CompletedTask : Task.Delay(span, token);
+    private static readonly Dictionary<string, double> EmptyCornerScores =
+        new(4, StringComparer.OrdinalIgnoreCase)
+        {
+            ["nw"] = 0.0,
+            ["ne"] = 0.0,
+            ["sw"] = 0.0,
+            ["se"] = 0.0,
+        };
     private const int DefaultReturnHomeX = 430;
     private const int DefaultReturnHomeY = 580;
+
+    /// <summary>
+    /// Computes an adaptive battle poll delay anchored on <paramref name="baseInterval"/>:
+    /// polls faster right after deployment and near battle end / high loot share, and relaxes
+    /// mid-battle to reduce CPU/battery load across multi-farm runs.
+    /// </summary>
+    public static TimeSpan ComputeAdaptivePollDelay(
+        TimeSpan baseInterval,
+        double elapsedSeconds,
+        double battleTimeoutSeconds,
+        double lootedShare = 0.0)
+    {
+        if (baseInterval <= TimeSpan.Zero)
+        {
+            return TimeSpan.Zero;
+        }
+
+        double elapsed = double.IsFinite(elapsedSeconds) ? Math.Max(0.0, elapsedSeconds) : 0.0;
+        double timeout = double.IsFinite(battleTimeoutSeconds) && battleTimeoutSeconds > 0.0
+            ? battleTimeoutSeconds
+            : 180.0;
+        double share = double.IsFinite(lootedShare) ? Math.Clamp(lootedShare, 0.0, 1.0) : 0.0;
+        double progress = Math.Clamp(elapsed / timeout, 0.0, 1.0);
+        double earlyWindow = Math.Min(EarlyPollWindowMaxSeconds, timeout * EarlyPollWindowRatio);
+
+        double factor;
+        if (progress >= EndBattlePollProgress || share >= EndBattleLootShare)
+        {
+            factor = EndBattlePollFactor;
+        }
+        else if (elapsed <= earlyWindow)
+        {
+            factor = EarlyPollFactor;
+        }
+        else
+        {
+            factor = MidBattlePollFactor;
+        }
+
+        long ticks = Math.Max(1L, (long)Math.Round(baseInterval.Ticks * factor));
+        return TimeSpan.FromTicks(ticks);
+    }
 
     /// <summary>
     /// Executes a complete battle from scout frame capture through deployment phases,
@@ -89,10 +153,13 @@ public static class BattleExecutor
         var clock = h.ClockSeconds ?? MonotonicSeconds;
         var captureFrame = h.CaptureFrameAsync ?? session.ReadFrameAsync;
         var tap = h.TapAsync ?? session.TapAsync;
-        var delay = h.DelayAsync ?? (static (span, token) => span <= TimeSpan.Zero ? Task.CompletedTask : Task.Delay(span, token));
+        var delay = h.DelayAsync ?? DefaultDelayAsync;
         var discoverCards = h.DiscoverCardsAsync ?? ((frame, token) => DefaultDiscoverCardsAsync(frame, h.Templates, token));
         var pollBattle = h.PollBattleAsync ?? ((frame, last, token) => DefaultPollBattleAsync(frame, last, h.Templates, h.LootGlyphs, token));
-        var clickSurrender = h.ClickSurrenderAsync ?? (token => DefaultClickSurrenderAsync(captureFrame, tap, delay, h.Templates, token));
+        // Defense in depth: never even bind a surrender delegate when fullNoSurrender is active.
+        Func<CancellationToken, Task<bool>>? clickSurrender = fullNoSurrender
+            ? null
+            : (h.ClickSurrenderAsync ?? (token => DefaultClickSurrenderAsync(captureFrame, tap, delay, h.Templates, token)));
         var clickReturnHome = h.ClickReturnHomeAsync ?? (token => DefaultClickReturnHomeAsync(captureFrame, tap, h.Templates, token));
 
         var actionDelay = h.ActionDelay ?? DefaultActionDelay;
@@ -107,14 +174,10 @@ public static class BattleExecutor
         var scoutFrame = await captureFrame(ct).ConfigureAwait(false);
         var plan = BuildBattlePlan(session, cfg, scoutFrame, fullNoSurrender);
 
-        // Phase 2: Card bar discovery.
+        // Phase 2: Card bar discovery (single-pass partition, zero empty list allocations).
         GuardStep(session, ct);
         var cards = await discoverCards(scoutFrame, ct).ConfigureAwait(false);
-        var troops = FilterCards(cards, "troop");
-        var sieges = FilterCards(cards, "siege");
-        var heroes = FilterCards(cards, "hero");
-        var ccCards = FilterCards(cards, "cc");
-        var spells = FilterCards(cards, "spell");
+        var (troops, sieges, heroes, ccCards, spells) = PartitionCards(cards);
 
         session.RecordEvent(
             kind: "battle_start",
@@ -266,9 +329,10 @@ public static class BattleExecutor
             }
         }
 
-        // Phase 8: Poll battle completion respecting fullNoSurrender.
+        // Phase 8: Poll battle completion with adaptive delay and strict fullNoSurrender guard.
         var battleTimeout = cfg.BattleTimeout > 0.0 ? cfg.BattleTimeout : 180.0;
         var maxIterations = h.MaxPollIterations ?? int.MaxValue;
+        var initialTotalLoot = initialOffer.TotalValue;
         var lastPoll = new BattlePollState(Ended: false, RemainingLoot: initialOffer);
         var endedEarly = false;
         var timedOut = false;
@@ -285,20 +349,23 @@ public static class BattleExecutor
                 break;
             }
 
-            var shouldEndEarly = AttackTask.ShouldEndEarly(
-                cfg,
-                lastPoll.RemainingLoot,
-                initialOffer,
-                elapsed,
-                lastPoll.StoragesFull,
-                fullNoSurrender);
-
-            if (shouldEndEarly && !fullNoSurrender)
+            if (!fullNoSurrender && clickSurrender is not null)
             {
-                GuardStep(session, ct);
-                await clickSurrender(ct).ConfigureAwait(false);
-                endedEarly = true;
-                break;
+                var shouldEndEarly = AttackTask.ShouldEndEarly(
+                    cfg,
+                    lastPoll.RemainingLoot,
+                    initialOffer,
+                    elapsed,
+                    lastPoll.StoragesFull,
+                    fullNoSurrender: false);
+
+                if (shouldEndEarly)
+                {
+                    GuardStep(session, ct);
+                    await clickSurrender(ct).ConfigureAwait(false);
+                    endedEarly = true;
+                    break;
+                }
             }
 
             if (elapsed >= battleTimeout)
@@ -309,7 +376,18 @@ public static class BattleExecutor
 
             if (pollInterval > TimeSpan.Zero)
             {
-                await delay(pollInterval, ct).ConfigureAwait(false);
+                double lootedShare = 0.0;
+                if (initialTotalLoot > 0)
+                {
+                    long remainingTotal = Math.Max(0L, lastPoll.RemainingLoot.TotalValue);
+                    lootedShare = 1.0 - ((double)remainingTotal / initialTotalLoot);
+                }
+
+                var adaptiveDelay = ComputeAdaptivePollDelay(pollInterval, elapsed, battleTimeout, lootedShare);
+                if (adaptiveDelay > TimeSpan.Zero)
+                {
+                    await delay(adaptiveDelay, ct).ConfigureAwait(false);
+                }
             }
         }
 
@@ -372,18 +450,11 @@ public static class BattleExecutor
 
         var corner = cfg.EffectiveSides[0];
         var (nx, ny) = CornerCoordinates(corner);
-        var scores = new Dictionary<string, double>(4, StringComparer.OrdinalIgnoreCase)
-        {
-            ["nw"] = 0.0,
-            ["ne"] = 0.0,
-            ["sw"] = 0.0,
-            ["se"] = 0.0,
-        };
         var fallbackPlan = new AttackPlan(
             corner,
             nx,
             ny,
-            scores,
+            EmptyCornerScores,
             $"Fallback corner plan '{corner}' (detector unavailable or empty scout frame).",
             new BaseScanSummary(0, null, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, new Dictionary<string, int>(), null));
         return AttackTask.BuildPlan(fallbackPlan, fullNoSurrender);
@@ -441,7 +512,7 @@ public static class BattleExecutor
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (frame is null || frame.Length == 0)
+        if (frame is null || frame.Length == 0 || (templates is null && (lootGlyphs is null || lootGlyphs.Count == 0)))
         {
             return Task.FromResult(new BattlePollState(false, lastRemaining));
         }
@@ -452,7 +523,7 @@ public static class BattleExecutor
             return Task.FromResult(new BattlePollState(false, lastRemaining));
         }
 
-        bool ended = templates?.FindBest(mat, ["buttons/return_home", "battle/return_home", "battle/end"], threshold: 0.80) is not null;
+        bool ended = templates?.FindBest(mat, ReturnHomeEndTemplates, threshold: 0.80) is not null;
         var remaining = lastRemaining;
 
         if (!ended && lootGlyphs is { Count: > 0 })
@@ -508,7 +579,7 @@ public static class BattleExecutor
             {
                 return false;
             }
-            var endBtn = templates.FindBest(screen, ["buttons/end_battle", "buttons/surrender"], threshold: 0.80);
+            var endBtn = templates.FindBest(screen, SurrenderTemplates, threshold: 0.80);
             if (endBtn is null)
             {
                 return false;
@@ -523,7 +594,7 @@ public static class BattleExecutor
             using var confirmMat = Cv2.ImDecode(confirmFrame, ImreadModes.Color);
             var okBtn = confirmMat.Empty()
                 ? null
-                : templates.FindBest(confirmMat, ["buttons/okay", "buttons/confirm"], threshold: 0.80);
+                : templates.FindBest(confirmMat, ConfirmTemplates, threshold: 0.80);
             if (okBtn is not null)
             {
                 await tap(okBtn.Value.X, okBtn.Value.Y, ct).ConfigureAwait(false);
@@ -547,7 +618,7 @@ public static class BattleExecutor
                 using var screen = Cv2.ImDecode(frame, ImreadModes.Color);
                 var btn = screen.Empty()
                     ? null
-                    : templates.FindBest(screen, ["buttons/return_home", "battle/return_home"], threshold: 0.80);
+                    : templates.FindBest(screen, ReturnHomeTemplates, threshold: 0.80);
                 if (btn is not null)
                 {
                     await tap(btn.Value.X, btn.Value.Y, ct).ConfigureAwait(false);
@@ -615,17 +686,51 @@ public static class BattleExecutor
             Notes: fullNoSurrender ? "full_no_surrender=true" : string.Empty);
     }
 
-    private static List<BattleCardSlot> FilterCards(IReadOnlyList<BattleCardSlot> cards, string kind)
+    private static (
+        IReadOnlyList<BattleCardSlot> Troops,
+        IReadOnlyList<BattleCardSlot> Sieges,
+        IReadOnlyList<BattleCardSlot> Heroes,
+        IReadOnlyList<BattleCardSlot> CcCards,
+        IReadOnlyList<BattleCardSlot> Spells) PartitionCards(IReadOnlyList<BattleCardSlot> cards)
     {
-        var list = new List<BattleCardSlot>();
+        List<BattleCardSlot>? troops = null;
+        List<BattleCardSlot>? sieges = null;
+        List<BattleCardSlot>? heroes = null;
+        List<BattleCardSlot>? ccCards = null;
+        List<BattleCardSlot>? spells = null;
+
         for (int i = 0; i < cards.Count; i++)
         {
-            if (string.Equals(cards[i].Kind, kind, StringComparison.OrdinalIgnoreCase))
+            var card = cards[i];
+            var kind = card.Kind;
+            if (string.Equals(kind, "troop", StringComparison.OrdinalIgnoreCase))
             {
-                list.Add(cards[i]);
+                (troops ??= new List<BattleCardSlot>()).Add(card);
+            }
+            else if (string.Equals(kind, "siege", StringComparison.OrdinalIgnoreCase))
+            {
+                (sieges ??= new List<BattleCardSlot>()).Add(card);
+            }
+            else if (string.Equals(kind, "hero", StringComparison.OrdinalIgnoreCase))
+            {
+                (heroes ??= new List<BattleCardSlot>()).Add(card);
+            }
+            else if (string.Equals(kind, "cc", StringComparison.OrdinalIgnoreCase))
+            {
+                (ccCards ??= new List<BattleCardSlot>()).Add(card);
+            }
+            else if (string.Equals(kind, "spell", StringComparison.OrdinalIgnoreCase))
+            {
+                (spells ??= new List<BattleCardSlot>()).Add(card);
             }
         }
-        return list;
+
+        return (
+            troops ?? (IReadOnlyList<BattleCardSlot>)Array.Empty<BattleCardSlot>(),
+            sieges ?? (IReadOnlyList<BattleCardSlot>)Array.Empty<BattleCardSlot>(),
+            heroes ?? (IReadOnlyList<BattleCardSlot>)Array.Empty<BattleCardSlot>(),
+            ccCards ?? (IReadOnlyList<BattleCardSlot>)Array.Empty<BattleCardSlot>(),
+            spells ?? (IReadOnlyList<BattleCardSlot>)Array.Empty<BattleCardSlot>());
     }
 
     private static (float X, float Y) CornerCoordinates(string? corner) =>

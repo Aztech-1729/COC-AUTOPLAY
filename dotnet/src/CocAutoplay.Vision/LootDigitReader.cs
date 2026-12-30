@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -31,6 +32,8 @@ public static class LootDigitReader
     public const double DefaultDigitWidthRatio = 0.8;
     public const double DefaultMinGlyphScore = 0.45;
 
+    private const int ParseStackAllocLimit = 64;
+
     /// <summary>
     /// Parses loot strings such as <c>"1 234 567"</c>, <c>"1,234,567"</c>, <c>"12.5k"</c>,
     /// <c>"9.2M"</c>, <c>"1.5B"</c>, and common OCR quirks (<c>O-&gt;0</c>, <c>l/I/|-&gt;1</c>,
@@ -44,21 +47,30 @@ public static class LootDigitReader
             return null;
         }
 
-        string s = raw.Trim();
-        // Strip leading '+' (accepted), reject negative signs cleanly.
-        if (s.StartsWith('-') || s.StartsWith('\u2212'))
+        ReadOnlySpan<char> span = raw.AsSpan().Trim();
+        if (span.IsEmpty)
         {
             return null;
         }
 
-        if (s.StartsWith('+'))
+        // Strip leading '+' (accepted), reject negative signs cleanly.
+        if (span[0] is '-' or '\u2212')
         {
-            s = s[1..].TrimStart();
+            return null;
+        }
+
+        if (span[0] == '+')
+        {
+            span = span[1..].TrimStart();
         }
 
         // Strip trailing punctuation artifacts such as '!' or ':' from OCR.
-        s = s.TrimEnd('!', ':', ';');
-        if (s.Length == 0)
+        while (!span.IsEmpty && span[^1] is '!' or ':' or ';')
+        {
+            span = span[..^1];
+        }
+
+        if (span.IsEmpty)
         {
             return null;
         }
@@ -66,104 +78,123 @@ public static class LootDigitReader
         // Extract magnitude suffix BEFORE OCR letter normalization so 'B' -> 1_000_000_000 isn't turned into '8'.
         decimal multiplier = 1m;
         bool hasSuffix = false;
-        char last = s[^1];
+        char last = span[^1];
         if (last is 'k' or 'K')
         {
             multiplier = 1_000m;
             hasSuffix = true;
-            s = s[..^1].TrimEnd();
+            span = span[..^1].TrimEnd();
         }
         else if (last is 'm' or 'M')
         {
             multiplier = 1_000_000m;
             hasSuffix = true;
-            s = s[..^1].TrimEnd();
+            span = span[..^1].TrimEnd();
         }
         else if (last is 'b' or 'B')
         {
             multiplier = 1_000_000_000m;
             hasSuffix = true;
-            s = s[..^1].TrimEnd();
+            span = span[..^1].TrimEnd();
         }
 
-        if (s.Length == 0)
+        if (span.IsEmpty)
         {
             return null;
         }
 
-        // Only normalize look-alike OCR letters when at least one genuine ASCII digit is present
-        // so words like "OK" or "SO" are never misread as numbers.
-        bool hasRealDigit = false;
-        for (int i = 0; i < s.Length; i++)
+        char[]? rented = null;
+        Span<char> buffer = span.Length <= ParseStackAllocLimit
+            ? stackalloc char[ParseStackAllocLimit]
+            : (rented = ArrayPool<char>.Shared.Rent(span.Length));
+
+        try
         {
-            if (char.IsAsciiDigit(s[i]))
+            // Single pass: verify at least one genuine ASCII digit exists (so words like "OK"/"SO"
+            // are never misread as numbers), normalize OCR look-alikes, and count separators.
+            bool hasRealDigit = false;
+            int dotCount = 0;
+            int commaCount = 0;
+            int len = 0;
+
+            for (int i = 0; i < span.Length; i++)
             {
-                hasRealDigit = true;
-                break;
+                char c = span[i];
+                if (char.IsAsciiDigit(c))
+                {
+                    hasRealDigit = true;
+                    buffer[len++] = c;
+                    continue;
+                }
+
+                if (c == '.')
+                {
+                    dotCount++;
+                    buffer[len++] = c;
+                    continue;
+                }
+
+                if (c == ',')
+                {
+                    commaCount++;
+                    buffer[len++] = c;
+                    continue;
+                }
+
+                if (char.IsWhiteSpace(c) || c == '\u00A0' || c == '\u202F' || c == '\'' || c == '_')
+                {
+                    // Thousands / OCR spacing separators.
+                    continue;
+                }
+
+                switch (c)
+                {
+                    case 'O':
+                    case 'o':
+                        buffer[len++] = '0';
+                        break;
+                    case 'I':
+                    case 'i':
+                    case 'l':
+                    case '|':
+                        buffer[len++] = '1';
+                        break;
+                    case 'Z':
+                    case 'z':
+                        buffer[len++] = '2';
+                        break;
+                    case 'S':
+                    case 's':
+                        buffer[len++] = '5';
+                        break;
+                    case 'B':
+                        buffer[len++] = '8';
+                        break;
+                    default:
+                        return null;
+                }
+            }
+
+            if (!hasRealDigit || len == 0)
+            {
+                return null;
+            }
+
+            Span<char> token = buffer[..len];
+            if (hasSuffix)
+            {
+                return ParseWithSuffix(token, dotCount, commaCount, multiplier);
+            }
+
+            return ParseInteger(token, dotCount, commaCount);
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                ArrayPool<char>.Shared.Return(rented);
             }
         }
-
-        if (!hasRealDigit)
-        {
-            return null;
-        }
-
-        var normalized = new StringBuilder(s.Length);
-        for (int i = 0; i < s.Length; i++)
-        {
-            char c = s[i];
-            if (char.IsAsciiDigit(c) || c == '.' || c == ',')
-            {
-                normalized.Append(c);
-                continue;
-            }
-
-            if (char.IsWhiteSpace(c) || c == '\u00A0' || c == '\u202F' || c == '\'' || c == '_')
-            {
-                // Thousands / OCR spacing separators.
-                continue;
-            }
-
-            switch (c)
-            {
-                case 'O':
-                case 'o':
-                    normalized.Append('0');
-                    break;
-                case 'I':
-                case 'i':
-                case 'l':
-                case '|':
-                    normalized.Append('1');
-                    break;
-                case 'Z':
-                case 'z':
-                    normalized.Append('2');
-                    break;
-                case 'S':
-                case 's':
-                    normalized.Append('5');
-                    break;
-                case 'B':
-                    normalized.Append('8');
-                    break;
-                default:
-                    return null;
-            }
-        }
-
-        string token = normalized.ToString();
-        if (token.Length == 0)
-        {
-            return null;
-        }
-
-        if (hasSuffix)
-        {
-            return ParseWithSuffix(token, multiplier);
-        }
-
-        return ParseInteger(token);
     }
 
     /// <summary>
@@ -299,17 +330,9 @@ public static class LootDigitReader
         return ParseLootText(text);
     }
 
-    private static long? ParseWithSuffix(string token, decimal multiplier)
+    private static long? ParseWithSuffix(Span<char> token, int dotCount, int commaCount, decimal multiplier)
     {
-        int dotCount = 0;
-        int commaCount = 0;
-        for (int i = 0; i < token.Length; i++)
-        {
-            if (token[i] == '.') dotCount++;
-            else if (token[i] == ',') commaCount++;
-        }
-
-        string decimalToken;
+        ReadOnlySpan<char> decimalToken;
         if (dotCount + commaCount == 0)
         {
             decimalToken = token;
@@ -338,11 +361,13 @@ public static class LootDigitReader
             int digitsBefore = commaIdx;
             if (digitsAfter == 3 && digitsBefore is >= 1 and <= 3)
             {
-                decimalToken = token.Remove(commaIdx, 1);
+                token[(commaIdx + 1)..].CopyTo(token[commaIdx..]);
+                decimalToken = token[..(token.Length - 1)];
             }
             else
             {
-                decimalToken = token.Replace(',', '.');
+                token[commaIdx] = '.';
+                decimalToken = token;
             }
         }
         else if (dotCount > 1 && commaCount == 0)
@@ -354,7 +379,8 @@ public static class LootDigitReader
                 return null;
             }
 
-            decimalToken = token.Replace(".", string.Empty);
+            int outLen = StripCharInPlace(token, '.');
+            decimalToken = token[..outLen];
         }
         else if (commaCount > 1 && dotCount == 0)
         {
@@ -364,7 +390,8 @@ public static class LootDigitReader
                 return null;
             }
 
-            decimalToken = token.Replace(",", string.Empty);
+            int outLen = StripCharInPlace(token, ',');
+            decimalToken = token[..outLen];
         }
         else
         {
@@ -374,14 +401,27 @@ public static class LootDigitReader
             int lastComma = token.LastIndexOf(',');
             int lastSep = Math.Max(lastDot, lastComma);
             char groupSep = lastDot > lastComma ? ',' : '.';
-            string intPart = token[..lastSep];
-            string fracPart = token[(lastSep + 1)..];
-            if (fracPart.Length is < 1 or > 2 || !IsValidThousandsGrouped(intPart, groupSep, requireShortFirstGroup: true))
+            ReadOnlySpan<char> intPart = token[..lastSep];
+            int fracStart = lastSep + 1;
+            int fracLen = token.Length - fracStart;
+            if (fracLen is < 1 or > 2 || !IsValidThousandsGrouped(intPart, groupSep, requireShortFirstGroup: true))
             {
                 return null;
             }
 
-            decimalToken = string.Concat(intPart.Replace(groupSep.ToString(), string.Empty), ".", fracPart);
+            int write = 0;
+            for (int i = 0; i < lastSep; i++)
+            {
+                char c = token[i];
+                if (c != groupSep)
+                {
+                    token[write++] = c;
+                }
+            }
+
+            token[write++] = '.';
+            token.Slice(fracStart, fracLen).CopyTo(token.Slice(write, fracLen));
+            decimalToken = token[..(write + fracLen)];
         }
 
         if (!decimal.TryParse(decimalToken, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal value))
@@ -405,16 +445,8 @@ public static class LootDigitReader
         }
     }
 
-    private static long? ParseInteger(string token)
+    private static long? ParseInteger(Span<char> token, int dotCount, int commaCount)
     {
-        int dotCount = 0;
-        int commaCount = 0;
-        for (int i = 0; i < token.Length; i++)
-        {
-            if (token[i] == '.') dotCount++;
-            else if (token[i] == ',') commaCount++;
-        }
-
         if (dotCount > 0 && commaCount > 0)
         {
             return null;
@@ -430,60 +462,86 @@ public static class LootDigitReader
             return null;
         }
 
-        var digits = new StringBuilder(token.Length);
-        for (int i = 0; i < token.Length; i++)
+        int len = token.Length;
+        if (dotCount > 0)
         {
-            char c = token[i];
-            if (char.IsAsciiDigit(c))
-            {
-                digits.Append(c);
-            }
+            len = StripCharInPlace(token, '.');
+        }
+        else if (commaCount > 0)
+        {
+            len = StripCharInPlace(token, ',');
         }
 
-        if (digits.Length == 0)
+        if (len == 0)
         {
             return null;
         }
 
-        return long.TryParse(digits.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out long result)
+        return long.TryParse(token[..len], NumberStyles.None, CultureInfo.InvariantCulture, out long result)
             ? result
             : null;
     }
 
-    private static bool IsValidThousandsGrouped(string value, char separator, bool requireShortFirstGroup)
+    private static int StripCharInPlace(Span<char> span, char remove)
     {
-        if (value.Length == 0)
+        int write = 0;
+        for (int i = 0; i < span.Length; i++)
+        {
+            char c = span[i];
+            if (c != remove)
+            {
+                span[write++] = c;
+            }
+        }
+
+        return write;
+    }
+
+    private static bool IsValidThousandsGrouped(ReadOnlySpan<char> value, char separator, bool requireShortFirstGroup)
+    {
+        if (value.IsEmpty)
         {
             return false;
         }
 
-        string[] parts = value.Split(separator);
-        if (parts[0].Length == 0 || (requireShortFirstGroup && parts[0].Length > 3))
+        int firstSep = value.IndexOf(separator);
+        if (firstSep < 0)
+        {
+            return (!requireShortFirstGroup || value.Length <= 3) && AllAsciiDigits(value);
+        }
+
+        ReadOnlySpan<char> firstGroup = value[..firstSep];
+        if (firstGroup.IsEmpty || (requireShortFirstGroup && firstGroup.Length > 3) || !AllAsciiDigits(firstGroup))
         {
             return false;
         }
 
-        for (int i = 0; i < parts[0].Length; i++)
+        ReadOnlySpan<char> rest = value[(firstSep + 1)..];
+        while (true)
         {
-            if (!char.IsAsciiDigit(parts[0][i]))
+            int nextSep = rest.IndexOf(separator);
+            ReadOnlySpan<char> group = nextSep < 0 ? rest : rest[..nextSep];
+            if (group.Length != 3 || !AllAsciiDigits(group))
             {
                 return false;
             }
+
+            if (nextSep < 0)
+            {
+                return true;
+            }
+
+            rest = rest[(nextSep + 1)..];
         }
+    }
 
-        for (int i = 1; i < parts.Length; i++)
+    private static bool AllAsciiDigits(ReadOnlySpan<char> span)
+    {
+        for (int i = 0; i < span.Length; i++)
         {
-            if (parts[i].Length != 3)
+            if (!char.IsAsciiDigit(span[i]))
             {
                 return false;
-            }
-
-            for (int j = 0; j < 3; j++)
-            {
-                if (!char.IsAsciiDigit(parts[i][j]))
-                {
-                    return false;
-                }
             }
         }
 

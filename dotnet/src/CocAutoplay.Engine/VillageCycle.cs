@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CocAutoplay.Core;
 
 namespace CocAutoplay.Engine;
@@ -24,7 +25,14 @@ public sealed record RoundOutcome(
     int UpgradesStarted = 0,
     int SearchesPerformed = 0,
     LootOffer? MatchedOffer = null,
-    BattleRecord? Battle = null);
+    BattleRecord? Battle = null)
+{
+    /// <summary>Total monotonic elapsed duration for this round in milliseconds.</summary>
+    public double ElapsedMs { get; init; }
+
+    /// <summary>Optional per-phase elapsed duration breakdown in milliseconds.</summary>
+    public IReadOnlyDictionary<string, double>? PhaseDurationsMs { get; init; }
+}
 
 public sealed record SeasonPassVisitResult(
     int ClaimedCount,
@@ -71,6 +79,9 @@ public static class VillageCycle
 {
     public const int DefaultMaxForegroundRestarts = 2;
 
+    private static readonly VillageCycleHooks DefaultHooks = new();
+    private static readonly Func<DateTimeOffset> DefaultUtcNow = static () => DateTimeOffset.UtcNow;
+
     public static async Task<RoundOutcome> RunRoundAsync(
         GameSession session,
         FarmProfile profile,
@@ -80,9 +91,12 @@ public static class VillageCycle
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(profile);
 
-        var h = hooks ?? new VillageCycleHooks();
-        var utcNow = h.UtcNow ?? (static () => DateTimeOffset.UtcNow);
+        var h = hooks ?? DefaultHooks;
+        var utcNow = h.UtcNow ?? DefaultUtcNow;
         var maxRestarts = Math.Max(0, h.MaxForegroundRestarts);
+        long roundStartTicks = Stopwatch.GetTimestamp();
+        long phaseStartTicks = roundStartTicks;
+        var phaseDurations = new Dictionary<string, double>(6, StringComparer.Ordinal);
 
         // 1. Force foreground verification with bounded intruder restart recovery.
         int restarts = 0;
@@ -101,6 +115,7 @@ public static class VillageCycle
             }
         }
 
+        phaseStartTicks = RecordPhase(phaseDurations, "foreground", phaseStartTicks);
         session.Watcher.ThrowIfInterrupted();
 
         // 2. Collect resources (optional hook).
@@ -110,6 +125,7 @@ public static class VillageCycle
             ct.ThrowIfCancellationRequested();
             session.Watcher.ThrowIfInterrupted();
             resourcesCollected = Math.Max(0, await h.CollectResourcesAsync(ct).ConfigureAwait(false));
+            phaseStartTicks = RecordPhase(phaseDurations, "collect", phaseStartTicks);
         }
 
         // 3. Season Pass auto-claim with unchanged-badge 1-hour cooldown.
@@ -120,13 +136,13 @@ public static class VillageCycle
             ct.ThrowIfCancellationRequested();
             session.Watcher.ThrowIfInterrupted();
 
-            var cooldown = h.SeasonPassCooldown ?? new SeasonPassCooldown();
+            var cooldown = h.SeasonPassCooldown;
             var badgeBytes = h.ReadSeasonPassBadgeAsync is not null
                 ? await h.ReadSeasonPassBadgeAsync(ct).ConfigureAwait(false)
                 : [];
             var now = utcNow();
 
-            if (!cooldown.ShouldCheck(badgeBytes, now))
+            if (cooldown is not null && !cooldown.ShouldCheck(badgeBytes, now))
             {
                 seasonPassSkipped = true;
                 session.RecordEvent("season_pass", "Skipping Season Pass (badge unchanged within cooldown)", screen: "village");
@@ -135,8 +151,10 @@ public static class VillageCycle
             {
                 var visit = await h.ClaimSeasonPassAsync(badgeBytes, ct).ConfigureAwait(false);
                 seasonPassClaimed = Math.Max(0, visit.ClaimedCount);
-                cooldown.RecordCheck(seasonPassClaimed, visit.BeforeBadgeBytes, visit.AfterBadgeBytes, now);
+                cooldown?.RecordCheck(seasonPassClaimed, visit.BeforeBadgeBytes, visit.AfterBadgeBytes, now);
             }
+
+            phaseStartTicks = RecordPhase(phaseDurations, "season_pass", phaseStartTicks);
         }
 
         // 4. Open Build list, run upgrades, and honor hero-only auto-stop / all-builders-busy pause.
@@ -171,6 +189,7 @@ public static class VillageCycle
 
                 if (heroStop.ShouldPause)
                 {
+                    phaseStartTicks = RecordPhase(phaseDurations, "upgrade", phaseStartTicks);
                     session.RecordEvent("upgrade", heroStop.Reason, screen: "village");
                     return new RoundOutcome(
                         Status: RoundStatus.Paused,
@@ -180,13 +199,18 @@ public static class VillageCycle
                         ResourcesCollected: resourcesCollected,
                         SeasonPassClaimed: seasonPassClaimed,
                         SeasonPassSkippedCooldown: seasonPassSkipped,
-                        UpgradesStarted: upgradesStarted);
+                        UpgradesStarted: upgradesStarted)
+                    {
+                        ElapsedMs = ElapsedMsSince(roundStartTicks, phaseStartTicks),
+                        PhaseDurationsMs = phaseDurations
+                    };
                 }
 
                 if (upgradeResult.AllBuildersBusy && upgradesStarted == 0)
                 {
                     var soonest = FindSoonestFuture(upgradeResult.ActiveBuilderEndsUtc, now);
                     const string reason = "All builders are busy; pausing until soonest builder finishes";
+                    phaseStartTicks = RecordPhase(phaseDurations, "upgrade", phaseStartTicks);
                     session.RecordEvent("upgrade", reason, screen: "village");
                     return new RoundOutcome(
                         Status: RoundStatus.Paused,
@@ -196,13 +220,20 @@ public static class VillageCycle
                         ResourcesCollected: resourcesCollected,
                         SeasonPassClaimed: seasonPassClaimed,
                         SeasonPassSkippedCooldown: seasonPassSkipped,
-                        UpgradesStarted: 0);
+                        UpgradesStarted: 0)
+                    {
+                        ElapsedMs = ElapsedMsSince(roundStartTicks, phaseStartTicks),
+                        PhaseDurationsMs = phaseDurations
+                    };
                 }
             }
+
+            phaseStartTicks = RecordPhase(phaseDurations, "upgrade", phaseStartTicks);
         }
 
         // 5. Guarded search startup + loot minimum scout loop.
         var searchCfg = profile.EffectiveSearch;
+        bool ranSearchPhase = h.StartSearchButtonAsync is not null || h.ScoutBaseAsync is not null;
         if (h.StartSearchButtonAsync is not null)
         {
             await SearchTask.StartSearchAsync(session, h.StartSearchButtonAsync, ct).ConfigureAwait(false);
@@ -243,6 +274,11 @@ public static class VillageCycle
             }
         }
 
+        if (ranSearchPhase)
+        {
+            phaseStartTicks = RecordPhase(phaseDurations, "search", phaseStartTicks);
+        }
+
         if (matchedOffer is null)
         {
             if (h.ReturnToVillageAsync is not null)
@@ -250,6 +286,7 @@ public static class VillageCycle
                 await h.ReturnToVillageAsync(ct).ConfigureAwait(false);
             }
 
+            var endTicks = Stopwatch.GetTimestamp();
             return new RoundOutcome(
                 Status: RoundStatus.NoMatchFound,
                 Reason: $"No base met loot minimums after {searchesPerformed} search(es)",
@@ -259,13 +296,19 @@ public static class VillageCycle
                 SeasonPassClaimed: seasonPassClaimed,
                 SeasonPassSkippedCooldown: seasonPassSkipped,
                 UpgradesStarted: upgradesStarted,
-                SearchesPerformed: searchesPerformed);
+                SearchesPerformed: searchesPerformed)
+            {
+                ElapsedMs = ElapsedMsSince(roundStartTicks, endTicks),
+                PhaseDurationsMs = phaseDurations
+            };
         }
 
         // 6. Execute live battle honoring FullNoSurrender.
         var battle = await BattleExecutor
             .ExecuteBattleAsync(session, profile.EffectiveAttack, matchedOffer.Value, h.FullNoSurrender, ct, h.BattleHooks)
             .ConfigureAwait(false);
+
+        phaseStartTicks = RecordPhase(phaseDurations, "battle", phaseStartTicks);
 
         var finalStatus = restarts > 0 ? RoundStatus.RestartedAndRecovered : RoundStatus.Completed;
         var summary = restarts > 0
@@ -283,8 +326,22 @@ public static class VillageCycle
             UpgradesStarted: upgradesStarted,
             SearchesPerformed: searchesPerformed,
             MatchedOffer: matchedOffer,
-            Battle: battle);
+            Battle: battle)
+        {
+            ElapsedMs = ElapsedMsSince(roundStartTicks, phaseStartTicks),
+            PhaseDurationsMs = phaseDurations
+        };
     }
+
+    private static long RecordPhase(Dictionary<string, double> phases, string name, long phaseStartTicks)
+    {
+        var nowTicks = Stopwatch.GetTimestamp();
+        phases[name] = Math.Max(0.0, Stopwatch.GetElapsedTime(phaseStartTicks, nowTicks).TotalMilliseconds);
+        return nowTicks;
+    }
+
+    private static double ElapsedMsSince(long startTicks, long endTicks) =>
+        Math.Max(0.0, Stopwatch.GetElapsedTime(startTicks, endTicks).TotalMilliseconds);
 
     private static DateTimeOffset? FindSoonestFuture(IReadOnlyList<DateTimeOffset> ends, DateTimeOffset nowUtc)
     {

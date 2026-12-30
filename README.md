@@ -65,15 +65,29 @@ Measured live on **Windows 11 + LDPlayer 14 + RTX DirectML** (`2026-12-29`):
 
 A clean 6-project native C# rewrite lives alongside Python under [`dotnet/`](dotnet/CocAutoplay.sln) (`CocAutoplay.Core`, `CocAutoplay.Adb`, `CocAutoplay.Vision`, `CocAutoplay.Engine`, `CocAutoplay.App`, `CocAutoplay.Tests`). It reuses your existing `profiles/*.toml`, `history.db` SQLite schema, `templates/`, and `farmbot/assets/*.onnx` models directly.
 
-| Benchmark (same PC, same 10 `screens/results/*.png` frames) | Python 3.12 (`main`) | **C# `.NET 10`** | Delta |
+### Verified Performance & Optimization Benchmarks (Release, `net10.0`, Same PC)
+
+| Metric | Python / Prior C# Baseline | **C# `.NET 10` (Phase 4)** | Measured Gain |
 |---|---:|---:|---|
-| **ONNX DirectML Live 1× (`p50 / p95`)** | `10.3 / 10.7 ms` | **`8.8 / 9.8 ms`** | **`-15%` faster** |
-| **ONNX DirectML 4-view (`p50 / p95`)** | `41.1 / 43.9 ms` | **`32.7 / 34.9 ms`** | **`-20%` faster** |
-| **FrameDiff (`860×672` BGR, `n=100`)** | `10.5 ms` | **`1.174 ms`** | **`8.9×` faster** |
-| **SQLite WAL `RecordEvent` (`n=500`)** | `0.087 ms` (`92 KB`) | `0.108 ms` (**`84 KB`**) | Tie |
-| **Runtime / Publish Footprint** | `1,139 MB` (`.venv`) | **`141.7 MB`** | **`8×` smaller** |
-| **Live App RAM (startup)** | — | **`60.8 MB`** | — |
-| **Automated Tests** | `152 passed` (`pytest`) | **`196 passed`** (`xUnit`, `2s`) | `0` warnings / `0` errors |
+| **`FrameDiff` `860×672` BGR (`n=200`)** | `10.5 ms` *(Python)* / `2.002 ms` *(scalar C#)* | **`0.114–0.159 ms` (`0 B/op`)** *(turbo `0.070 ms`)* | **`~66–92×` vs Python** · SIMD `Vector256<byte>` |
+| **`FrameDiff` `860×672` GRAY (`n=200`)** | `1.057 ms` *(scalar C#)* | **`0.031–0.035 ms` (`0 B/op`)** *(turbo `0.019 ms`)* | **`30×` faster** · `0 B` heap alloc |
+| **`OnnxDetector.Detect` Alloc / Frame** | `1,203.4 KB` *(pre-`IoBinding`)* | **`1.74 KB` (`1,784 B`)** | **`708×` less GC alloc** (`OrtValue`/`OrtIoBinding` + LUT) |
+| **ONNX DirectML Live 1× (`n=30`, clock-matched)** | `22.80 ms` *(pre-`IoBinding`)* | **`15.78 ms`** *(`min 12.90 ms`, load-dependent)* | **`-30.8%` faster** *(same `avgDet=2.0`)* |
+| **ONNX DirectML 4-view (`n=10`, clock-matched)** | `85.32 ms` *(pre-`IoBinding`)* | **`66.06 ms`** *(`min 53.26 ms`)* | **`-22.6%` faster** |
+| **`TemplateMatcher.Find` (`860×672` / `48×48`)** | `2,034,092 B/op` (`64.34 ms`) | **`1,216 B/op` (`62.66 ms` / turbo `30.64 ms`)** | **`-99.94%` alloc (`1,673×` less)** via `Cv2.MinMaxLoc` |
+| **`ComputeHsvMaskRatio` (`860×672`)** | `3.012 ms` (`936 B/op`) | **`1.528 ms` (`520 B/op`)** *(turbo `0.756 ms`)* | **`1.97×` faster** · `-44.4%` alloc |
+| **`LootDigitReader.ParseLootText` (`n=10,000`)** | `1,326.0 ns/op` (`360.8 B/op`) | **`287.7 ns/op` (`0.0 B/op`)** | **`4.61×` faster** · **`0 B` alloc** (`ReadOnlySpan` + `stackalloc`) |
+| **`HistoryStore.RecordBattle` (`n=500`)** | `4,944 B/op` (`0.102 ms`) | **`3,168 B/op` (`0.099 ms`)** | **`-35.9%` alloc** · prepared WAL `INSERT` |
+| **`HistoryStore.RecallHistory` (`n=100`, 25 hits)** | `0.630 ms` (`16,823 B/op`) | **`0.539 ms` (`12,979 B/op`)** | **`-14.4%` faster** · `-22.8%` alloc |
+| **Runtime / Publish Footprint** | `1,139 MB` (`.venv`) | **`141.7 MB`** *(full publish)* | **`8×` smaller** |
+| **Automated Tests** | `152 passed` (`pytest`) | **`269 passed, 0 failed` (`xUnit`, `4s`)** | **`0` warnings / `0` errors** |
+
+*(Notes: FP16 conversion on `1.40 MB` FP32 `v5_640.onnx` offers poor ROI under DirectML because small YOLO models are CPU-to-GPU dispatch-bound rather than VRAM-bandwidth-bound; real FP16 gains require CUDA/TensorRT EP. Full-frame `Cv2.MatchTemplate` dominates `TemplateMatcher.Find` latency — use tight `region` ROIs for sub-millisecond template lookups.)*
+
+### Phase 4 Highlights
+- **Zero-copy Vision (`CocAutoplay.Vision`):** `OrtValue`/`OrtIoBinding` + `ORT_ENABLE_ALL`, LUT BGR→RGB planar transpose, sequential L1-cache-friendly YOLO decoding, `Vector256<byte>` SIMD `FrameDiff`, ref-counted zero-clone `TemplateMatcher` (`Cv2.MinMaxLoc` + `[ThreadStatic]` scratch `Mat`s + `FindBest` early exit), `ReadOnlySpan<char>`/`stackalloc` `LootDigitReader`, single-pass zero-LINQ `BasePlanner` + `EstimateCornerThreat`, and pure-C# `TemplateOcrEngine` (zero PowerShell).
+- **Hardened Core (`CocAutoplay.Core`):** Prepared `_insertEventCmd` & `_insertBattleCmd`, atomic single-transaction WAL `RecordEventsBatch`, `PRAGMA cache_size=-8000` / `temp_store=MEMORY`, copy-on-write `FrameWatcher` subscribers, and zero-LINQ `BuildSharedContext` + `ArrayPool` bounded HTTP reads in `System2Advisor`.
+- **Lean Engine (`CocAutoplay.Engine`):** Zero-alloc `AttackTask.BuildPlan` + `ComputeEntryConfidence`, single-pass `PartitionCards`, adaptive battle poll pacing, defense-in-depth `fullNoSurrender`, and per-phase `RoundOutcome` timing telemetry in `VillageCycle`.
 
 | Dashboard (`Avalonia 11`) | Settings & GPU Benchmark |
 |---|---|

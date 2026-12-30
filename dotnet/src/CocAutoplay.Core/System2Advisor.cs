@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
@@ -301,45 +302,176 @@ public sealed partial class System2Advisor : IDisposable
         return $"{uri.Scheme.ToLowerInvariant()}://{uri.Host}{port}";
     }
 
+    [ThreadStatic]
+    private static StringBuilder? t_contextSb;
+
     public static string BuildSharedContext(IEnumerable<HistoryEvent>? recentEvents, string trigger)
     {
-        var header = $"trigger={trigger}";
         if (recentEvents is null)
         {
-            return $"{header}\nrecent_events: none";
+            return $"trigger={trigger}\nrecent_events: none";
         }
 
-        var lines = recentEvents
-            .TakeLast(MaxContextEvents)
-            .Select(FormatEventLine)
-            .Where(l => l.Length > 0)
-            .Select(l => "- " + l)
-            .ToList();
+        IReadOnlyList<HistoryEvent>? list = recentEvents as IReadOnlyList<HistoryEvent>;
+        HistoryEvent[]? ring = null;
+        var start = 0;
+        var count = 0;
 
-        if (lines.Count == 0)
+        if (list is not null)
         {
-            return $"{header}\nrecent_events: none";
+            count = Math.Min(list.Count, MaxContextEvents);
+            start = list.Count - count;
+        }
+        else
+        {
+            ring = new HistoryEvent[MaxContextEvents];
+            var writeIdx = 0;
+            foreach (var ev in recentEvents)
+            {
+                ring[writeIdx] = ev;
+                writeIdx = (writeIdx + 1) % MaxContextEvents;
+                if (count < MaxContextEvents)
+                {
+                    count++;
+                }
+                else
+                {
+                    start = writeIdx;
+                }
+            }
         }
 
-        var budget = MaxContextLen - header.Length - 20;
-        var kept = new List<string>();
-        for (var i = lines.Count - 1; i >= 0; i--)
+        if (count == 0)
         {
-            var cost = lines[i].Length + 1;
-            if (kept.Count > 0 && cost > budget)
-            {
-                break;
-            }
-            if (cost > budget)
-            {
-                kept.Add(lines[i][..Math.Max(0, budget)]);
-                break;
-            }
-            kept.Add(lines[i]);
-            budget -= cost;
+            return $"trigger={trigger}\nrecent_events: none";
         }
-        kept.Reverse();
-        return $"{header}\nrecent_events:\n{string.Join('\n', kept)}";
+
+        var sb = t_contextSb;
+        if (sb is null)
+        {
+            sb = new StringBuilder(512);
+        }
+        else
+        {
+            t_contextSb = null;
+            sb.Clear();
+        }
+
+        try
+        {
+            Span<int> lineStarts = stackalloc int[MaxContextEvents];
+            Span<int> lineLengths = stackalloc int[MaxContextEvents];
+            Span<char> numBuf = stackalloc char[64];
+            var lineCount = 0;
+
+            for (var i = 0; i < count; i++)
+            {
+                var ev = list is not null ? list[start + i] : ring![(start + i) % MaxContextEvents];
+                var lineStart = sb.Length;
+                sb.Append("- ");
+                if (AppendEventLine(sb, ev, numBuf))
+                {
+                    lineStarts[lineCount] = lineStart;
+                    lineLengths[lineCount] = sb.Length - lineStart;
+                    lineCount++;
+                }
+                else
+                {
+                    sb.Length = lineStart;
+                }
+            }
+
+            if (lineCount == 0)
+            {
+                return $"trigger={trigger}\nrecent_events: none";
+            }
+
+            const string triggerPrefix = "trigger=";
+            const string eventsHeader = "\nrecent_events:\n";
+            var triggerSpan = trigger.AsSpan();
+            var headerLen = triggerPrefix.Length + triggerSpan.Length;
+            var budget = MaxContextLen - headerLen - 20;
+
+            var firstKept = lineCount;
+            var singleTruncLen = -1;
+            var linesTotalLen = 0;
+
+            for (var i = lineCount - 1; i >= 0; i--)
+            {
+                var len = lineLengths[i];
+                var cost = len + 1;
+                if (firstKept < lineCount && cost > budget)
+                {
+                    break;
+                }
+                if (cost > budget)
+                {
+                    firstKept = i;
+                    singleTruncLen = Math.Min(len, Math.Max(0, budget));
+                    linesTotalLen = singleTruncLen;
+                    break;
+                }
+                firstKept = i;
+                budget -= cost;
+                linesTotalLen += linesTotalLen == 0 ? len : len + 1;
+            }
+
+            var totalLen = headerLen + eventsHeader.Length + linesTotalLen;
+            char[]? rented = null;
+            Span<char> dest = totalLen <= 1024
+                ? stackalloc char[totalLen]
+                : (rented = ArrayPool<char>.Shared.Rent(totalLen));
+
+            try
+            {
+                var pos = 0;
+                triggerPrefix.AsSpan().CopyTo(dest[pos..]);
+                pos += triggerPrefix.Length;
+                triggerSpan.CopyTo(dest[pos..]);
+                pos += triggerSpan.Length;
+                eventsHeader.AsSpan().CopyTo(dest[pos..]);
+                pos += eventsHeader.Length;
+
+                if (singleTruncLen >= 0)
+                {
+                    if (singleTruncLen > 0)
+                    {
+                        sb.CopyTo(lineStarts[firstKept], dest[pos..(pos + singleTruncLen)], singleTruncLen);
+                        pos += singleTruncLen;
+                    }
+                }
+                else
+                {
+                    for (var i = firstKept; i < lineCount; i++)
+                    {
+                        if (i > firstKept)
+                        {
+                            dest[pos++] = '\n';
+                        }
+                        var len = lineLengths[i];
+                        sb.CopyTo(lineStarts[i], dest[pos..(pos + len)], len);
+                        pos += len;
+                    }
+                }
+
+                return new string(dest[..pos]);
+            }
+            finally
+            {
+                if (rented is not null)
+                {
+                    ArrayPool<char>.Shared.Return(rented);
+                }
+            }
+        }
+        finally
+        {
+            sb.Clear();
+            if (sb.Capacity <= MaxContextLen * 2)
+            {
+                t_contextSb = sb;
+            }
+        }
     }
 
     public bool ShouldEscalate(string trigger, string? screenHash = null)
@@ -897,45 +1029,83 @@ public sealed partial class System2Advisor : IDisposable
         int maxBytes,
         CancellationToken cancellationToken)
     {
-        await using var stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        using var ms = new MemoryStream();
-        var buffer = new byte[8192];
-        while (true)
+        var contentLength = content.Headers.ContentLength;
+        if (contentLength.HasValue && contentLength.Value > maxBytes)
         {
-            var read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-            if (read == 0)
-            {
-                break;
-            }
-            if (ms.Length + read > maxBytes)
-            {
-                throw new InvalidOperationException("VLM response exceeded maximum allowed size.");
-            }
-            ms.Write(buffer, 0, read);
+            throw new InvalidOperationException("VLM response exceeded maximum allowed size.");
         }
-        return Encoding.UTF8.GetString(ms.ToArray());
+
+        var initialCapacity = contentLength is > 0
+            ? (int)Math.Min(contentLength.Value, 65_536)
+            : 0;
+
+        await using var stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var ms = initialCapacity > 0 ? new MemoryStream(initialCapacity) : new MemoryStream();
+        var buffer = ArrayPool<byte>.Shared.Rent(8192);
+        try
+        {
+            while (true)
+            {
+                var read = await stream.ReadAsync(buffer.AsMemory(0, 8192), cancellationToken).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    break;
+                }
+                if (ms.Length + read > maxBytes)
+                {
+                    throw new InvalidOperationException("VLM response exceeded maximum allowed size.");
+                }
+                ms.Write(buffer, 0, read);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+
+        return ms.TryGetBuffer(out var seg)
+            ? Encoding.UTF8.GetString(seg.AsSpan())
+            : Encoding.UTF8.GetString(ms.ToArray());
     }
 
-    private static string FormatEventLine(HistoryEvent ev)
+    private static bool AppendEventLine(StringBuilder sb, HistoryEvent ev, Span<char> numBuf)
     {
-        var parts = new List<string>(4);
+        var hasPart = false;
         if (ev.Ts > 0.0)
         {
-            parts.Add($"ts={ev.Ts.ToString("F0", CultureInfo.InvariantCulture)}");
+            sb.Append("ts=");
+            if (ev.Ts.TryFormat(numBuf, out var written, "F0", CultureInfo.InvariantCulture))
+            {
+                sb.Append(numBuf[..written]);
+            }
+            else
+            {
+                sb.Append(ev.Ts.ToString("F0", CultureInfo.InvariantCulture));
+            }
+            hasPart = true;
         }
         if (!string.IsNullOrEmpty(ev.Kind))
         {
-            parts.Add($"kind={Truncate(ev.Kind, 120)}");
+            if (hasPart) sb.Append(", ");
+            sb.Append("kind=");
+            RollingContext.AppendCleanInline(sb, ev.Kind, 120);
+            hasPart = true;
         }
         if (!string.IsNullOrEmpty(ev.Screen))
         {
-            parts.Add($"screen={Truncate(ev.Screen, 120)}");
+            if (hasPart) sb.Append(", ");
+            sb.Append("screen=");
+            RollingContext.AppendCleanInline(sb, ev.Screen, 120);
+            hasPart = true;
         }
         if (!string.IsNullOrEmpty(ev.Message))
         {
-            parts.Add($"message={Truncate(ev.Message, 120)}");
+            if (hasPart) sb.Append(", ");
+            sb.Append("message=");
+            RollingContext.AppendCleanInline(sb, ev.Message, 120);
+            hasPart = true;
         }
-        return string.Join(", ", parts);
+        return hasPart;
     }
 
     private static string Truncate(string value, int limit)

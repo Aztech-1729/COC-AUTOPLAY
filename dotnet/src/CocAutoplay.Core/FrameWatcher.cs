@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace CocAutoplay.Core;
 
@@ -37,6 +39,7 @@ public sealed class FrameWatcher : IDisposable
     private readonly Func<double> _clock;
     private readonly Lock _lock = new();
     private readonly List<Action<InterruptEvent>> _subscribers = [];
+    private Action<InterruptEvent>[] _subscriberSnapshot = [];
 
     private CancellationTokenSource _interruptCts = new();
     private TaskCompletionSource<InterruptEvent> _interruptTcs =
@@ -192,6 +195,7 @@ public sealed class FrameWatcher : IDisposable
             if (!_subscribers.Contains(callback))
             {
                 _subscribers.Add(callback);
+                _subscriberSnapshot = [.. _subscribers];
             }
         }
         return new Subscription(this, callback);
@@ -205,7 +209,10 @@ public sealed class FrameWatcher : IDisposable
         }
         lock (_lock)
         {
-            _subscribers.Remove(callback);
+            if (_subscribers.Remove(callback))
+            {
+                _subscriberSnapshot = _subscribers.Count == 0 ? [] : [.. _subscribers];
+            }
         }
     }
 
@@ -217,7 +224,7 @@ public sealed class FrameWatcher : IDisposable
         {
             previous = _latest;
             _latest = null;
-            _frameErrors = 0;
+            Volatile.Write(ref _frameErrors, 0);
             _generation++;
             oldCts = _interruptCts;
             _interruptCts = new CancellationTokenSource();
@@ -318,10 +325,13 @@ public sealed class FrameWatcher : IDisposable
 
             if (!string.IsNullOrEmpty(front))
             {
-                currentPackage = front;
-                lock (_lock)
+                if (!string.Equals(front, currentPackage, StringComparison.Ordinal))
                 {
-                    _lastPackage = front;
+                    currentPackage = front;
+                    lock (_lock)
+                    {
+                        _lastPackage = front;
+                    }
                 }
 
                 if (_package.Length > 0 && !string.Equals(front, _package, StringComparison.Ordinal))
@@ -363,11 +373,14 @@ public sealed class FrameWatcher : IDisposable
             return HandleFrameFailure("frame stream returned null", currentPackage, gen);
         }
 
-        lock (_lock)
+        if (Volatile.Read(ref _frameErrors) != 0)
         {
-            if (_generation == gen)
+            lock (_lock)
             {
-                _frameErrors = 0;
+                if (_generation == gen)
+                {
+                    Volatile.Write(ref _frameErrors, 0);
+                }
             }
         }
 
@@ -414,16 +427,66 @@ public sealed class FrameWatcher : IDisposable
         {
             return 1.0;
         }
-
-        var changed = 0;
-        for (var i = 0; i < before.Length; i++)
+        if (threshold >= byte.MaxValue)
         {
-            if (Math.Abs(before[i] - after[i]) > threshold)
+            return 0.0;
+        }
+
+        long changed = 0;
+        var i = 0;
+        var length = before.Length;
+
+        if (Vector.IsHardwareAccelerated && length >= Vector<byte>.Count * 2)
+        {
+            var vecSize = Vector<byte>.Count;
+            var vThresh = new Vector<byte>((byte)threshold);
+            var vOne = Vector<byte>.One;
+            var acc = Vector<byte>.Zero;
+            var batches = 0;
+
+            var beforeVecs = MemoryMarshal.Cast<byte, Vector<byte>>(before);
+            var afterVecs = MemoryMarshal.Cast<byte, Vector<byte>>(after);
+            for (var v = 0; v < beforeVecs.Length; v++)
+            {
+                var va = beforeVecs[v];
+                var vb = afterVecs[v];
+                var diff = Vector.Subtract(Vector.Max(va, vb), Vector.Min(va, vb));
+                var mask = Vector.GreaterThan(diff, vThresh);
+                acc = Vector.Add(acc, Vector.BitwiseAnd(mask, vOne));
+                if (++batches == byte.MaxValue)
+                {
+                    changed += SumVectorBytes(acc);
+                    acc = Vector<byte>.Zero;
+                    batches = 0;
+                }
+            }
+
+            if (batches > 0)
+            {
+                changed += SumVectorBytes(acc);
+            }
+            i = beforeVecs.Length * vecSize;
+        }
+
+        for (; i < length; i++)
+        {
+            var diff = before[i] - after[i];
+            if (diff > threshold || diff < -threshold)
             {
                 changed++;
             }
         }
-        return (double)changed / before.Length;
+        return (double)changed / length;
+    }
+
+    private static long SumVectorBytes(Vector<byte> vector)
+    {
+        long sum = 0;
+        for (var i = 0; i < Vector<byte>.Count; i++)
+        {
+            sum += vector[i];
+        }
+        return sum;
     }
 
     public static async Task<VerifyResult> ClosedLoopVerifyAsync(
@@ -458,65 +521,98 @@ public sealed class FrameWatcher : IDisposable
         var deadline = start + maxWait.TotalSeconds;
         var lastRatio = 0.0;
         byte[]? lastFrame = null;
+        CancellationTokenSource? linkedCts = null;
+        CancellationToken cachedWatchToken = default;
 
-        while (true)
+        try
         {
-            if (TryGetInterrupt(watcher, out var interruptKind, out var interruptReason))
+            while (true)
             {
-                return new VerifyResult(
-                    Verified: false,
-                    Elapsed: Math.Max(0.0, nowFn() - start),
-                    ChangeRatio: lastRatio,
-                    InterruptReason: interruptReason,
-                    InterruptKind: interruptKind,
-                    Frame: lastFrame);
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
-
-            using var linkedCts = watcher is not null
-                ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, watcher.InterruptToken)
-                : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-
-            byte[]? frame = null;
-            try
-            {
-                frame = await readFrame(linkedCts.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (watcher?.ShouldAbort == true)
-            {
-                // Handled immediately below.
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch
-            {
-                frame = null;
-            }
-
-            if (TryGetInterrupt(watcher, out interruptKind, out interruptReason))
-            {
-                return new VerifyResult(
-                    Verified: false,
-                    Elapsed: Math.Max(0.0, nowFn() - start),
-                    ChangeRatio: lastRatio,
-                    InterruptReason: interruptReason,
-                    InterruptKind: interruptKind,
-                    Frame: frame ?? lastFrame);
-            }
-
-            if (frame is not null)
-            {
-                lastFrame = frame;
-                lastRatio = beforeFrame is null
-                    ? 0.0
-                    : ComputeFrameChangeRatio(beforeFrame, frame);
-
-                if (predicate is not null)
+                if (TryGetInterrupt(watcher, out var interruptKind, out var interruptReason))
                 {
-                    if (predicate(frame))
+                    return new VerifyResult(
+                        Verified: false,
+                        Elapsed: Math.Max(0.0, nowFn() - start),
+                        ChangeRatio: lastRatio,
+                        InterruptReason: interruptReason,
+                        InterruptKind: interruptKind,
+                        Frame: lastFrame);
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                CancellationToken pollToken;
+                if (watcher is null)
+                {
+                    pollToken = cancellationToken;
+                }
+                else
+                {
+                    var watchToken = watcher.InterruptToken;
+                    if (!cancellationToken.CanBeCanceled)
+                    {
+                        pollToken = watchToken;
+                    }
+                    else
+                    {
+                        if (linkedCts is null || watchToken != cachedWatchToken)
+                        {
+                            linkedCts?.Dispose();
+                            cachedWatchToken = watchToken;
+                            linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, watchToken);
+                        }
+                        pollToken = linkedCts.Token;
+                    }
+                }
+
+                byte[]? frame = null;
+                try
+                {
+                    frame = await readFrame(pollToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (watcher?.ShouldAbort == true)
+                {
+                    // Handled immediately below.
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch
+                {
+                    frame = null;
+                }
+
+                if (TryGetInterrupt(watcher, out interruptKind, out interruptReason))
+                {
+                    return new VerifyResult(
+                        Verified: false,
+                        Elapsed: Math.Max(0.0, nowFn() - start),
+                        ChangeRatio: lastRatio,
+                        InterruptReason: interruptReason,
+                        InterruptKind: interruptKind,
+                        Frame: frame ?? lastFrame);
+                }
+
+                if (frame is not null)
+                {
+                    lastFrame = frame;
+                    lastRatio = beforeFrame is null
+                        ? 0.0
+                        : ComputeFrameChangeRatio(beforeFrame, frame);
+
+                    if (predicate is not null)
+                    {
+                        if (predicate(frame))
+                        {
+                            return new VerifyResult(
+                                Verified: true,
+                                Elapsed: Math.Max(0.0, nowFn() - start),
+                                ChangeRatio: lastRatio,
+                                Frame: frame);
+                        }
+                    }
+                    else if (lastRatio >= minChangeRatio)
                     {
                         return new VerifyResult(
                             Verified: true,
@@ -525,48 +621,44 @@ public sealed class FrameWatcher : IDisposable
                             Frame: frame);
                     }
                 }
-                else if (lastRatio >= minChangeRatio)
+
+                var now = nowFn();
+                if (now >= deadline)
                 {
                     return new VerifyResult(
-                        Verified: true,
-                        Elapsed: Math.Max(0.0, nowFn() - start),
+                        Verified: false,
+                        Elapsed: Math.Max(0.0, now - start),
                         ChangeRatio: lastRatio,
-                        Frame: frame);
+                        Frame: lastFrame);
                 }
-            }
 
-            var now = nowFn();
-            if (now >= deadline)
-            {
-                return new VerifyResult(
-                    Verified: false,
-                    Elapsed: Math.Max(0.0, now - start),
-                    ChangeRatio: lastRatio,
-                    Frame: lastFrame);
-            }
-
-            var remaining = TimeSpan.FromSeconds(Math.Max(0.0, deadline - now));
-            var step = pollStep < remaining ? pollStep : remaining;
-            if (step > TimeSpan.Zero)
-            {
-                try
+                var remaining = TimeSpan.FromSeconds(Math.Max(0.0, deadline - now));
+                var step = pollStep < remaining ? pollStep : remaining;
+                if (step > TimeSpan.Zero)
                 {
-                    await Task.Delay(step, linkedCts.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (watcher?.ShouldAbort == true)
-                {
-                    if (TryGetInterrupt(watcher, out interruptKind, out interruptReason))
+                    try
                     {
-                        return new VerifyResult(
-                            Verified: false,
-                            Elapsed: Math.Max(0.0, nowFn() - start),
-                            ChangeRatio: lastRatio,
-                            InterruptReason: interruptReason,
-                            InterruptKind: interruptKind,
-                            Frame: lastFrame);
+                        await Task.Delay(step, pollToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (watcher?.ShouldAbort == true)
+                    {
+                        if (TryGetInterrupt(watcher, out interruptKind, out interruptReason))
+                        {
+                            return new VerifyResult(
+                                Verified: false,
+                                Elapsed: Math.Max(0.0, nowFn() - start),
+                                ChangeRatio: lastRatio,
+                                InterruptReason: interruptReason,
+                                InterruptKind: interruptKind,
+                                Frame: lastFrame);
+                        }
                     }
                 }
             }
+        }
+        finally
+        {
+            linkedCts?.Dispose();
         }
     }
 
@@ -640,6 +732,7 @@ public sealed class FrameWatcher : IDisposable
             }
             _frameErrors++;
             errors = _frameErrors;
+            Volatile.Write(ref _frameErrors, errors);
         }
 
         if (errors < MaxFrameErrors)
@@ -676,7 +769,7 @@ public sealed class FrameWatcher : IDisposable
             _latest = ev;
             ctsToCancel = _interruptCts;
             tcsToSignal = _interruptTcs;
-            callbacks = [.. _subscribers];
+            callbacks = _subscriberSnapshot;
         }
 
         try
