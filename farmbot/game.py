@@ -240,6 +240,11 @@ class T:
     RATE_TITLE = "buttons/rate_title"  # Google Play's "Rate Clash of Clans" dialog, over the game
     RATE_NEVER = "buttons/rate_never"  # its NEVER: it isn't asked again
     MAINTENANCE = "buttons/maintenance"  # the "Maintenance break" banner: the game can't be played meanwhile
+    CONFIRM_EXIT_TITLE = "buttons/confirm_exit_title"  # "Confirm Exit" ("Do you want to quit the game?")
+    CONFIRM_EXIT_CANCEL = "buttons/confirm_exit_cancel"  # orange Cancel (never tap Okay on Confirm Exit!)
+    BUY_DEAL_TITLE = "buttons/buy_deal_title"  # Trader's "Buy Deal?" modal (always dismiss with X)
+    TRADER_TITLE = "trader/title"  # Trader "Weekly Deals" window header
+    TRADER_FREE = "trader/free_label"  # green-card "FREE" label in Weekly Deals (zero-cost slot only)
     OKAY = "buttons/okay"
     STAR_BONUS_CLAIM = "buttons/star_bonus_claim"  # "Claim" on "Star Bonus received!" (Nov 2026; Okay before)
     DAILY_REWARD_CLAIM = "buttons/daily_reward_claim"  # "Claim" on "Daily Reward!" (Dec 2026: its X brings it back)

@@ -482,11 +482,50 @@ def close_ad(game: Game) -> bool:
     return True
 
 
+def close_confirm_exit(game: Game) -> bool:
+    """Dismiss Android's 'Confirm Exit — Do you want to quit the game?' modal
+    via its orange Cancel button ONLY. Never taps Okay (which quits CoC)."""
+    if not game.has(T.CONFIRM_EXIT_TITLE) or game.find(T.CONFIRM_EXIT_TITLE) is None:
+        return False
+    if game.has(T.CONFIRM_EXIT_CANCEL) and game.click(T.CONFIRM_EXIT_CANCEL):
+        log.warning("Confirm Exit popup detected: tapped Cancel (never Okay)")
+        game.wait(POPUP_SETTLE)
+        return True
+    log.warning("Confirm Exit popup detected, but Cancel button wasn't found — refusing to tap Okay")
+    return True
+
+
+def close_buy_deal(game: Game) -> bool:
+    """Dismiss an unintended Trader 'Buy Deal?' confirmation dialog via its
+    red X ONLY. Never taps the green Gem or Raid Medal purchase button."""
+    if not game.has(T.BUY_DEAL_TITLE):
+        return False
+    title = game.find(T.BUY_DEAL_TITLE)
+    if title is None:
+        return False
+    closes = game.find_all(T.CLOSE) if game.has(T.CLOSE) else []
+    if closes:
+        # Closest red X near the Buy Deal? title (top-right of the inner modal).
+        target = min(closes, key=lambda m: abs(m.y - title.y) + abs(m.x - (title.x + 250)))
+        log.warning("Buy Deal? confirmation popup detected: closing via X (no purchase)")
+        game.tap_match(target)
+        game.wait(POPUP_SETTLE)
+        return True
+    log.warning("Buy Deal? confirmation popup detected, but X button wasn't found — leaving untouched")
+    return True
+
+
 def clear_popups(game: Game, rounds: int = 5) -> int:
     """Press any known dismiss/reconnect button until none is visible."""
     pressed = 0
     for _ in range(rounds):
         game.refresh()
+        if close_confirm_exit(game):  # MUST run before POPUP_BUTTONS (Okay quits the game!)
+            pressed += 1
+            continue
+        if close_buy_deal(game):  # NEVER accidentally confirm a Trader purchase
+            pressed += 1
+            continue
         if close_ad(game):  # before Okay, which is on ads too
             pressed += 1
             continue
