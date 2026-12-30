@@ -27,7 +27,7 @@ from farmbot.system2 import DEFAULT_SCREEN_SIZE, System2Advisor, System2Config, 
 from farmbot.watcher import FrameWatcher
 # (capital, clan, ranked, strategies, timezone and war are used in farmbot/botparts now: kept, as
 # farmbot.bot.<name> is how tests and older code reach them)
-from farmbot.tasks import army_build as army_task, attack, browse, builder, capital, clan, clan_games, craft, export, ranked, recipes, search, season_pass, snacks, super_troops, switch_account, upgrade, village, war  # noqa: F401
+from farmbot.tasks import army_build as army_task, attack, browse, builder, capital, clan, clan_games, craft, export, ranked, recipes, search, season_pass, snacks, super_troops, switch_account, trader, upgrade, village, war  # noqa: F401
 from farmbot.tasks import army as army_reading
 from farmbot.tasks.search import Loot
 from farmbot.botparts.builder_base import BuilderBaseMixin
@@ -52,6 +52,7 @@ TOWN_HALL_LOOK = timedelta(hours=2)  # the rest is cut into these: a potion or a
 EXTRA_NAMES = {"_collect": "collecting", "_loot_cart": "the loot cart", "_gravestones": "gravestones",
                "_snacks": "snacks and potions",
                "_season_pass": "Season Pass rewards",
+               "_trader_free": "free Trader deals",
                "_craft_orders": "Craft Event orders",
                "_treasury": "the Clan Castle treasury",
                "_clan_visit": "the clan (donations, requests)", "_capital": "Clan Capital raids",
@@ -1667,6 +1668,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         self._extra(self._army)
         self._extra(self._snacks)
         self._extra(self._season_pass)
+        self._extra(self._trader_free)
         self.checkpoint()
         for job in human.order(self.game.rng, [self._clan_visit, self._capital, self._clan_games],
                                self.game.uses("chore_order")):
@@ -2050,6 +2052,16 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             self._pass_badge = (after_mark, now + season_pass.LOOK_EVERY)
         else:
             self._pass_badge = None
+
+    def _trader_free(self) -> None:
+        """Claim the Trader's strictly FREE weekly deal when Weekly Deals is open."""
+        if not self.config.bot.claim_trader_free or not trader.available(self.game):
+            return
+        self.game.refresh()
+        if not trader.is_open(self.game):
+            return
+        if trader.claim_free_on_open_trader(self.game):
+            log.info("Trader: claimed FREE weekly deal")
 
     def _craft_orders(self) -> None:
         """The Craft Event's free orders, crafted once a material is full
