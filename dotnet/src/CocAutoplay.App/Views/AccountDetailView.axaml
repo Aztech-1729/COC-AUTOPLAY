@@ -395,87 +395,160 @@
                               BorderBrush="{Binding CardBorder}"
                               BorderThickness="1"
                               CornerRadius="6"
-                              Padding="7"
+                              Padding="6.5"
                               Margin="3.5,0"
                               ToolTip.Tip="{Binding TooltipText}"
                               AutomationProperties.Name="{Binding AccessibilityName}">
-                        <Grid ColumnDefinitions="64,*" ColumnSpacing="8">
-                          <!-- Crisp Hero Portrait (64x64) with Monogram Fallback -->
-                          <Border Grid.Column="0"
-                                  Width="64"
-                                  Height="64"
-                                  CornerRadius="5"
-                                  Background="#0D0B09"
-                                  BorderBrush="#332C24"
-                                  BorderThickness="1"
-                                  ClipToBounds="True"
-                                  VerticalAlignment="Center">
-                            <Panel>
-                              <Image Source="{Binding PortraitImage}"
-                                     IsVisible="{Binding HasPortraitImage}"
-                                     Stretch="Uniform"
-                                     Margin="2" />
-                              <TextBlock Text="{Binding DisplayMonogram}"
-                                         IsVisible="{Binding ShowMonogramFallback}"
-                                         FontSize="17"
+                        <StackPanel Spacing="5">
+                          <Grid ColumnDefinitions="52,*" ColumnSpacing="7">
+                            <!-- Crisp Hero Portrait (52x52) with Monogram Fallback -->
+                            <Border Grid.Column="0"
+                                    Width="52"
+                                    Height="52"
+                                    CornerRadius="5"
+                                    Background="#0D0B09"
+                                    BorderBrush="#332C24"
+                                    BorderThickness="1"
+                                    ClipToBounds="True"
+                                    VerticalAlignment="Center">
+                              <Panel>
+                                <Image Source="{Binding PortraitImage}"
+                                       IsVisible="{Binding HasPortraitImage}"
+                                       Stretch="Uniform"
+                                       Margin="2" />
+                                <TextBlock Text="{Binding DisplayMonogram}"
+                                           IsVisible="{Binding ShowMonogramFallback}"
+                                           FontSize="15"
+                                           FontWeight="SemiBold"
+                                           FontFamily="Cascadia Mono, Consolas, monospace"
+                                           Foreground="#D4A34A"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" />
+                              </Panel>
+                            </Border>
+
+                            <!-- Hero Name, Level/TH Cap Pill, Status & Progress -->
+                            <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding FullName}"
+                                         FontSize="10"
                                          FontWeight="SemiBold"
-                                         FontFamily="Cascadia Mono, Consolas, monospace"
-                                         Foreground="#D4A34A"
-                                         HorizontalAlignment="Center"
-                                         VerticalAlignment="Center" />
-                            </Panel>
-                          </Border>
+                                         Foreground="#EDE8E0"
+                                         TextTrimming="CharacterEllipsis" />
 
-                          <!-- Hero Name, Level, Status & Live Countdown -->
-                          <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding FullName}"
-                                       FontSize="10.5"
-                                       FontWeight="SemiBold"
-                                       Foreground="#EDE8E0"
-                                       TextTrimming="CharacterEllipsis" />
-
-                            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                              <Border CornerRadius="3"
-                                      Padding="5,1"
-                                      Background="#241E14"
-                                      BorderBrush="#6D572A"
+                              <Border HorizontalAlignment="Left"
+                                      CornerRadius="3"
+                                      Padding="4.5,1"
+                                      Background="{Binding LevelBadgeBg}"
+                                      BorderBrush="{Binding LevelBadgeBorder}"
                                       BorderThickness="1">
                                 <TextBlock Text="{Binding LevelDisplay}"
-                                           FontSize="9.5"
+                                           FontSize="8.5"
                                            FontWeight="SemiBold"
                                            FontFamily="Cascadia Mono, Consolas, monospace"
-                                           Foreground="#E0AC3A" />
+                                           Foreground="{Binding LevelBadgeFg}"
+                                           TextTrimming="CharacterEllipsis" />
                               </Border>
-                              <Border CornerRadius="3"
-                                      Padding="4.5,1"
-                                      Background="{Binding StatusBg}"
-                                      BorderBrush="{Binding StatusBorder}"
-                                      BorderThickness="1">
-                                <TextBlock Text="{Binding StatusText}"
-                                           FontSize="7.5"
-                                           FontWeight="SemiBold"
-                                           FontFamily="Cascadia Mono, Consolas, monospace"
-                                           Foreground="{Binding StatusFg}" />
-                              </Border>
-                            </StackPanel>
 
-                            <StackPanel Spacing="2.5">
-                              <TextBlock Text="{Binding SubCaption}"
-                                         FontSize="9.5"
-                                         FontFamily="Cascadia Mono, Consolas, monospace"
-                                         Foreground="{Binding StatusFg}"
-                                         TextTrimming="CharacterEllipsis" />
+                              <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                <Border CornerRadius="3"
+                                        Padding="4,0.5"
+                                        Background="{Binding StatusBg}"
+                                        BorderBrush="{Binding StatusBorder}"
+                                        BorderThickness="1">
+                                  <TextBlock Text="{Binding StatusText}"
+                                             FontSize="7"
+                                             FontWeight="SemiBold"
+                                             FontFamily="Cascadia Mono, Consolas, monospace"
+                                             Foreground="{Binding StatusFg}" />
+                                </Border>
+                                <TextBlock IsVisible="{Binding IsUpgrading}"
+                                           Text="{Binding RemainingDisplay}"
+                                           FontSize="8"
+                                           FontFamily="Cascadia Mono, Consolas, monospace"
+                                           Foreground="{Binding StatusFg}"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center" />
+                              </StackPanel>
+
                               <ProgressBar IsVisible="{Binding HasProgress}"
                                            Minimum="0"
                                            Maximum="100"
                                            Value="{Binding ProgressPercent}"
-                                           Height="2.5"
+                                           Height="2"
                                            CornerRadius="1"
                                            Background="#24201C"
                                            Foreground="{Binding ProgressBrush}" />
+                              <ProgressBar IsVisible="{Binding ShowMaxProgressBar}"
+                                           Minimum="0"
+                                           Maximum="100"
+                                           Value="{Binding MaxProgressPercent}"
+                                           Height="2"
+                                           CornerRadius="1"
+                                           Background="#24201C"
+                                           Foreground="{Binding MaxProgressBrush}" />
                             </StackPanel>
-                          </StackPanel>
-                        </Grid>
+                          </Grid>
+
+                          <!-- Top Gear Preview (honestly labeled: highest-level owned items by hero) -->
+                          <Border IsVisible="{Binding HasTopGear}"
+                                  BorderBrush="#221E1A"
+                                  BorderThickness="0,1,0,0"
+                                  Padding="0,4,0,0">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                              <TextBlock Text="Top gear"
+                                         FontSize="8"
+                                         FontFamily="Cascadia Mono, Consolas, monospace"
+                                         Foreground="#6E655B"
+                                         VerticalAlignment="Center" />
+                              <ItemsControl Grid.Column="1" ItemsSource="{Binding TopGear}">
+                                <ItemsControl.ItemsPanel>
+                                  <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" Spacing="4" />
+                                  </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:HeroGearChipViewModel">
+                                    <Border Width="22"
+                                            Height="22"
+                                            CornerRadius="3"
+                                            Background="{Binding WellBg}"
+                                            BorderBrush="{Binding BorderBrush}"
+                                            BorderThickness="1"
+                                            ClipToBounds="True"
+                                            ToolTip.Tip="{Binding TooltipText}"
+                                            AutomationProperties.Name="{Binding AccessibilityName}">
+                                      <Panel>
+                                        <Image Source="{Binding PortraitImage}"
+                                               IsVisible="{Binding HasPortraitImage}"
+                                               Stretch="Uniform"
+                                               Margin="1" />
+                                        <TextBlock Text="{Binding Monogram}"
+                                                   IsVisible="{Binding ShowMonogramFallback}"
+                                                   FontSize="6.5"
+                                                   FontWeight="SemiBold"
+                                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                                   Foreground="{Binding AccentFg}"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" />
+                                        <Border HorizontalAlignment="Right"
+                                                VerticalAlignment="Bottom"
+                                                CornerRadius="1.5"
+                                                Padding="2,0"
+                                                Background="#DC0E0C0A">
+                                          <TextBlock Text="{Binding LevelText}"
+                                                     FontSize="6.5"
+                                                     FontWeight="Bold"
+                                                     FontFamily="Cascadia Mono, Consolas, monospace"
+                                                     Foreground="{Binding AccentFg}" />
+                                        </Border>
+                                      </Panel>
+                                    </Border>
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                            </Grid>
+                          </Border>
+                        </StackPanel>
                       </Border>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
@@ -1148,6 +1221,225 @@
                     </Panel>
                   </Border>
                 </Grid>
+              </Border>
+            </Grid>
+
+            <!-- ROW 6.5: Smart Upgrade Optimizer | In-App Profile Config Editor -->
+            <Grid ColumnDefinitions="1.1*,0.9*" ColumnSpacing="10">
+
+              <!-- Left: Smart Upgrade Optimizer (zero fake numbers) -->
+              <Border Grid.Column="0"
+                      Classes="glass-card"
+                      Padding="12,9"
+                      AutomationProperties.Name="Smart Upgrade Optimizer">
+                <StackPanel Spacing="7">
+                  <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                      <TextBlock Classes="card-title" Text="Upgrade Optimizer" FontSize="12.5" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding OptimizerSummaryText}"
+                                 FontSize="9.5"
+                                 FontFamily="Cascadia Mono, Consolas, monospace"
+                                 Foreground="#7D746A"
+                                 VerticalAlignment="Center"
+                                 TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <Border Grid.Column="2"
+                            IsVisible="{Binding ShowWallDumpBadge}"
+                            Classes="pill"
+                            Background="#2A1C12"
+                            BorderBrush="#C97E2A"
+                            Padding="6,1.5"
+                            AutomationProperties.Name="{Binding WallDumpBadgeText}">
+                      <TextBlock Text="{Binding WallDumpBadgeText}"
+                                 FontSize="8"
+                                 FontWeight="Bold"
+                                 FontFamily="Cascadia Mono, Consolas, monospace"
+                                 Foreground="#F2B45C" />
+                    </Border>
+                  </Grid>
+
+                  <Border Background="#110F0D" BorderBrush="#26231F" BorderThickness="1" CornerRadius="5" Padding="8,4">
+                    <Panel>
+                      <TextBlock IsVisible="{Binding HasNoTopUpgrades}"
+                                 Text="No upgradable.json entries found yet — run a Build list scan to rank next upgrades."
+                                 FontSize="10"
+                                 Foreground="#7D746A"
+                                 TextWrapping="Wrap"
+                                 Margin="2,8" />
+
+                      <ItemsControl IsVisible="{Binding HasTopUpgrades}" ItemsSource="{Binding TopUpgrades}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:UpgradeOptimizerItemViewModel">
+                            <Border BorderBrush="#1C1915" BorderThickness="0,0,0,1" Padding="0,4.5">
+                              <Grid ColumnDefinitions="36,*,Auto,Auto" ColumnSpacing="7">
+                                <Border CornerRadius="2.5"
+                                        Padding="3,1"
+                                        Background="{Binding KindBg}"
+                                        BorderBrush="{Binding KindBorder}"
+                                        BorderThickness="1"
+                                        VerticalAlignment="Center">
+                                  <TextBlock Text="{Binding ShortKind}"
+                                             FontSize="7.5"
+                                             FontWeight="SemiBold"
+                                             FontFamily="Cascadia Mono, Consolas, monospace"
+                                             Foreground="{Binding KindFg}"
+                                             HorizontalAlignment="Center" />
+                                </Border>
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                  <TextBlock Text="{Binding Name}"
+                                             FontSize="10.5"
+                                             FontWeight="Medium"
+                                             Foreground="#EDE8E0"
+                                             TextTrimming="CharacterEllipsis" />
+                                  <TextBlock IsVisible="{Binding HasLevel}"
+                                             Text="{Binding LevelText}"
+                                             FontSize="9"
+                                             FontFamily="Cascadia Mono, Consolas, monospace"
+                                             Foreground="#7D746A"
+                                             VerticalAlignment="Center" />
+                                </StackPanel>
+
+                                <TextBlock Grid.Column="2"
+                                           IsVisible="{Binding HasCostMeta}"
+                                           Text="{Binding CostMetaText}"
+                                           FontSize="9"
+                                           FontFamily="Cascadia Mono, Consolas, monospace"
+                                           Foreground="#7D746A"
+                                           VerticalAlignment="Center" />
+
+                                <Border Grid.Column="3"
+                                        CornerRadius="3"
+                                        Padding="5,1"
+                                        Background="{Binding StatusBg}"
+                                        BorderBrush="{Binding StatusBorder}"
+                                        BorderThickness="1"
+                                        VerticalAlignment="Center">
+                                  <TextBlock Text="{Binding StatusText}"
+                                             FontSize="8.5"
+                                             FontWeight="SemiBold"
+                                             FontFamily="Cascadia Mono, Consolas, monospace"
+                                             Foreground="{Binding StatusFg}" />
+                                </Border>
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </Panel>
+                  </Border>
+                </StackPanel>
+              </Border>
+
+              <!-- Right: Safe Line-Preserving Profile Config Editor -->
+              <Border Grid.Column="1"
+                      Classes="glass-card"
+                      Padding="12,9"
+                      AutomationProperties.Name="Profile config editor">
+                <StackPanel Spacing="7">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <TextBlock Classes="card-title" Text="Profile Config" FontSize="12.5" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding ConfigEditorDisplayPath}"
+                               FontSize="9"
+                               FontFamily="Cascadia Mono, Consolas, monospace"
+                               Foreground="#6E655B"
+                               TextTrimming="CharacterEllipsis"
+                               MaxWidth="190"
+                               VerticalAlignment="Center" />
+                  </Grid>
+
+                  <Border Background="#110F0D" BorderBrush="#26231F" BorderThickness="1" CornerRadius="5" Padding="9,7">
+                    <StackPanel Spacing="7">
+                      <Grid ColumnDefinitions="*,110" ColumnSpacing="8">
+                        <TextBlock Text="search.min_dark"
+                                   FontSize="10"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   Foreground="#B5ABA0"
+                                   VerticalAlignment="Center" />
+                        <TextBox Grid.Column="1"
+                                 Classes="glass-input"
+                                 Padding="7,3"
+                                 FontSize="10.5"
+                                 FontFamily="Cascadia Mono, Consolas, monospace"
+                                 IsEnabled="{Binding HasEditableConfigFile}"
+                                 AutomationProperties.Name="search.min_dark"
+                                 Text="{Binding EditMinDarkText, Mode=TwoWay}" />
+                      </Grid>
+
+                      <UniformGrid Columns="3" Rows="2">
+                        <CheckBox Content="upgrade.enabled"
+                                  FontSize="9.5"
+                                  Foreground="#D4C9BC"
+                                  IsEnabled="{Binding HasEditableConfigFile}"
+                                  AutomationProperties.Name="upgrade.enabled"
+                                  IsChecked="{Binding EditUpgradeEnabled, Mode=TwoWay}"
+                                  Margin="0,1,4,1" />
+                        <CheckBox Content="upgrade.heroes"
+                                  FontSize="9.5"
+                                  Foreground="#D4C9BC"
+                                  IsEnabled="{Binding HasEditableConfigFile}"
+                                  AutomationProperties.Name="upgrade.heroes"
+                                  IsChecked="{Binding EditUpgradeHeroes, Mode=TwoWay}"
+                                  Margin="0,1,4,1" />
+                        <CheckBox Content="upgrade.buildings"
+                                  FontSize="9.5"
+                                  Foreground="#D4C9BC"
+                                  IsEnabled="{Binding HasEditableConfigFile}"
+                                  AutomationProperties.Name="upgrade.buildings"
+                                  IsChecked="{Binding EditUpgradeBuildings, Mode=TwoWay}"
+                                  Margin="0,1,0,1" />
+                        <CheckBox Content="claim_trader_free"
+                                  FontSize="9.5"
+                                  Foreground="#D4C9BC"
+                                  IsEnabled="{Binding HasEditableConfigFile}"
+                                  AutomationProperties.Name="bot.claim_trader_free"
+                                  IsChecked="{Binding EditClaimTraderFree, Mode=TwoWay}"
+                                  Margin="0,1,4,1" />
+                        <CheckBox Content="claim_shop_free"
+                                  FontSize="9.5"
+                                  Foreground="#D4C9BC"
+                                  IsEnabled="{Binding HasEditableConfigFile}"
+                                  AutomationProperties.Name="bot.claim_shop_free"
+                                  IsChecked="{Binding EditClaimShopFree, Mode=TwoWay}"
+                                  Margin="0,1,4,1" />
+                        <CheckBox Content="warn_snow"
+                                  FontSize="9.5"
+                                  Foreground="#D4C9BC"
+                                  IsEnabled="{Binding HasEditableConfigFile}"
+                                  AutomationProperties.Name="bot.warn_snow"
+                                  IsChecked="{Binding EditWarnSnow, Mode=TwoWay}"
+                                  Margin="0,1,0,1" />
+                      </UniformGrid>
+                    </StackPanel>
+                  </Border>
+
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                    <Button Grid.Column="0"
+                            Classes="cta-primary"
+                            Padding="11,4"
+                            FontSize="10.5"
+                            Content="Save Config"
+                            AutomationProperties.Name="Save Config"
+                            IsEnabled="{Binding HasEditableConfigFile}"
+                            Command="{Binding SaveConfigCommand}" />
+                    <Border Grid.Column="1"
+                            IsVisible="{Binding HasConfigSaveStatus}"
+                            HorizontalAlignment="Left"
+                            Classes="pill"
+                            Background="{Binding ConfigSaveStatusBg}"
+                            BorderBrush="{Binding ConfigSaveStatusBorder}"
+                            Padding="7,2"
+                            AutomationProperties.Name="Config save status">
+                      <TextBlock Text="{Binding ConfigSaveStatusText}"
+                                 FontSize="9"
+                                 FontFamily="Cascadia Mono, Consolas, monospace"
+                                 FontWeight="SemiBold"
+                                 Foreground="{Binding ConfigSaveStatusFg}"
+                                 TextTrimming="CharacterEllipsis" />
+                    </Border>
+                  </Grid>
+                </StackPanel>
               </Border>
             </Grid>
 

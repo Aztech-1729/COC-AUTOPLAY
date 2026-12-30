@@ -1,11 +1,41 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Text.Json;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using CocAutoplay.App.Services;
 using CocAutoplay.Core;
 
 namespace CocAutoplay.App.ViewModels;
+
+public sealed class HeroGearChipViewModel
+{
+    private static readonly IBrush CommonBorder = new SolidColorBrush(Color.Parse("#38322B"));
+    private static readonly IBrush EpicBorder = new SolidColorBrush(Color.Parse("#7F5CC2"));
+    private static readonly IBrush CommonWell = new SolidColorBrush(Color.Parse("#0E0C0A"));
+    private static readonly IBrush EpicWell = new SolidColorBrush(Color.Parse("#171122"));
+    private static readonly IBrush CommonFg = new SolidColorBrush(Color.Parse("#D4C9BC"));
+    private static readonly IBrush EpicFg = new SolidColorBrush(Color.Parse("#D3B7FF"));
+
+    public required int DataId { get; init; }
+    public required string Name { get; init; }
+    public required int Level { get; init; }
+    public required int MaxLevel { get; init; }
+    public required bool IsEpic { get; init; }
+    public required string Monogram { get; init; }
+    public Bitmap? PortraitImage { get; init; }
+
+    public bool HasPortraitImage => PortraitImage is not null;
+    public bool ShowMonogramFallback => PortraitImage is null;
+    public string LevelText => Level.ToString(CultureInfo.InvariantCulture);
+    public IBrush BorderBrush => IsEpic ? EpicBorder : CommonBorder;
+    public IBrush WellBg => IsEpic ? EpicWell : CommonWell;
+    public IBrush AccentFg => IsEpic ? EpicFg : CommonFg;
+    public string TooltipText => MaxLevel > 0
+        ? string.Create(CultureInfo.InvariantCulture, $"Top gear (owned): {Name} · Lv.{Level}/{MaxLevel}")
+        : string.Create(CultureInfo.InvariantCulture, $"Top gear (owned): {Name} · Lv.{Level}");
+    public string AccessibilityName => string.Create(CultureInfo.InvariantCulture, $"Top gear {Name} level {Level}");
+}
 
 public sealed class HeroCardViewModel : ViewModelBase
 {
@@ -15,6 +45,12 @@ public sealed class HeroCardViewModel : ViewModelBase
     private static readonly IBrush UpgBg = new SolidColorBrush(Color.Parse("#1F8E6EE6"));
     private static readonly IBrush UpgBorder = new SolidColorBrush(Color.Parse("#558E6EE6"));
     private static readonly IBrush UpgFg = new SolidColorBrush(Color.Parse("#C5B1F5"));
+    private static readonly IBrush MaxBg = new SolidColorBrush(Color.Parse("#2B2110"));
+    private static readonly IBrush MaxBorder = new SolidColorBrush(Color.Parse("#B88B2E"));
+    private static readonly IBrush MaxFg = new SolidColorBrush(Color.Parse("#F0C55A"));
+    private static readonly IBrush CapBg = new SolidColorBrush(Color.Parse("#241E14"));
+    private static readonly IBrush CapBorder = new SolidColorBrush(Color.Parse("#6D572A"));
+    private static readonly IBrush CapFg = new SolidColorBrush(Color.Parse("#E0AC3A"));
     private static readonly IBrush MutedBg = new SolidColorBrush(Color.Parse("#171512"));
     private static readonly IBrush MutedBorder = new SolidColorBrush(Color.Parse("#26231F"));
     private static readonly IBrush MutedFg = new SolidColorBrush(Color.Parse("#7D746A"));
@@ -29,11 +65,13 @@ public sealed class HeroCardViewModel : ViewModelBase
     public required string ShortName { get; init; }
     public required string FullName { get; init; }
     public required int Level { get; init; }
+    public int? MaxLevelForTh { get; init; }
     public required bool IsPresent { get; init; }
     public required bool IsLocked { get; init; }
     public required bool IsUpgrading { get; init; }
     public Bitmap? PortraitImage { get; init; }
     public string Monogram { get; init; } = string.Empty;
+    public IReadOnlyList<HeroGearChipViewModel> TopGear { get; init; } = [];
     public ActiveUpgradeRowViewModel? LinkedUpgrade { get; init; }
     public DateTimeOffset? FallbackExportUtc { get; init; }
     public DateTimeOffset? FallbackEndUtc { get; init; }
@@ -41,20 +79,41 @@ public sealed class HeroCardViewModel : ViewModelBase
 
     public bool HasPortraitImage => PortraitImage is not null;
     public bool ShowMonogramFallback => PortraitImage is null;
+    public bool HasMaxLevelForTh => IsPresent && MaxLevelForTh is > 0;
+    public bool IsMaxedForTh => HasMaxLevelForTh && Level >= MaxLevelForTh!.Value;
+    public double MaxProgressPercent => HasMaxLevelForTh
+        ? Math.Clamp(Level * 100.0 / MaxLevelForTh!.Value, 0.0, 100.0)
+        : 0.0;
+    public bool ShowMaxProgressBar => HasMaxLevelForTh && !IsUpgrading;
+    public bool HasTopGear => TopGear.Count > 0;
     public string DisplayMonogram => !string.IsNullOrWhiteSpace(Monogram) ? Monogram : CharacterRosterService.BuildMonogram(FullName);
     public string SubCaption => IsUpgrading ? RemainingDisplay : IsPresent ? "Ready for battle" : IsLocked ? "Unlocks at TH13" : "Not unlocked";
     public string AccessibilityName => IsPresent
-        ? string.Create(CultureInfo.InvariantCulture, $"{FullName}, Level {Level}, {StatusText}")
+        ? MaxLevelForTh is { } max && max > 0
+            ? string.Create(CultureInfo.InvariantCulture, $"{FullName}, Level {Level} of {max}{(IsMaxedForTh ? " MAX" : string.Empty)}, {StatusText}")
+            : string.Create(CultureInfo.InvariantCulture, $"{FullName}, Level {Level}, {StatusText}")
         : $"{FullName}, {StatusText}";
     public string TooltipText => IsUpgrading
-        ? string.Create(CultureInfo.InvariantCulture, $"{FullName} · Lv.{Level} · {RemainingDisplay}")
+        ? string.Create(CultureInfo.InvariantCulture, $"{FullName} · {LevelDisplay} · {RemainingDisplay}")
         : IsPresent
-            ? string.Create(CultureInfo.InvariantCulture, $"{FullName} · Lv.{Level} · Ready")
+            ? string.Create(CultureInfo.InvariantCulture, $"{FullName} · {LevelDisplay} · Ready")
             : IsLocked
                 ? $"{FullName} · Unlocks at TH13"
                 : $"{FullName} · Not unlocked";
 
-    public string LevelDisplay => IsPresent ? string.Create(CultureInfo.InvariantCulture, $"Lv.{Level}") : IsLocked ? "TH13" : "—";
+    public string LevelDisplay => !IsPresent
+        ? (IsLocked ? "TH13" : "—")
+        : HasMaxLevelForTh
+            ? IsMaxedForTh
+                ? string.Create(CultureInfo.InvariantCulture, $"Lv.{Level} / {MaxLevelForTh!.Value} MAX")
+                : string.Create(CultureInfo.InvariantCulture, $"Lv.{Level} / {MaxLevelForTh!.Value}")
+            : string.Create(CultureInfo.InvariantCulture, $"Lv.{Level}");
+
+    public IBrush LevelBadgeBg => IsMaxedForTh ? MaxBg : CapBg;
+    public IBrush LevelBadgeBorder => IsMaxedForTh ? MaxBorder : CapBorder;
+    public IBrush LevelBadgeFg => IsMaxedForTh ? MaxFg : CapFg;
+    public IBrush MaxProgressBrush => IsMaxedForTh ? MaxFg : CapFg;
+
     public string StatusText => IsUpgrading
         ? (_isDone ? "DONE!" : "UPGRADING ↑")
         : IsPresent
@@ -67,7 +126,7 @@ public sealed class HeroCardViewModel : ViewModelBase
     public IBrush StatusBorder => IsUpgrading ? (_isDone ? ReadyBorder : UpgBorder) : IsPresent ? ReadyBorder : MutedBorder;
     public IBrush StatusFg => IsUpgrading ? (_isDone ? ReadyFg : UpgFg) : IsPresent ? ReadyFg : MutedFg;
     public IBrush CardBg => IsUpgrading && !_isDone ? CardActiveBg : CardIdleBg;
-    public IBrush CardBorder => IsUpgrading && !_isDone ? UpgBorder : MutedBorder;
+    public IBrush CardBorder => IsUpgrading && !_isDone ? UpgBorder : IsMaxedForTh ? MaxBorder : MutedBorder;
     public IBrush ProgressBrush => _isDone ? ReadyFg : UpgFg;
     public bool HasProgress => IsUpgrading;
 
@@ -416,9 +475,25 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     private string _selectedRosterTab = "all";
     private int _builderHallLevel;
     private string _rosterCacheSignature = string.Empty;
+    private string _optimizerCacheSignature = string.Empty;
+    private string _configEditorPath = string.Empty;
+    private string _editMinDarkText = "0";
+    private bool _editUpgradeEnabled;
+    private bool _editUpgradeHeroes = true;
+    private bool _editUpgradeBuildings = true;
+    private bool _editClaimTraderFree;
+    private bool _editClaimShopFree;
+    private bool _editWarnSnow = true;
+    private string _configSaveStatusText = string.Empty;
+    private bool _configSaveIsError;
+    private RelayCommand? _saveConfigCommand;
+    private string _wallDumpBadgeText = string.Empty;
+    private bool _showWallDumpBadge;
+    private string _optimizerSummaryText = "No upgradable.json";
     private RelayCommand? _selectRosterTabCommand;
 
     public ObservableCollection<ActiveUpgradeRowViewModel> ActiveUpgradeRows { get; } = [];
+    public ObservableCollection<UpgradeOptimizerItemViewModel> TopUpgrades { get; } = [];
     public ObservableCollection<HeroCardViewModel> HeroCards { get; } = [];
     public ObservableCollection<RosterTileViewModel> HomeTroopTiles { get; } = [];
     public ObservableCollection<RosterTileViewModel> SpellTiles { get; } = [];
@@ -450,6 +525,161 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     {
         get => _rosterCacheSignature;
         set => _rosterCacheSignature = value;
+    }
+
+    public string OptimizerCacheSignature
+    {
+        get => _optimizerCacheSignature;
+        set => _optimizerCacheSignature = value;
+    }
+
+    public bool HasTopUpgrades => TopUpgrades.Count > 0;
+    public bool HasNoTopUpgrades => TopUpgrades.Count == 0;
+    public bool ShowWallDumpBadge { get => _showWallDumpBadge; set => SetProperty(ref _showWallDumpBadge, value); }
+    public string WallDumpBadgeText { get => _wallDumpBadgeText; set => SetProperty(ref _wallDumpBadgeText, value); }
+    public string OptimizerSummaryText { get => _optimizerSummaryText; set => SetProperty(ref _optimizerSummaryText, value); }
+
+    public void NotifyUpgradeOptimizerChanged()
+    {
+        OnPropertyChanged(nameof(HasTopUpgrades));
+        OnPropertyChanged(nameof(HasNoTopUpgrades));
+    }
+
+    public string ConfigEditorPath
+    {
+        get => _configEditorPath;
+        private set
+        {
+            if (SetProperty(ref _configEditorPath, value))
+            {
+                OnPropertyChanged(nameof(HasEditableConfigFile));
+                OnPropertyChanged(nameof(ConfigEditorDisplayPath));
+                SaveConfigCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public bool HasEditableConfigFile => !string.IsNullOrWhiteSpace(_configEditorPath);
+    public string ConfigEditorDisplayPath { get; private set; } = "No farmbot.toml";
+    public string EditMinDarkText { get => _editMinDarkText; set => SetProperty(ref _editMinDarkText, value); }
+    public bool EditUpgradeEnabled { get => _editUpgradeEnabled; set => SetProperty(ref _editUpgradeEnabled, value); }
+    public bool EditUpgradeHeroes { get => _editUpgradeHeroes; set => SetProperty(ref _editUpgradeHeroes, value); }
+    public bool EditUpgradeBuildings { get => _editUpgradeBuildings; set => SetProperty(ref _editUpgradeBuildings, value); }
+    public bool EditClaimTraderFree { get => _editClaimTraderFree; set => SetProperty(ref _editClaimTraderFree, value); }
+    public bool EditClaimShopFree { get => _editClaimShopFree; set => SetProperty(ref _editClaimShopFree, value); }
+    public bool EditWarnSnow { get => _editWarnSnow; set => SetProperty(ref _editWarnSnow, value); }
+
+    public string ConfigSaveStatusText
+    {
+        get => _configSaveStatusText;
+        private set
+        {
+            if (SetProperty(ref _configSaveStatusText, value))
+                OnPropertyChanged(nameof(HasConfigSaveStatus));
+        }
+    }
+
+    public bool HasConfigSaveStatus => !string.IsNullOrEmpty(_configSaveStatusText);
+    public bool ConfigSaveIsError
+    {
+        get => _configSaveIsError;
+        private set
+        {
+            if (SetProperty(ref _configSaveIsError, value))
+            {
+                OnPropertyChanged(nameof(ConfigSaveStatusBg));
+                OnPropertyChanged(nameof(ConfigSaveStatusBorder));
+                OnPropertyChanged(nameof(ConfigSaveStatusFg));
+            }
+        }
+    }
+
+    public IBrush ConfigSaveStatusBg => ConfigSaveIsError ? ErrBg : OnlineBg;
+    public IBrush ConfigSaveStatusBorder => ConfigSaveIsError ? ErrBorder : OnlineBorder;
+    public IBrush ConfigSaveStatusFg => ConfigSaveIsError ? ErrFg : OnlineFg;
+
+    public RelayCommand SaveConfigCommand => _saveConfigCommand ??= new RelayCommand(
+        () => TrySaveEditableConfig(),
+        () => HasEditableConfigFile);
+
+    public void LoadEditableConfig(string? workspaceRoot, string? path, bool force = false)
+    {
+        var normalized = path ?? string.Empty;
+        if (!force && string.Equals(_configEditorPath, normalized, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        ConfigEditorPath = normalized;
+        ConfigEditorDisplayPath = ProfileConfigEditor.FormatDisplayPath(workspaceRoot, path);
+        OnPropertyChanged(nameof(ConfigEditorDisplayPath));
+
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            ConfigSaveStatusText = string.Empty;
+            ConfigSaveIsError = false;
+            return;
+        }
+
+        if (ProfileConfigEditor.TryLoadFromFile(normalized, out var cfg, out var err))
+        {
+            EditMinDarkText = cfg.SearchMinDark.ToString(CultureInfo.InvariantCulture);
+            EditUpgradeEnabled = cfg.UpgradeEnabled;
+            EditUpgradeHeroes = cfg.UpgradeHeroes;
+            EditUpgradeBuildings = cfg.UpgradeBuildings;
+            EditClaimTraderFree = cfg.BotClaimTraderFree;
+            EditClaimShopFree = cfg.BotClaimShopFree;
+            EditWarnSnow = cfg.BotWarnSnow;
+            ConfigSaveStatusText = string.Empty;
+            ConfigSaveIsError = false;
+        }
+        else
+        {
+            ConfigSaveStatusText = err;
+            ConfigSaveIsError = true;
+        }
+    }
+
+    public bool TrySaveEditableConfig()
+    {
+        if (!HasEditableConfigFile)
+        {
+            ConfigSaveIsError = true;
+            ConfigSaveStatusText = "No farmbot.toml found";
+            return false;
+        }
+
+        var rawDark = (_editMinDarkText ?? string.Empty).Replace(",", string.Empty, StringComparison.Ordinal).Trim();
+        if (string.IsNullOrEmpty(rawDark))
+            rawDark = "0";
+        if (!int.TryParse(rawDark, NumberStyles.Integer, CultureInfo.InvariantCulture, out var minDark) || minDark < 0)
+        {
+            ConfigSaveIsError = true;
+            ConfigSaveStatusText = "Invalid min_dark (>= 0)";
+            return false;
+        }
+
+        var editable = new ProfileEditableConfig(
+            SearchMinDark: minDark,
+            UpgradeEnabled: _editUpgradeEnabled,
+            UpgradeHeroes: _editUpgradeHeroes,
+            UpgradeBuildings: _editUpgradeBuildings,
+            BotClaimTraderFree: _editClaimTraderFree,
+            BotClaimShopFree: _editClaimShopFree,
+            BotWarnSnow: _editWarnSnow);
+
+        var result = ProfileConfigEditor.SaveToFile(_configEditorPath, editable);
+        ConfigSaveIsError = !result.Success;
+        ConfigSaveStatusText = result.Message;
+
+        if (result.Success)
+        {
+            HasConfigSnapshot = true;
+            SearchMinDark = minDark;
+            UpgradeEnabled = editable.UpgradeEnabled;
+            HeroOnlyConfig = editable.UpgradeHeroes && !editable.UpgradeBuildings;
+            EditMinDarkText = minDark.ToString(CultureInfo.InvariantCulture);
+        }
+
+        return result.Success;
     }
 
     public int BuilderHallLevel
@@ -1512,4 +1742,391 @@ public sealed class AccountAlertRowViewModel
                 break;
         }
     }
+}
+
+public sealed record UpgradeCandidateInput(
+    string Name,
+    string Kind,
+    int? CurrentLevel = null,
+    long? Cost = null,
+    string? Resource = null,
+    int? DurationSeconds = null,
+    bool IsBusy = false);
+
+public sealed record UpgradeOptimizerResult(
+    IReadOnlyList<UpgradeOptimizerItemViewModel> Items,
+    bool WallDumpGold,
+    bool WallDumpElixir,
+    string WallDumpBadgeText,
+    string SummaryText)
+{
+    public bool ShowWallDumpBadge => WallDumpGold || WallDumpElixir;
+}
+
+public sealed class UpgradeOptimizerItemViewModel
+{
+    private static readonly IBrush ReadyBg = new SolidColorBrush(Color.Parse("#193FB968"));
+    private static readonly IBrush ReadyBorder = new SolidColorBrush(Color.Parse("#443FB968"));
+    private static readonly IBrush ReadyFg = new SolidColorBrush(Color.Parse("#6ED290"));
+    private static readonly IBrush NeedBg = new SolidColorBrush(Color.Parse("#1FDC9A2E"));
+    private static readonly IBrush NeedBorder = new SolidColorBrush(Color.Parse("#4DDC9A2E"));
+    private static readonly IBrush NeedFg = new SolidColorBrush(Color.Parse("#E4B055"));
+    private static readonly IBrush NeutralBg = new SolidColorBrush(Color.Parse("#1B1815"));
+    private static readonly IBrush NeutralBorder = new SolidColorBrush(Color.Parse("#2E2924"));
+    private static readonly IBrush NeutralFg = new SolidColorBrush(Color.Parse("#9B9186"));
+    private static readonly IBrush HeroTagBg = new SolidColorBrush(Color.Parse("#1F8E6EE6"));
+    private static readonly IBrush HeroTagBorder = new SolidColorBrush(Color.Parse("#4D8E6EE6"));
+    private static readonly IBrush HeroTagFg = new SolidColorBrush(Color.Parse("#C5B1F5"));
+    private static readonly IBrush LabTagBg = new SolidColorBrush(Color.Parse("#1FC86AD4"));
+    private static readonly IBrush LabTagBorder = new SolidColorBrush(Color.Parse("#4DC86AD4"));
+    private static readonly IBrush LabTagFg = new SolidColorBrush(Color.Parse("#DF9FE8"));
+    private static readonly IBrush BldTagBg = new SolidColorBrush(Color.Parse("#1CE0AC3A"));
+    private static readonly IBrush BldTagBorder = new SolidColorBrush(Color.Parse("#48E0AC3A"));
+    private static readonly IBrush BldTagFg = new SolidColorBrush(Color.Parse("#E4BA5E"));
+
+    public required string Name { get; init; }
+    public required string Kind { get; init; }
+    public int? CurrentLevel { get; init; }
+    public long? Cost { get; init; }
+    public string? Resource { get; init; }
+    public long? Deficit { get; init; }
+    public int? DurationSeconds { get; init; }
+    public bool IsReady { get; init; }
+    public bool IsBusy { get; init; }
+    public required string StatusText { get; init; }
+    public string CostMetaText { get; init; } = string.Empty;
+    public bool HasCostMeta => !string.IsNullOrEmpty(CostMetaText);
+    public string LevelText => CurrentLevel is > 0 ? string.Create(CultureInfo.InvariantCulture, $"Lv.{CurrentLevel.Value}") : string.Empty;
+    public bool HasLevel => CurrentLevel is > 0;
+    public string ShortKind => Kind switch
+    {
+        "Hero" => "HERO",
+        "Research" => "LAB",
+        _ => "BLD"
+    };
+
+    public IBrush KindBg => Kind switch { "Hero" => HeroTagBg, "Research" => LabTagBg, _ => BldTagBg };
+    public IBrush KindBorder => Kind switch { "Hero" => HeroTagBorder, "Research" => LabTagBorder, _ => BldTagBorder };
+    public IBrush KindFg => Kind switch { "Hero" => HeroTagFg, "Research" => LabTagFg, _ => BldTagFg };
+    public IBrush StatusBg => IsReady ? ReadyBg : Deficit is > 0 ? NeedBg : NeutralBg;
+    public IBrush StatusBorder => IsReady ? ReadyBorder : Deficit is > 0 ? NeedBorder : NeutralBorder;
+    public IBrush StatusFg => IsReady ? ReadyFg : Deficit is > 0 ? NeedFg : NeutralFg;
+}
+
+/// <summary>
+/// Pure ranking &amp; resource-deficit calculator for the Smart Upgrade Optimizer card.
+/// Never invents costs or build durations: items without cost metadata honestly report <c>Cost n/a</c>.
+/// </summary>
+public static class UpgradeOptimizer
+{
+    public const double WallDumpThresholdPercent = 95.0;
+
+    private static readonly HashSet<string> HeroNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Barbarian King", "Archer Queen", "Grand Warden", "Royal Champion", "Minion Prince", "Dragon Duke"
+    };
+
+    private static readonly HashSet<string> CoreArmyNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Laboratory", "Clan Castle", "Army Camp", "Blacksmith", "Hero Hall", "Pet House", "Workshop",
+        "Spell Factory", "Dark Spell Factory", "Barracks", "Dark Barracks", "Squad Barracks",
+        "Gold Storage", "Elixir Storage", "Dark Elixir Storage"
+    };
+
+    private static readonly HashSet<string> MajorDefenseNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Eagle Artillery", "Monolith", "Scattershot", "Inferno Tower", "X-Bow", "Air Defense",
+        "Spell Tower", "Firespitter", "Ricochet Cannon", "Multi-Archer Tower", "Multi-Gear Tower",
+        "Revenge Tower", "Super Wizard Tower", "Firecracker Tower", "Spiky Tower", "Town Hall"
+    };
+
+    public static (long? Deficit, bool IsReady, string StatusText) ComputeDeficit(
+        long currentAmount,
+        long? cost,
+        string? resource)
+    {
+        if (cost is not { } needed || needed <= 0)
+            return (null, false, "Cost n/a");
+
+        var resLabel = string.IsNullOrWhiteSpace(resource) ? "Res" : resource.Trim();
+        var have = Math.Max(0L, currentAmount);
+        if (have >= needed)
+            return (0L, true, "READY");
+
+        var deficit = needed - have;
+        return (deficit, false, string.Create(CultureInfo.InvariantCulture, $"Need +{deficit:N0} {resLabel}"));
+    }
+
+    public static (bool GoldDump, bool ElixirDump, string BadgeText) EvaluateWallDump(
+        long gold,
+        long goldCap,
+        long elixir,
+        long elixirCap)
+    {
+        var gDump = goldCap > 0 && (double)gold * 100.0 / goldCap >= WallDumpThresholdPercent;
+        var eDump = elixirCap > 0 && (double)elixir * 100.0 / elixirCap >= WallDumpThresholdPercent;
+        var badge = (gDump, eDump) switch
+        {
+            (true, true) => "WALL DUMP · G+E",
+            (true, false) => "WALL DUMP · GOLD",
+            (false, true) => "WALL DUMP · ELIXIR",
+            _ => string.Empty
+        };
+        return (gDump, eDump, badge);
+    }
+
+    public static string FormatDurationCompact(int seconds)
+    {
+        if (seconds <= 0)
+            return string.Empty;
+        var ts = TimeSpan.FromSeconds(seconds);
+        var days = (int)ts.TotalDays;
+        if (days > 0)
+            return string.Create(CultureInfo.InvariantCulture, $"{days}d {ts.Hours}h");
+        if (ts.Hours > 0)
+            return string.Create(CultureInfo.InvariantCulture, $"{ts.Hours}h {ts.Minutes}m");
+        return string.Create(CultureInfo.InvariantCulture, $"{Math.Max(1, ts.Minutes)}m");
+    }
+
+    public static UpgradeOptimizerResult Compute(
+        IReadOnlyList<UpgradeCandidateInput> candidates,
+        long gold,
+        long goldCap,
+        long elixir,
+        long elixirCap,
+        long dark,
+        int limit = 5)
+    {
+        var (gDump, eDump, dumpBadge) = EvaluateWallDump(gold, goldCap, elixir, elixirCap);
+        if (candidates.Count == 0 || limit <= 0)
+        {
+            return new UpgradeOptimizerResult(
+                [],
+                gDump,
+                eDump,
+                dumpBadge,
+                "No upgradable.json");
+        }
+
+        var scored = new List<(int Bucket, long SortDeficit, int Priority, UpgradeOptimizerItemViewModel Item)>(candidates.Count);
+        foreach (var c in candidates)
+        {
+            if (string.IsNullOrWhiteSpace(c.Name))
+                continue;
+
+            var currentAmount = c.Resource?.Trim().ToLowerInvariant() switch
+            {
+                "gold" => gold,
+                "elixir" => elixir,
+                "dark" or "dark elixir" => dark,
+                _ => 0L
+            };
+
+            var (deficit, isReady, statusText) = ComputeDeficit(currentAmount, c.Cost, c.Resource);
+            if (c.IsBusy && !isReady)
+                statusText = statusText == "Cost n/a" ? "Active" : statusText;
+
+            var metaParts = new List<string>(2);
+            if (c.Cost is > 0)
+            {
+                var res = string.IsNullOrWhiteSpace(c.Resource) ? string.Empty : $" {c.Resource.Trim()}";
+                metaParts.Add(string.Create(CultureInfo.InvariantCulture, $"{c.Cost.Value:N0}{res}"));
+            }
+            if (c.DurationSeconds is > 0)
+                metaParts.Add(FormatDurationCompact(c.DurationSeconds.Value));
+
+            var bucket = c.IsBusy
+                ? 3
+                : isReady
+                    ? 0
+                    : deficit is > 0
+                        ? 1
+                        : 2;
+
+            var sortDeficit = deficit ?? long.MaxValue;
+            var priority = RankCategoryPriority(c.Name, c.Kind);
+
+            scored.Add((bucket, sortDeficit, priority, new UpgradeOptimizerItemViewModel
+            {
+                Name = c.Name,
+                Kind = c.Kind,
+                CurrentLevel = c.CurrentLevel,
+                Cost = c.Cost,
+                Resource = c.Resource,
+                Deficit = deficit,
+                DurationSeconds = c.DurationSeconds,
+                IsReady = isReady,
+                IsBusy = c.IsBusy,
+                StatusText = statusText,
+                CostMetaText = string.Join(" · ", metaParts)
+            }));
+        }
+
+        var top = scored
+            .OrderBy(static s => s.Bucket)
+            .ThenBy(static s => s.SortDeficit)
+            .ThenBy(static s => s.Priority)
+            .ThenBy(static s => s.Item.Name, StringComparer.OrdinalIgnoreCase)
+            .Take(limit)
+            .Select(static s => s.Item)
+            .ToList();
+
+        var withCosts = scored.Count(static s => s.Item.Cost is > 0);
+        var readyCount = scored.Count(static s => s.Item.IsReady && !s.Item.IsBusy);
+        var summary = withCosts > 0
+            ? string.Create(CultureInfo.InvariantCulture, $"{readyCount} ready · {candidates.Count} tracked")
+            : string.Create(CultureInfo.InvariantCulture, $"{candidates.Count} upgradable · no cost data");
+
+        return new UpgradeOptimizerResult(top, gDump, eDump, dumpBadge, summary);
+    }
+
+    public static IReadOnlyList<UpgradeCandidateInput> LoadCandidatesFromFiles(
+        string? workspaceRoot,
+        string? instanceDir,
+        string accountName,
+        VillageRoster roster,
+        IReadOnlyList<ActiveUpgradeRowViewModel> activeRows)
+    {
+        var path = CharacterRosterService.ResolveUpgradablePath(workspaceRoot, instanceDir, accountName);
+        if (path is null || !File.Exists(path))
+            return [];
+
+        try
+        {
+            var json = File.ReadAllText(path);
+            return ParseCandidatesFromJson(json, roster, activeRows);
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    public static IReadOnlyList<UpgradeCandidateInput> ParseCandidatesFromJson(
+        string? upgradableJson,
+        VillageRoster? roster = null,
+        IReadOnlyList<ActiveUpgradeRowViewModel>? activeRows = null)
+    {
+        if (string.IsNullOrWhiteSpace(upgradableJson))
+            return [];
+
+        var heroLevels = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var unitLevels = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (roster is not null)
+        {
+            foreach (var h in roster.HomeHeroes)
+                heroLevels[h.Name] = Math.Max(heroLevels.GetValueOrDefault(h.Name), h.Level);
+            foreach (var u in roster.HomeTroops.Concat(roster.Spells).Concat(roster.SiegeMachines))
+                unitLevels[u.Name] = Math.Max(unitLevels.GetValueOrDefault(u.Name), u.Level);
+        }
+
+        var busyNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (activeRows is not null)
+        {
+            foreach (var r in activeRows)
+            {
+                if (!r.IsHelperCooldown && !r.IsDone)
+                    busyNames.Add(r.Name);
+            }
+        }
+
+        var results = new List<UpgradeCandidateInput>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        try
+        {
+            using var doc = JsonDocument.Parse(upgradableJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return [];
+
+            ReadSection(doc.RootElement, "buildings", isResearch: false);
+            ReadSection(doc.RootElement, "research", isResearch: true);
+        }
+        catch
+        {
+            return [];
+        }
+
+        return results;
+
+        void ReadSection(JsonElement root, string sectionName, bool isResearch)
+        {
+            if (!root.TryGetProperty(sectionName, out var sec) || sec.ValueKind != JsonValueKind.Object)
+                return;
+
+            // Optional structured cost entries (if supplied by external metadata in upgradable.json).
+            var costMap = new Dictionary<string, (long? Cost, string? Resource, int? Duration)>(StringComparer.OrdinalIgnoreCase);
+            if (sec.TryGetProperty("items", out var itemsArr) && itemsArr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in itemsArr.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object)
+                        continue;
+                    var itemName = item.TryGetProperty("name", out var nEl) && nEl.ValueKind == JsonValueKind.String ? nEl.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(itemName))
+                        continue;
+                    long? cost = item.TryGetProperty("cost", out var cEl) && cEl.TryGetInt64(out var cv) && cv > 0 ? cv : null;
+                    string? res = item.TryGetProperty("resource", out var rEl) && rEl.ValueKind == JsonValueKind.String ? rEl.GetString() : null;
+                    int? dur = item.TryGetProperty("time", out var tEl) && tEl.TryGetInt32(out var tv) && tv > 0 ? tv : null;
+                    costMap[itemName] = (cost, res, dur);
+                }
+            }
+
+            if (!sec.TryGetProperty("names", out var namesArr) || namesArr.ValueKind != JsonValueKind.Array)
+                return;
+
+            foreach (var el in namesArr.EnumerateArray())
+            {
+                if (el.ValueKind != JsonValueKind.String)
+                    continue;
+                var name = el.GetString();
+                if (string.IsNullOrWhiteSpace(name) || !seen.Add($"{(isResearch ? "R" : "B")}:{name}"))
+                    continue;
+
+                var isHero = !isResearch && HeroNames.Contains(name);
+                var kind = isHero ? "Hero" : isResearch ? "Research" : "Building";
+                int? level = isHero && heroLevels.TryGetValue(name, out var hl)
+                    ? hl
+                    : isResearch && unitLevels.TryGetValue(name, out var ul)
+                        ? ul
+                        : null;
+
+                costMap.TryGetValue(name, out var meta);
+                var busy = (isHero || isResearch) && busyNames.Contains(name);
+                results.Add(new UpgradeCandidateInput(name, kind, level, meta.Cost, meta.Resource, meta.Duration, busy));
+            }
+        }
+    }
+
+    private static int RankCategoryPriority(string name, string kind)
+    {
+        if (kind == "Hero" || HeroNames.Contains(name))
+            return 0;
+        if (CoreArmyNames.Contains(name))
+            return 1;
+        if (MajorDefenseNames.Contains(name))
+            return 2;
+        if (kind == "Research")
+            return 3;
+        return 4;
+    }
+}
+
+/// <summary>
+/// Severity partitioning helper for <c>FarmsView</c> diagnostics queue.
+/// </summary>
+public static class DiagnosticFilterHelper
+{
+    public static int CountActionable(IEnumerable<DiagnosticIssueViewModel> issues) =>
+        issues.Count(static i => !string.Equals(i.Severity, "INFO", StringComparison.OrdinalIgnoreCase));
+
+    public static int CountInfo(IEnumerable<DiagnosticIssueViewModel> issues) =>
+        issues.Count(static i => string.Equals(i.Severity, "INFO", StringComparison.OrdinalIgnoreCase));
+
+    public static IReadOnlyList<DiagnosticIssueViewModel> Filter(
+        IEnumerable<DiagnosticIssueViewModel> issues,
+        bool showInfo) =>
+        showInfo
+            ? issues.ToList()
+            : issues.Where(static i => !string.Equals(i.Severity, "INFO", StringComparison.OrdinalIgnoreCase)).ToList();
 }
