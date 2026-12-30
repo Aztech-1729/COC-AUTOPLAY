@@ -23,6 +23,9 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
 
     private bool _vmRunning;
     private int _vmPid = -1;
+    private long _topHwnd;
+    private long _bindHwnd;
+    private bool _ownsLiveFrame = true;
     private bool _workerRunning;
     private string _botPhase = "IDLE";
     private int _townHall;
@@ -88,6 +91,8 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     }
 
     public int VmPid { get => _vmPid; set => SetProperty(ref _vmPid, value); }
+    public long TopHwnd { get => _topHwnd; set => SetProperty(ref _topHwnd, value); }
+    public long BindHwnd { get => _bindHwnd; set => SetProperty(ref _bindHwnd, value); }
 
     public bool WorkerRunning
     {
@@ -191,6 +196,25 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     public bool HasIssues => _issueCount > 0;
     public string StreamMeta { get => _streamMeta; set => SetProperty(ref _streamMeta, value); }
 
+    public void SetPooledLiveFrame(Bitmap? nextFrame)
+    {
+        // Pooled WriteableBitmap is owned & disposed by NativeWindowCapture (zero GC churn at 60 FPS).
+        if (ReferenceEquals(_liveFrame, nextFrame))
+        {
+            OnPropertyChanged(nameof(LiveFrame));
+            return;
+        }
+        var old = _liveFrame;
+        var disposeOld = _ownsLiveFrame && old is not null;
+        _ownsLiveFrame = false;
+        _liveFrame = nextFrame;
+        OnPropertyChanged(nameof(LiveFrame));
+        OnPropertyChanged(nameof(HasLiveFrame));
+        OnPropertyChanged(nameof(ShowOfflinePlaceholder));
+        if (disposeOld)
+            old!.Dispose();
+    }
+
     public Bitmap? LiveFrame
     {
         get => _liveFrame;
@@ -199,11 +223,14 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
             if (ReferenceEquals(_liveFrame, value))
                 return;
             var old = _liveFrame;
+            var disposeOld = _ownsLiveFrame && old is not null;
+            _ownsLiveFrame = true;
             _liveFrame = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(HasLiveFrame));
             OnPropertyChanged(nameof(ShowOfflinePlaceholder));
-            old?.Dispose();
+            if (disposeOld)
+                old!.Dispose();
         }
     }
 
@@ -264,8 +291,10 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     public void Dispose()
     {
         var frame = _liveFrame;
+        var owns = _ownsLiveFrame;
         _liveFrame = null;
-        frame?.Dispose();
+        if (owns)
+            frame?.Dispose();
     }
 }
 

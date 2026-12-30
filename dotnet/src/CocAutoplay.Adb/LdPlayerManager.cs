@@ -14,7 +14,9 @@ public sealed record EmulatorInstance(
     int VmPid = -1,
     int Width = 0,
     int Height = 0,
-    int Dpi = 0);
+    int Dpi = 0,
+    long TopHwnd = 0,
+    long BindHwnd = 0);
 
 /// <summary>
 /// Pure parser and read-only instance discovery wrapper for LDPlayer's <c>ldconsole.exe list2</c>.
@@ -91,6 +93,9 @@ public sealed class LdPlayerManager
                 continue;
             }
 
+            long.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var topHwnd);
+            long.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var bindHwnd);
+
             instances.Add(new EmulatorInstance(
                 Index: index,
                 Title: parts[1],
@@ -100,7 +105,9 @@ public sealed class LdPlayerManager
                 VmPid: vmPid,
                 Width: width,
                 Height: height,
-                Dpi: dpi));
+                Dpi: dpi,
+                TopHwnd: topHwnd,
+                BindHwnd: bindHwnd));
         }
 
         return instances;

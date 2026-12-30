@@ -299,9 +299,9 @@ public sealed class AdbTests
         var instances = LdPlayerManager.ParseList2(output);
 
         Assert.Equal(3, instances.Count);
-        Assert.Equal(new EmulatorInstance(0, "Farm 1", "127.0.0.1:5555", true, 4321, 5432, 1280, 720, 240), instances[0]);
-        Assert.Equal(new EmulatorInstance(1, "Farm 2", "127.0.0.1:5557", false, -1, -1, 1280, 720, 240), instances[1]);
-        Assert.Equal(new EmulatorInstance(4, "Farm 5", "127.0.0.1:5563", true, 7777, 8888, 960, 540, 160), instances[2]);
+        Assert.Equal(new EmulatorInstance(0, "Farm 1", "127.0.0.1:5555", true, 4321, 5432, 1280, 720, 240, 100, 200), instances[0]);
+        Assert.Equal(new EmulatorInstance(1, "Farm 2", "127.0.0.1:5557", false, -1, -1, 1280, 720, 240, 0, 0), instances[1]);
+        Assert.Equal(new EmulatorInstance(4, "Farm 5", "127.0.0.1:5563", true, 7777, 8888, 960, 540, 160, 300, 400), instances[2]);
     }
 
     [Fact]

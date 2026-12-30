@@ -20,10 +20,11 @@ public sealed partial class MainWindowViewModel
     private bool _showTodayLoot;
     private string _historyMode = "battles";
     private string _severityFilter = "all";
-    private string _selectedStreamSpeed = "0.5 FPS";
+    private string _selectedStreamSpeed = "60 FPS";
     private FullLiveTelemetry? _latestTelemetry;
     private int _lastBattleCount = -1;
     private LiveAccountTileViewModel[] _runningTileSnapshot = [];
+    private readonly Dictionary<int, NativeWindowCapture> _nativeCaptures = [];
 
     private string _totalAccountsText = "4";
     private string _onlineAccountsChipText = "0 ONLINE";
@@ -39,7 +40,7 @@ public sealed partial class MainWindowViewModel
     public ObservableCollection<LiveAccountTileViewModel> LiveAccounts { get; } = [];
     public ObservableCollection<DiagnosticIssueViewModel> DiagnosticIssues { get; } = [];
     public ObservableCollection<ConsoleLogRowViewModel> FilteredConsoleLogs { get; } = [];
-    public IReadOnlyList<string> StreamSpeedOptions { get; } = ["0.5 FPS", "1 FPS", "2 FPS", "4 FPS"];
+    public IReadOnlyList<string> StreamSpeedOptions { get; } = ["60 FPS", "30 FPS", "15 FPS", "5 FPS"];
 
     public RelayCommand RefreshLiveCommand { get; private set; } = null!;
     public RelayCommand ToggleLivePollingCommand { get; private set; } = null!;
@@ -273,6 +274,8 @@ public sealed partial class MainWindowViewModel
             tile.InstanceDir = acc.InstanceDir;
             tile.VmRunning = acc.VmRunning;
             tile.VmPid = acc.VmPid;
+            tile.TopHwnd = acc.TopHwnd;
+            tile.BindHwnd = acc.BindHwnd;
             tile.TownHall = acc.TownHall;
             tile.PlayerTag = acc.PlayerTag;
             tile.ActiveUpgrades = acc.ActiveUpgradesCount;
@@ -634,31 +637,103 @@ public sealed partial class MainWindowViewModel
             var token = cts.Token;
             var connected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var failCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var fpsWindow = new Dictionary<int, (long StartTicks, int Frames, double Fps)>();
+            var uiPending = 0;
 
             while (!token.IsCancellationRequested && !_disposed)
             {
-                // Zero wasted CPU when user is looking at History, Upgrades, or Settings.
                 if (ActivePage is not (AppPage.Live or AppPage.Dashboard))
                 {
-                    try { await Task.Delay(1200, token).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
+                    try { await Task.Delay(500, token).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
                     continue;
                 }
 
-                var adbPath = _latestTelemetry?.AdbPath ?? LiveTelemetryService.FindBestAdbPath(_latestTelemetry?.ConsolePath);
                 var runningTiles = Volatile.Read(ref _runningTileSnapshot);
-
                 if (runningTiles.Length == 0)
                 {
-                    try { await Task.Delay(1500, token).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
+                    try { await Task.Delay(600, token).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
                     continue;
                 }
 
-                // Capture at most 2 VMs concurrently (enforced by AdbCaptureGate) to prevent CPU/RAM spikes.
+                var frameStartTicks = Stopwatch.GetTimestamp();
+                var targetIntervalMs = ActivePage == AppPage.Dashboard
+                    ? 100.0
+                    : SelectedStreamSpeed switch
+                    {
+                        "60 FPS" => 16.0,
+                        "30 FPS" => 33.0,
+                        "15 FPS" => 66.0,
+                        _ => 200.0
+                    };
+
+                var usedNativeAny = false;
                 foreach (var tile in runningTiles)
                 {
                     if (token.IsCancellationRequested || _disposed)
                         break;
 
+                    // Primary path: direct Windows PrintWindow(PW_RENDERFULLCONTENT) -> ping-pong WriteableBitmap (~70 FPS, zero ADB, works occluded!).
+                    var hwnd = tile.BindHwnd != 0 ? tile.BindHwnd : tile.TopHwnd;
+                    if (OperatingSystem.IsWindows() && hwnd != 0)
+                    {
+                        NativeWindowCapture cap;
+                        lock (_nativeCaptures)
+                        {
+                            if (!_nativeCaptures.TryGetValue(tile.FarmNumber, out cap!))
+                            {
+                                cap = new NativeWindowCapture();
+                                _nativeCaptures[tile.FarmNumber] = cap;
+                            }
+                        }
+
+                        var sw = Stopwatch.StartNew();
+                        if (cap.CaptureIntoNextFrame(hwnd, out var wb, out _, out _) && wb is not null)
+                        {
+                            sw.Stop();
+                            usedNativeAny = true;
+
+                            var nowTicks = Stopwatch.GetTimestamp();
+                            if (!fpsWindow.TryGetValue(tile.FarmNumber, out var win))
+                                win = (nowTicks, 0, 0.0);
+                            win.Frames++;
+                            var elapsedSec = Stopwatch.GetElapsedTime(win.StartTicks, nowTicks).TotalSeconds;
+                            if (elapsedSec >= 0.5)
+                            {
+                                win.Fps = win.Frames / elapsedSec;
+                                win.StartTicks = nowTicks;
+                                win.Frames = 0;
+                            }
+                            fpsWindow[tile.FarmNumber] = win;
+
+                            var shownFps = win.Fps > 0 ? win.Fps : Math.Min(60.0, 1000.0 / Math.Max(1.0, sw.Elapsed.TotalMilliseconds));
+                            var capMs = sw.Elapsed.TotalMilliseconds;
+                            var capturedTile = tile;
+                            var capturedWb = wb;
+
+                            if (Interlocked.CompareExchange(ref uiPending, 1, 0) == 0)
+                            {
+                                Dispatcher.UIThread.Post(() =>
+                                {
+                                    try
+                                    {
+                                        if (!_disposed)
+                                        {
+                                            capturedTile.SetPooledLiveFrame(capturedWb);
+                                            capturedTile.StreamMeta = $"LIVE {shownFps:0} FPS • {capMs:0.0}ms";
+                                        }
+                                    }
+                                    finally
+                                    {
+                                        Interlocked.Exchange(ref uiPending, 0);
+                                    }
+                                }, DispatcherPriority.Render);
+                            }
+                            continue;
+                        }
+                    }
+
+                    // Fallback path: ADB screencap PNG only when native HWND isn't available yet.
+                    var adbPath = _latestTelemetry?.AdbPath ?? LiveTelemetryService.FindBestAdbPath(_latestTelemetry?.ConsolePath);
                     try
                     {
                         if (!connected.Contains(tile.Serial))
@@ -671,7 +746,6 @@ public sealed partial class MainWindowViewModel
                         var sw = Stopwatch.StartNew();
                         var png = await LiveTelemetryService.CaptureFramePngAsync(adbPath, tile.Serial, token).ConfigureAwait(false);
                         sw.Stop();
-
                         if (png is null || token.IsCancellationRequested)
                         {
                             failCounts[tile.Serial] = failCounts.GetValueOrDefault(tile.Serial) + 1;
@@ -688,37 +762,22 @@ public sealed partial class MainWindowViewModel
                         var fps = sw.ElapsedMilliseconds > 0 ? Math.Min(30.0, 1000.0 / sw.ElapsedMilliseconds) : 0.0;
                         PostToUi(() =>
                         {
-                            if (_disposed)
-                            {
-                                bmp.Dispose();
-                                return;
-                            }
+                            if (_disposed) { bmp.Dispose(); return; }
                             tile.LiveFrame = bmp;
-                            tile.StreamMeta = $"LIVE {fps:0.0} FPS • {sw.ElapsedMilliseconds}ms";
+                            tile.StreamMeta = $"ADB {fps:0.0} FPS • {sw.ElapsedMilliseconds}ms";
                         });
                     }
-                    catch (OperationCanceledException)
-                    {
-                        break;
-                    }
-                    catch
-                    {
-                        // Keep last good frame visible without spamming errors.
-                    }
+                    catch (OperationCanceledException) { break; }
+                    catch { }
                 }
 
-                var delayMs = ActivePage == AppPage.Dashboard
-                    ? 4000
-                    : SelectedStreamSpeed switch
-                    {
-                        "4 FPS" => 150,
-                        "2 FPS" => 400,
-                        "1 FPS" => 850,
-                        _ => 1500
-                    };
+                var spentMs = Stopwatch.GetElapsedTime(frameStartTicks).TotalMilliseconds;
+                var waitMs = usedNativeAny
+                    ? (int)Math.Max(1, Math.Round(targetIntervalMs - spentMs))
+                    : 600;
                 try
                 {
-                    await Task.Delay(delayMs, token).ConfigureAwait(false);
+                    await Task.Delay(waitMs, token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -922,5 +981,12 @@ public sealed partial class MainWindowViewModel
 
         foreach (var tile in LiveAccounts)
             tile.Dispose();
+
+        lock (_nativeCaptures)
+        {
+            foreach (var cap in _nativeCaptures.Values)
+                cap.Dispose();
+            _nativeCaptures.Clear();
+        }
     }
 }
