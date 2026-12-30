@@ -16,7 +16,7 @@ public partial class RadialLootGauge : UserControl
         AvaloniaProperty.Register<RadialLootGauge, string>(nameof(Subtitle), "Today 0");
 
     public static readonly StyledProperty<double> FractionProperty =
-        AvaloniaProperty.Register<RadialLootGauge, double>(nameof(Fraction), 0.12);
+        AvaloniaProperty.Register<RadialLootGauge, double>(nameof(Fraction), 0.0);
 
     public static readonly StyledProperty<IBrush> AccentBrushProperty =
         AvaloniaProperty.Register<RadialLootGauge, IBrush>(
@@ -77,9 +77,12 @@ public partial class RadialLootGauge : UserControl
             PercentText is null || LabelText is null || SubText is null || DotIndicator is null)
             return;
 
-        var clamped = Math.Clamp(Fraction, 0.0, 1.0);
-        var sweep = Math.Max(8.0, clamped * 270.0);
+        var clamped = double.IsFinite(Fraction) ? Math.Clamp(Fraction, 0.0, 1.0) : 0.0;
+        var sweep = clamped <= 0.0 ? 0.0 : Math.Max(6.0, clamped * 270.0);
+        var showArc = sweep > 0.0;
 
+        ValueArc.IsVisible = showArc;
+        GlowArc.IsVisible = showArc;
         ValueArc.SweepAngle = sweep;
         GlowArc.SweepAngle = sweep;
         ValueArc.Stroke = AccentBrush;

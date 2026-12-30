@@ -27,6 +27,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
 
     private readonly WorkspaceDataService _dataService;
     private readonly List<BattleRowViewModel> _allBattles = [];
+    private readonly List<EventRowViewModel> _allEvents = [];
     private CancellationTokenSource? _discoveryCts;
     private CancellationTokenSource? _benchmarkCts;
 
@@ -34,23 +35,30 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
     private string _botState = "Ready";
     private string _headerStatusText = "Idle — ready to run";
     private string _heroHeadline = "Ready to farm";
-    private string _heroDescription = "Aurora Glass console wired to local profiles, history.db, read-only LDPlayer discovery, DirectML ONNX benchmark, and live FrameWatcher/RollingContext telemetry.";
+    private string _heroDescription = "Local profiles, multi-DB history.db recall, read-only LDPlayer discovery, DirectML benchmark, and FrameWatcher telemetry.";
     private string _selectedPresetTitle = "Hero-Only Dark Push";
     private string _historySearchText = string.Empty;
+    private bool _showHistoryEvents;
+    private bool _historyModeInitialized;
+    private bool _suppressHistorySourceReload;
+    private string _selectedHistorySourceKey = "all";
+    private HistorySourceOptionViewModel? _selectedHistorySource;
     private bool _heroOnlyMode = true;
     private bool _frameWatcherEnabled;
     private string _frameWatcherLastInterruptLine = "Last interrupt: none";
     private string _copyMcpButtonText = "Copy Command";
+    private string _copyTomlButtonText = "Copy TOML";
 
     private long _sessionGold;
     private long _sessionElixir;
     private long _sessionDark;
-    private double _goldFraction = 0.08;
-    private double _elixirFraction = 0.08;
-    private double _darkFraction = 0.08;
+    private double _goldFraction;
+    private double _elixirFraction;
+    private double _darkFraction;
     private string _totalBattlesText = "0";
     private string _totalStarsHint = "0 stars total";
     private string _avgDarkText = "0";
+    private string _lastAttackLabel = "LAST ATTACK";
     private string _lastAttackSummary = "No attacks recorded yet";
     private string _lastAttackLoot = "—";
 
@@ -58,8 +66,10 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
     private string _historyTotalGold = "0";
     private string _historyTotalElixir = "0";
     private string _historyTotalDark = "0";
+    private string _historyEventsCountCaption = "0 events logged";
     private string _historySourceCaption = "No history.db found";
     private string _historyEmptyHint = "Start a farm session in Python or drop history.db in the workspace root to inspect live battles.";
+    private string _historyEventsEmptyHint = "No event rows matching the current filter.";
     private string _farmsSourcePill = "Demo fallback";
     private string _dbConnectionLine = "history.db: standby";
     private string _lootSourceCaption = "Live summary from history.db";
@@ -91,7 +101,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
     private string _benchmarkP50Text = "—";
     private string _benchmarkP95Text = "—";
     private string _benchmarkClassCountText = "—";
-    private string _benchmarkDetailLine = "Runs 1 warm-up + 5 timed v5_640.onnx frames on background Task.Run (skipped on startup/--smoke-test).";
+    private string _benchmarkDetailLine = "Runs 1 warm-up + 5 timed v5_640.onnx frames on background thread (skipped on startup & smoke tests).";
 
     private bool _disposed;
 
@@ -102,7 +112,9 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
     public ObservableCollection<DiscoveredInstanceViewModel> DiscoveredInstances { get; } = [];
     public ObservableCollection<StrategyPresetViewModel> StrategyPresets { get; } = [];
     public ObservableCollection<EventLogItemViewModel> EventLog { get; } = [];
+    public ObservableCollection<HistorySourceOptionViewModel> HistorySources { get; } = [];
     public ObservableCollection<BattleRowViewModel> FilteredBattles { get; } = [];
+    public ObservableCollection<EventRowViewModel> FilteredEvents { get; } = [];
     public ObservableCollection<UpgradeToggleItemViewModel> UpgradeToggles { get; } = [];
     public ObservableCollection<UpgradePriorityItemViewModel> UpgradePriorities { get; } = [];
 
@@ -117,9 +129,12 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
     public RelayCommand ReloadFarmsCommand { get; }
     public RelayCommand DiscoverLdPlayerCommand { get; }
     public RelayCommand RefreshHistoryCommand { get; }
+    public RelayCommand SetHistoryModeCommand { get; }
     public RelayCommand MovePriorityUpCommand { get; }
     public RelayCommand MovePriorityDownCommand { get; }
     public RelayCommand CopyMcpCommand { get; }
+    public RelayCommand CopyUpgradeOrderTomlCommand { get; }
+    public RelayCommand ResetHeroOnlyCommand { get; }
     public RelayCommand RunBenchmarkCommand { get; }
     public RelayCommand TestWatcherSignalCommand { get; }
     public RelayCommand ClearWatcherInterruptCommand { get; }
@@ -161,6 +176,11 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
         ReloadFarmsCommand = new RelayCommand(LoadFarms);
         DiscoverLdPlayerCommand = new RelayCommand(() => _ = DiscoverLdPlayerAsync(), () => CanDiscoverLdPlayer);
         RefreshHistoryCommand = new RelayCommand(LoadHistory);
+        SetHistoryModeCommand = new RelayCommand(param =>
+        {
+            if (param is string mode)
+                ShowHistoryEvents = string.Equals(mode, "events", StringComparison.OrdinalIgnoreCase);
+        });
         MovePriorityUpCommand = new RelayCommand(param =>
         {
             if (param is UpgradePriorityItemViewModel item)
@@ -172,6 +192,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
                 MovePriority(item, 1);
         });
         CopyMcpCommand = new RelayCommand(() => _ = CopyMcpSnippetAsync());
+        CopyUpgradeOrderTomlCommand = new RelayCommand(() => _ = CopyUpgradeOrderTomlAsync());
+        ResetHeroOnlyCommand = new RelayCommand(ResetHeroOnlyDefaults);
         RunBenchmarkCommand = new RelayCommand(() => _ = RunBenchmarkAsync(), () => CanRunBenchmark);
         TestWatcherSignalCommand = new RelayCommand(SendTestWatcherSignal, () => CanTestWatcherSignal);
         ClearWatcherInterruptCommand = new RelayCommand(ClearWatcherInterrupt, () => CanTestWatcherSignal);
@@ -434,6 +456,12 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
 
     public string HeroHoldStatusText => HeroOnlyMode ? "LOCKED" : "MIXED";
 
+    public string LastAttackLabel
+    {
+        get => _lastAttackLabel;
+        private set => SetProperty(ref _lastAttackLabel, value);
+    }
+
     public string LastAttackSummary
     {
         get => _lastAttackSummary;
@@ -448,6 +476,37 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
 
     public string RollingCountCaption => $"{EventLog.Count} / {CoreConstants.DefaultRollingLength} ring slots active";
 
+    public HistorySourceOptionViewModel? SelectedHistorySource
+    {
+        get => _selectedHistorySource;
+        set
+        {
+            if (!SetProperty(ref _selectedHistorySource, value))
+                return;
+            if (_suppressHistorySourceReload || value is null)
+                return;
+            _selectedHistorySourceKey = value.Key;
+            LoadHistory();
+        }
+    }
+
+    public bool ShowHistoryEvents
+    {
+        get => _showHistoryEvents;
+        set
+        {
+            if (!SetProperty(ref _showHistoryEvents, value))
+                return;
+            OnPropertyChanged(nameof(ShowHistoryBattles));
+            OnPropertyChanged(nameof(IsHistoryEmpty));
+            OnPropertyChanged(nameof(IsEventsEmpty));
+        }
+    }
+
+    public bool ShowHistoryBattles => !_showHistoryEvents;
+    public string BattlesTabLabel => $"Battles ({_allBattles.Count})";
+    public string EventsTabLabel => $"Events ({_allEvents.Count})";
+
     public string HistorySearchText
     {
         get => _historySearchText;
@@ -459,12 +518,15 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
     }
 
     public bool IsHistoryEmpty => FilteredBattles.Count == 0;
+    public bool IsEventsEmpty => FilteredEvents.Count == 0;
     public string HistoryTotalBattles { get => _historyTotalBattles; private set => SetProperty(ref _historyTotalBattles, value); }
     public string HistoryTotalGold { get => _historyTotalGold; private set => SetProperty(ref _historyTotalGold, value); }
     public string HistoryTotalElixir { get => _historyTotalElixir; private set => SetProperty(ref _historyTotalElixir, value); }
     public string HistoryTotalDark { get => _historyTotalDark; private set => SetProperty(ref _historyTotalDark, value); }
+    public string HistoryEventsCountCaption { get => _historyEventsCountCaption; private set => SetProperty(ref _historyEventsCountCaption, value); }
     public string HistorySourceCaption { get => _historySourceCaption; private set => SetProperty(ref _historySourceCaption, value); }
     public string HistoryEmptyHint { get => _historyEmptyHint; private set => SetProperty(ref _historyEmptyHint, value); }
+    public string HistoryEventsEmptyHint { get => _historyEventsEmptyHint; private set => SetProperty(ref _historyEventsEmptyHint, value); }
 
     public bool HeroOnlyMode
     {
@@ -564,6 +626,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
 
     public string McpCommandSnippet => "python -m farmbot mcp";
     public string CopyMcpButtonText { get => _copyMcpButtonText; private set => SetProperty(ref _copyMcpButtonText, value); }
+    public string CopyTomlButtonText { get => _copyTomlButtonText; private set => SetProperty(ref _copyTomlButtonText, value); }
 
     public bool FrameWatcherEnabled
     {
@@ -732,6 +795,46 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
         UpgradePriorities.Add(CreatePriority(4, "town_hall", "Town Hall", "Gold", "#FBBF24", false));
         UpgradePriorities.Add(CreatePriority(5, "building", "Buildings", "Gold / Elixir", "#38BDF8", false));
         UpgradePriorities.Add(CreatePriority(6, "wall", "Walls", "Excess Gold / Elixir", "#34D399", false));
+        foreach (var item in UpgradePriorities)
+            item.TotalCount = UpgradePriorities.Count;
+    }
+
+    private void ResetHeroOnlyDefaults()
+    {
+        var defaultOrder = new[] { "hero", "pet", "lab", "town_hall", "building", "wall" };
+        var enabledKeys = new HashSet<string>(StringComparer.Ordinal) { "hero", "pet", "lab" };
+
+        _suppressToggleEvents = true;
+        try
+        {
+            _heroOnlyMode = true;
+            OnPropertyChanged(nameof(HeroOnlyMode));
+            OnPropertyChanged(nameof(HeroOnlyModeBadge));
+            OnPropertyChanged(nameof(HeroHoldStatusText));
+
+            foreach (var toggle in UpgradeToggles)
+                toggle.IsEnabled = enabledKeys.Contains(toggle.Key);
+
+            var sorted = UpgradePriorities
+                .OrderBy(p => Array.IndexOf(defaultOrder, p.Key))
+                .ToList();
+            for (var i = 0; i < sorted.Count; i++)
+            {
+                var currentIdx = UpgradePriorities.IndexOf(sorted[i]);
+                if (currentIdx != i)
+                    UpgradePriorities.Move(currentIdx, i);
+                sorted[i].TotalCount = sorted.Count;
+                sorted[i].Rank = i + 1;
+                sorted[i].IsEnabled = enabledKeys.Contains(sorted[i].Key);
+            }
+        }
+        finally
+        {
+            _suppressToggleEvents = false;
+        }
+
+        OnPropertyChanged(nameof(PriorityOrderSummary));
+        RecordEvent("hero", "upgrades", "Reset to Hero-Only defaults (hero → pet → lab).");
     }
 
     private void ApplyHeroOnlyToToggles(bool heroOnly)
@@ -1246,29 +1349,70 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
 
     private void LoadHistory()
     {
-        var snapshot = _dataService.LoadHistorySnapshot();
+        var snapshot = _dataService.LoadHistorySnapshot(_selectedHistorySourceKey);
+
+        _suppressHistorySourceReload = true;
+        try
+        {
+            HistorySources.Clear();
+            foreach (var opt in snapshot.Sources)
+                HistorySources.Add(opt);
+
+            var matched = HistorySources.FirstOrDefault(o =>
+                string.Equals(o.Key, _selectedHistorySourceKey, StringComparison.OrdinalIgnoreCase))
+                ?? HistorySources.FirstOrDefault();
+            _selectedHistorySource = matched;
+            _selectedHistorySourceKey = matched?.Key ?? "all";
+            OnPropertyChanged(nameof(SelectedHistorySource));
+        }
+        finally
+        {
+            _suppressHistorySourceReload = false;
+        }
+
         _allBattles.Clear();
         _allBattles.AddRange(snapshot.Battles);
+        _allEvents.Clear();
+        _allEvents.AddRange(snapshot.Events);
+
+        if (!_historyModeInitialized)
+        {
+            _historyModeInitialized = true;
+            _showHistoryEvents = snapshot.TotalBattles == 0 && snapshot.TotalEvents > 0;
+            OnPropertyChanged(nameof(ShowHistoryEvents));
+            OnPropertyChanged(nameof(ShowHistoryBattles));
+        }
 
         HistorySourceCaption = snapshot.SourceLabel;
         HistoryEmptyHint = snapshot.EmptyHint;
+        HistoryEventsCountCaption = $"{snapshot.TotalEvents:N0} events logged";
+        HistoryEventsEmptyHint = snapshot.DbFound
+            ? "No events matching the current filter."
+            : snapshot.EmptyHint;
+
         DbConnectionLine = snapshot.DbFound
-            ? $"history.db: connected ({snapshot.TotalBattles} battles)"
-            : "history.db: not found (demo gauges)";
+            ? snapshot.TotalBattles > 0
+                ? $"history.db: {snapshot.TotalBattles} battles • {snapshot.TotalEvents} events"
+                : $"history.db: {snapshot.SourceCount} DBs • {snapshot.TotalEvents} events"
+            : "history.db: not found";
 
         _sessionGold = snapshot.TotalGold;
         _sessionElixir = snapshot.TotalElixir;
         _sessionDark = snapshot.TotalDark;
-        _goldFraction = snapshot.TotalGold > 0 ? Math.Clamp(snapshot.TotalGold / 12_000_000.0, 0.14, 0.96) : 0.12;
-        _elixirFraction = snapshot.TotalElixir > 0 ? Math.Clamp(snapshot.TotalElixir / 12_000_000.0, 0.14, 0.96) : 0.12;
-        _darkFraction = snapshot.TotalDark > 0 ? Math.Clamp(snapshot.TotalDark / 180_000.0, 0.14, 0.96) : 0.12;
+        _goldFraction = snapshot.TotalGold > 0 ? Math.Clamp(snapshot.TotalGold / 12_000_000.0, 0.04, 1.0) : 0.0;
+        _elixirFraction = snapshot.TotalElixir > 0 ? Math.Clamp(snapshot.TotalElixir / 12_000_000.0, 0.04, 1.0) : 0.0;
+        _darkFraction = snapshot.TotalDark > 0 ? Math.Clamp(snapshot.TotalDark / 180_000.0, 0.04, 1.0) : 0.0;
 
         LootSourceCaption = snapshot.DbFound
-            ? $"Aggregated from {snapshot.TotalBattles} battle(s) in history.db"
+            ? snapshot.TotalBattles > 0
+                ? $"Aggregated from {snapshot.TotalBattles} battle(s) • {snapshot.SourceCount} DBs"
+                : $"Read-only across {snapshot.SourceCount} DBs ({snapshot.TotalEvents} events • 0 battles)"
             : "Standby — drop history.db in workspace root to show live totals";
 
         TotalBattlesText = snapshot.TotalBattles.ToString("N0");
-        TotalStarsHint = $"{snapshot.TotalStars:N0} total stars";
+        TotalStarsHint = snapshot.TotalBattles > 0
+            ? $"{snapshot.TotalStars:N0} total stars"
+            : $"{snapshot.TotalEvents:N0} events logged";
         AvgDarkText = snapshot.TotalBattles > 0
             ? FarmCardViewModel.FormatCompact((int)(snapshot.TotalDark / Math.Max(1, snapshot.TotalBattles)))
             : "0";
@@ -1276,13 +1420,22 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
         if (snapshot.Battles.Count > 0)
         {
             var latest = snapshot.Battles[0];
+            LastAttackLabel = "LAST ATTACK";
             LastAttackSummary = $"{latest.Farm} ({latest.Account}) • {latest.StarsDisplay} • {latest.DamageDisplay}";
             LastAttackLoot = $"{FarmCardViewModel.FormatCompact((int)Math.Min(int.MaxValue, latest.Gold))} G  /  " +
                              $"{FarmCardViewModel.FormatCompact((int)Math.Min(int.MaxValue, latest.Elixir))} E  /  " +
                              $"{FarmCardViewModel.FormatCompact((int)Math.Min(int.MaxValue, latest.Dark))} D";
         }
+        else if (snapshot.Events.Count > 0)
+        {
+            var latestEv = snapshot.Events[0];
+            LastAttackLabel = "LATEST EVENT";
+            LastAttackSummary = $"{latestEv.Farm} • {latestEv.Message}";
+            LastAttackLoot = latestEv.TimeDisplay;
+        }
         else
         {
+            LastAttackLabel = "LAST ATTACK";
             LastAttackSummary = "No attacks recorded yet";
             LastAttackLoot = "—";
         }
@@ -1292,6 +1445,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
         HistoryTotalElixir = FarmCardViewModel.FormatLootCompact(snapshot.TotalElixir);
         HistoryTotalDark = FarmCardViewModel.FormatLootCompact(snapshot.TotalDark);
 
+        OnPropertyChanged(nameof(BattlesTabLabel));
+        OnPropertyChanged(nameof(EventsTabLabel));
         OnPropertyChanged(nameof(GoldGaugeText));
         OnPropertyChanged(nameof(ElixirGaugeText));
         OnPropertyChanged(nameof(DarkGaugeText));
@@ -1307,14 +1462,24 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
 
     private void ApplyHistoryFilter()
     {
-        FilteredBattles.Clear();
         var query = (HistorySearchText ?? string.Empty).Trim().ToLowerInvariant();
+
+        FilteredBattles.Clear();
         foreach (var row in _allBattles)
         {
             if (string.IsNullOrEmpty(query) || row.SearchBlob.Contains(query, StringComparison.Ordinal))
                 FilteredBattles.Add(row);
         }
+
+        FilteredEvents.Clear();
+        foreach (var ev in _allEvents)
+        {
+            if (string.IsNullOrEmpty(query) || ev.SearchBlob.Contains(query, StringComparison.Ordinal))
+                FilteredEvents.Add(ev);
+        }
+
         OnPropertyChanged(nameof(IsHistoryEmpty));
+        OnPropertyChanged(nameof(IsEventsEmpty));
     }
 
     private void LoadEnvironmentStatus()
@@ -1369,6 +1534,28 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
         {
             if (!_disposed)
                 RecordEvent("error", "mcp", $"Clipboard copy failed: {ex.GetType().Name}");
+        }
+    }
+
+    private async Task CopyUpgradeOrderTomlAsync()
+    {
+        try
+        {
+            var snippet = $"[upgrade]\nhero_only = {(HeroOnlyMode ? "true" : "false")}\n{PriorityOrderSummary}";
+            if (CopyToClipboardHandler is not null)
+            {
+                await CopyToClipboardHandler(snippet);
+                CopyTomlButtonText = "Copied!";
+                RecordEvent("ok", "upgrades", $"Copied TOML preview: {PriorityOrderSummary}");
+                await Task.Delay(1600);
+                if (!_disposed)
+                    CopyTomlButtonText = "Copy TOML";
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_disposed)
+                RecordEvent("error", "upgrades", $"Clipboard copy failed: {ex.GetType().Name}");
         }
     }
 

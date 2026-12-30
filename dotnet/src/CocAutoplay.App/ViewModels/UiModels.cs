@@ -122,6 +122,12 @@ public sealed class FarmCardViewModel : ViewModelBase
 
 public sealed class EventLogItemViewModel
 {
+    private static readonly IBrush ErrorColor = new SolidColorBrush(Color.Parse("#FB7185"));
+    private static readonly IBrush HeroColor = new SolidColorBrush(Color.Parse("#A78BFA"));
+    private static readonly IBrush LootColor = new SolidColorBrush(Color.Parse("#FBBF24"));
+    private static readonly IBrush OkColor = new SolidColorBrush(Color.Parse("#34D399"));
+    private static readonly IBrush InfoColor = new SolidColorBrush(Color.Parse("#38BDF8"));
+
     public required string Timestamp { get; init; }
     public required string Kind { get; init; }
     public required string Farm { get; init; }
@@ -129,11 +135,78 @@ public sealed class EventLogItemViewModel
 
     public IBrush KindColor => Kind.ToLowerInvariant() switch
     {
-        "error" or "problem" => new SolidColorBrush(Color.Parse("#FB7185")),
-        "upgrade" or "hero" => new SolidColorBrush(Color.Parse("#A78BFA")),
-        "loot" or "battle" or "attack" => new SolidColorBrush(Color.Parse("#FBBF24")),
-        "ok" or "ready" or "preset" => new SolidColorBrush(Color.Parse("#34D399")),
-        _ => new SolidColorBrush(Color.Parse("#38BDF8"))
+        "error" or "problem" or "warn" => ErrorColor,
+        "upgrade" or "hero" => HeroColor,
+        "loot" or "battle" or "attack" => LootColor,
+        "ok" or "ready" or "preset" => OkColor,
+        _ => InfoColor
+    };
+}
+
+public sealed class HistorySourceOptionViewModel
+{
+    public required string Key { get; init; }
+    public required string Label { get; init; }
+
+    public override string ToString() => Label;
+}
+
+public sealed class EventRowViewModel
+{
+    private static readonly IBrush AttackBg = new SolidColorBrush(Color.Parse("#2234D399"));
+    private static readonly IBrush AttackBorder = new SolidColorBrush(Color.Parse("#5534D399"));
+    private static readonly IBrush AttackFg = new SolidColorBrush(Color.Parse("#6EE7B7"));
+    private static readonly IBrush ErrorBg = new SolidColorBrush(Color.Parse("#22FB7185"));
+    private static readonly IBrush ErrorBorder = new SolidColorBrush(Color.Parse("#55FB7185"));
+    private static readonly IBrush ErrorFg = new SolidColorBrush(Color.Parse("#FDA4AF"));
+    private static readonly IBrush HeroBg = new SolidColorBrush(Color.Parse("#22A78BFA"));
+    private static readonly IBrush HeroBorder = new SolidColorBrush(Color.Parse("#55A78BFA"));
+    private static readonly IBrush HeroFg = new SolidColorBrush(Color.Parse("#C4B5FD"));
+    private static readonly IBrush InfoBg = new SolidColorBrush(Color.Parse("#2238BDF8"));
+    private static readonly IBrush InfoBorder = new SolidColorBrush(Color.Parse("#5538BDF8"));
+    private static readonly IBrush InfoFg = new SolidColorBrush(Color.Parse("#7DD3FC"));
+
+    public required string TimeDisplay { get; init; }
+    public required string SourceLabel { get; init; }
+    public required string Farm { get; init; }
+    public required string Kind { get; init; }
+    public required string Screen { get; init; }
+    public required string Message { get; init; }
+
+    public string KindDisplay => string.IsNullOrWhiteSpace(Kind) ? "EVENT" : Kind.ToUpperInvariant();
+    public string ScreenDisplay => string.IsNullOrWhiteSpace(Screen) ? "—" : Screen;
+    public string SearchBlob => $"{SourceLabel} {Farm} {Kind} {Screen} {Message}".ToLowerInvariant();
+
+    private string KindCategory => Kind.ToLowerInvariant() switch
+    {
+        var k when k.Contains("error") || k.Contains("fail") || k.Contains("problem") || k.Contains("warn") => "error",
+        var k when k.Contains("attack") || k.Contains("battle") || k.Contains("loot") || k.Contains("ok") => "attack",
+        var k when k.Contains("upgrade") || k.Contains("hero") || k.Contains("pass") => "hero",
+        _ => "info"
+    };
+
+    public IBrush KindBackground => KindCategory switch
+    {
+        "error" => ErrorBg,
+        "attack" => AttackBg,
+        "hero" => HeroBg,
+        _ => InfoBg
+    };
+
+    public IBrush KindBorder => KindCategory switch
+    {
+        "error" => ErrorBorder,
+        "attack" => AttackBorder,
+        "hero" => HeroBorder,
+        _ => InfoBorder
+    };
+
+    public IBrush KindForeground => KindCategory switch
+    {
+        "error" => ErrorFg,
+        "attack" => AttackFg,
+        "hero" => HeroFg,
+        _ => InfoFg
     };
 }
 
@@ -198,8 +271,19 @@ public sealed class UpgradePriorityItemViewModel : ViewModelBase
     public int Rank
     {
         get => _rank;
-        set => SetProperty(ref _rank, value);
+        set
+        {
+            if (SetProperty(ref _rank, value))
+            {
+                OnPropertyChanged(nameof(CanMoveUp));
+                OnPropertyChanged(nameof(CanMoveDown));
+            }
+        }
     }
+
+    public int TotalCount { get; set; } = 6;
+    public bool CanMoveUp => Rank > 1;
+    public bool CanMoveDown => Rank < TotalCount;
 
     public bool IsEnabled
     {

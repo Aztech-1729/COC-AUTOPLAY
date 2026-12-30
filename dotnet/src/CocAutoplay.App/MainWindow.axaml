@@ -24,7 +24,7 @@
               Background="{StaticResource HeaderBarBrush}"
               BorderBrush="{StaticResource GlassBorderBrush}"
               BorderThickness="0,0,0,1"
-              Padding="22,12">
+              Padding="22,10">
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
           <!-- Brand Logo + Title + Framework Pill -->
           <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
@@ -93,31 +93,36 @@
       </Border>
 
       <!-- Row 1: Top Glass Navigation Dock -->
-      <Border Grid.Row="1" Margin="22,16,22,8" HorizontalAlignment="Center" Classes="glass-dock">
+      <Border Grid.Row="1" Margin="22,10,22,4" HorizontalAlignment="Center" Classes="glass-dock">
         <StackPanel Orientation="Horizontal" Spacing="4">
           <Button Classes="nav-tab"
                   Classes.active="{Binding IsDashboardActive}"
                   Content="Dashboard"
+                  ToolTip.Tip="Dashboard (Ctrl+1)"
                   Command="{Binding NavigateCommand}"
                   CommandParameter="Dashboard" />
           <Button Classes="nav-tab"
                   Classes.active="{Binding IsFarmsActive}"
                   Content="Farms"
+                  ToolTip.Tip="Farms (Ctrl+2)"
                   Command="{Binding NavigateCommand}"
                   CommandParameter="Farms" />
           <Button Classes="nav-tab"
                   Classes.active="{Binding IsHistoryActive}"
                   Content="History"
+                  ToolTip.Tip="History (Ctrl+3)"
                   Command="{Binding NavigateCommand}"
                   CommandParameter="History" />
           <Button Classes="nav-tab"
                   Classes.active="{Binding IsUpgradesActive}"
                   Content="Upgrades"
+                  ToolTip.Tip="Upgrades (Ctrl+4)"
                   Command="{Binding NavigateCommand}"
                   CommandParameter="Upgrades" />
           <Button Classes="nav-tab"
                   Classes.active="{Binding IsSettingsActive}"
                   Content="Settings"
+                  ToolTip.Tip="Settings (Ctrl+5)"
                   Command="{Binding NavigateCommand}"
                   CommandParameter="Settings" />
         </StackPanel>
@@ -127,7 +132,7 @@
       <ScrollViewer Grid.Row="2"
                     VerticalScrollBarVisibility="Auto"
                     HorizontalScrollBarVisibility="Disabled"
-                    Padding="28,12,28,28">
+                    Padding="24,8,24,14">
         <Panel MaxWidth="1220" HorizontalAlignment="Stretch">
           <views:DashboardView IsVisible="{Binding IsDashboardActive}" />
           <views:FarmsView IsVisible="{Binding IsFarmsActive}" />

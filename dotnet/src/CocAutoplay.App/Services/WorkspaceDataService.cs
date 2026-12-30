@@ -4,22 +4,29 @@ using CocAutoplay.App.ViewModels;
 using CocAutoplay.Core;
 using CocAutoplay.Engine;
 using CocAutoplay.Vision;
+using Microsoft.Data.Sqlite;
 using OpenCvSharp;
 
 namespace CocAutoplay.App.Services;
 
 public sealed record FarmLoadResult(IReadOnlyList<FarmCardViewModel> Cards, string SourceLabel);
 
+public sealed record HistorySourceEntry(string Key, string Label, string ShortLabel, string DbPath);
+
 public sealed record HistorySnapshot(
     bool DbFound,
     string SourceLabel,
     string EmptyHint,
+    int SourceCount,
     int TotalBattles,
+    int TotalEvents,
     int TotalStars,
     long TotalGold,
     long TotalElixir,
     long TotalDark,
-    IReadOnlyList<BattleRowViewModel> Battles);
+    IReadOnlyList<BattleRowViewModel> Battles,
+    IReadOnlyList<EventRowViewModel> Events,
+    IReadOnlyList<HistorySourceOptionViewModel> Sources);
 
 public sealed record RuntimeStatusInfo(
     bool DirectMlAvailable,
@@ -533,69 +540,241 @@ public sealed class WorkspaceDataService : IDisposable, IAsyncDisposable
         return sorted[lower] + ((sorted[upper] - sorted[lower]) * weight);
     }
 
-    public HistorySnapshot LoadHistorySnapshot()
+    public HistorySnapshot LoadHistorySnapshot() => LoadHistorySnapshot("all");
+
+    public HistorySnapshot LoadHistorySnapshot(string sourceKey)
     {
         if (_workspaceRoot is null)
         {
             return EmptySnapshot("Workspace root not detected", "Run from the repository root to load history.db.");
         }
 
-        var dbPath = Path.Combine(_workspaceRoot, "history.db");
-        if (!File.Exists(dbPath))
+        var entries = DiscoverHistorySources(_workspaceRoot);
+        var options = new List<HistorySourceOptionViewModel>
         {
-            return EmptySnapshot("No history.db present", $"Expected at {dbPath} — DB is never auto-created by this preview.");
+            new() { Key = "all", Label = entries.Count > 0 ? $"All Sources ({entries.Count} DBs)" : "All Sources" }
+        };
+        foreach (var entry in entries)
+            options.Add(new HistorySourceOptionViewModel { Key = entry.Key, Label = entry.Label });
+
+        if (entries.Count == 0)
+        {
+            return EmptySnapshot(
+                "No history.db present",
+                $"Expected history.db under {_workspaceRoot} — DB is never auto-created by this preview.",
+                options);
         }
 
-        try
-        {
-            // Only opens an existing history.db file; never creates a stray DB in the repo root.
-            using var store = new HistoryStore(dbPath, rollingLen: 0);
-            var summary = store.Summary();
-            var records = store.RecallBattles(limit: 200);
+        var selectedKey = string.IsNullOrWhiteSpace(sourceKey) ? "all" : sourceKey;
+        var targets = string.Equals(selectedKey, "all", StringComparison.OrdinalIgnoreCase)
+            ? entries
+            : entries.Where(e => string.Equals(e.Key, selectedKey, StringComparison.OrdinalIgnoreCase)).ToList();
 
-            var rows = records.Select(r =>
+        if (targets.Count == 0)
+            targets = entries;
+
+        var totalBattles = 0;
+        var totalEvents = 0;
+        var totalStars = 0;
+        long totalGold = 0;
+        long totalElixir = 0;
+        long totalDark = 0;
+        var battlesWithTs = new List<(double Ts, BattleRowViewModel Row)>();
+        var eventsWithTs = new List<(double Ts, EventRowViewModel Row)>();
+        var readableCount = 0;
+
+        foreach (var target in targets)
+        {
+            try
             {
-                var dt = SafeFromUnix(r.Ts);
-                var starsText = r.Stars.HasValue ? $"{r.Stars.Value}★" : "—";
-                var dmgText = r.Damage.HasValue ? $"{r.Damage.Value:0}%" : "—";
-                var durText = r.DurationS.HasValue ? $"{r.DurationS.Value:0}s" : "—";
-                var resultText = string.IsNullOrWhiteSpace(r.Result)
-                    ? (string.IsNullOrWhiteSpace(r.Notes) ? "Recorded" : r.Notes)
-                    : (string.IsNullOrWhiteSpace(r.Notes) ? r.Result : $"{r.Result} — {r.Notes}");
-
-                return new BattleRowViewModel
+                // Strictly read-only: never creates sidecars, never writes WAL headers, never locks running bots.
+                var connStr = new SqliteConnectionStringBuilder
                 {
-                    TimeDisplay = dt,
-                    Farm = string.IsNullOrWhiteSpace(r.Farm) ? "default" : r.Farm,
-                    Account = string.IsNullOrWhiteSpace(r.Account) ? "—" : r.Account,
-                    Gold = r.Gold,
-                    Elixir = r.Elixir,
-                    Dark = r.Dark,
-                    StarsDisplay = starsText,
-                    DamageDisplay = dmgText,
-                    DurationDisplay = durText,
-                    Result = resultText,
-                    Notes = r.Notes
-                };
-            }).ToList();
+                    DataSource = target.DbPath,
+                    Mode = SqliteOpenMode.ReadOnly,
+                    Pooling = false
+                }.ToString();
 
-            var totalStars = records.Sum(r => r.Stars ?? 0);
+                using var conn = new SqliteConnection(connStr);
+                conn.Open();
 
-            return new HistorySnapshot(
-                DbFound: true,
-                SourceLabel: "Live history.db (WAL)",
-                EmptyHint: "history.db exists but has no battles matching the filter.",
-                TotalBattles: summary.Battles,
-                TotalStars: totalStars,
-                TotalGold: summary.Gold,
-                TotalElixir: summary.Elixir,
-                TotalDark: summary.Dark,
-                Battles: rows);
+                var hasBattles = TableExists(conn, "battles");
+                var hasEvents = TableExists(conn, "events");
+                readableCount++;
+
+                if (hasBattles)
+                {
+                    using (var sumCmd = conn.CreateCommand())
+                    {
+                        sumCmd.CommandText = "SELECT COUNT(*), COALESCE(SUM(gold),0), COALESCE(SUM(elixir),0), COALESCE(SUM(dark),0), COALESCE(SUM(stars),0) FROM battles;";
+                        using var reader = sumCmd.ExecuteReader();
+                        if (reader.Read())
+                        {
+                            totalBattles += reader.GetInt32(0);
+                            totalGold += reader.GetInt64(1);
+                            totalElixir += reader.GetInt64(2);
+                            totalDark += reader.GetInt64(3);
+                            totalStars += reader.GetInt32(4);
+                        }
+                    }
+
+                    using (var rowCmd = conn.CreateCommand())
+                    {
+                        rowCmd.CommandText =
+                            "SELECT ts, farm, account, gold, elixir, dark, stars, damage, duration_s, result, notes " +
+                            "FROM battles ORDER BY ts DESC, id DESC LIMIT 200;";
+                        using var reader = rowCmd.ExecuteReader();
+                        while (reader.Read())
+                        {
+                            var ts = reader.IsDBNull(0) ? 0.0 : reader.GetDouble(0);
+                            var farm = reader.IsDBNull(1) ? string.Empty : reader.GetString(1);
+                            var account = reader.IsDBNull(2) ? string.Empty : reader.GetString(2);
+                            var gold = reader.IsDBNull(3) ? 0L : reader.GetInt64(3);
+                            var elixir = reader.IsDBNull(4) ? 0L : reader.GetInt64(4);
+                            var dark = reader.IsDBNull(5) ? 0L : reader.GetInt64(5);
+                            int? stars = reader.IsDBNull(6) ? null : reader.GetInt32(6);
+                            double? dmg = reader.IsDBNull(7) ? null : reader.GetDouble(7);
+                            double? dur = reader.IsDBNull(8) ? null : reader.GetDouble(8);
+                            var result = reader.IsDBNull(9) ? string.Empty : reader.GetString(9);
+                            var notes = reader.IsDBNull(10) ? string.Empty : reader.GetString(10);
+
+                            var resultText = string.IsNullOrWhiteSpace(result)
+                                ? (string.IsNullOrWhiteSpace(notes) ? "Recorded" : notes)
+                                : (string.IsNullOrWhiteSpace(notes) ? result : $"{result} — {notes}");
+
+                            battlesWithTs.Add((ts, new BattleRowViewModel
+                            {
+                                TimeDisplay = SafeFromUnix(ts),
+                                Farm = string.IsNullOrWhiteSpace(farm) ? target.ShortLabel : farm,
+                                Account = string.IsNullOrWhiteSpace(account) ? "—" : account,
+                                Gold = gold,
+                                Elixir = elixir,
+                                Dark = dark,
+                                StarsDisplay = stars.HasValue ? $"{stars.Value}★" : "—",
+                                DamageDisplay = dmg.HasValue ? $"{dmg.Value:0}%" : "—",
+                                DurationDisplay = dur.HasValue ? $"{dur.Value:0}s" : "—",
+                                Result = resultText,
+                                Notes = notes
+                            }));
+                        }
+                    }
+                }
+
+                if (hasEvents)
+                {
+                    using (var cntCmd = conn.CreateCommand())
+                    {
+                        cntCmd.CommandText = "SELECT COUNT(*) FROM events;";
+                        var raw = cntCmd.ExecuteScalar();
+                        if (raw is long l)
+                            totalEvents += (int)Math.Min(int.MaxValue, l);
+                    }
+
+                    using (var evCmd = conn.CreateCommand())
+                    {
+                        evCmd.CommandText =
+                            "SELECT ts, farm, kind, screen, message FROM events ORDER BY ts DESC, id DESC LIMIT 200;";
+                        using var reader = evCmd.ExecuteReader();
+                        while (reader.Read())
+                        {
+                            var ts = reader.IsDBNull(0) ? 0.0 : reader.GetDouble(0);
+                            var farm = reader.IsDBNull(1) ? string.Empty : reader.GetString(1);
+                            var kind = reader.IsDBNull(2) ? "event" : reader.GetString(2);
+                            var screen = reader.IsDBNull(3) ? string.Empty : reader.GetString(3);
+                            var message = reader.IsDBNull(4) ? string.Empty : reader.GetString(4);
+
+                            eventsWithTs.Add((ts, new EventRowViewModel
+                            {
+                                TimeDisplay = SafeFromUnix(ts),
+                                SourceLabel = target.ShortLabel,
+                                Farm = string.IsNullOrWhiteSpace(farm) ? target.ShortLabel : $"Farm {farm}",
+                                Kind = kind,
+                                Screen = screen,
+                                Message = message
+                            }));
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Skip locked or unreadable DB gracefully so other sources still display.
+            }
         }
-        catch (Exception ex)
+
+        if (readableCount == 0)
         {
-            return EmptySnapshot("history.db read error", $"Could not read history.db safely ({ex.GetType().Name}).");
+            return EmptySnapshot(
+                "history.db read error",
+                "Could not open discovered history.db files in read-only mode.",
+                options);
         }
+
+        var sortedBattles = battlesWithTs.OrderByDescending(static x => x.Ts).Take(250).Select(static x => x.Row).ToList();
+        var sortedEvents = eventsWithTs.OrderByDescending(static x => x.Ts).Take(250).Select(static x => x.Row).ToList();
+
+        var sourceCaption = targets.Count == 1
+            ? $"{targets[0].Label} (read-only)"
+            : $"All {readableCount} DBs (read-only)";
+
+        var emptyHint = totalBattles == 0 && totalEvents > 0
+            ? $"No battle rows in this selection yet — switch to Events ({totalEvents}) to inspect live attack_done logs."
+            : "Selected history.db has no rows matching the current filter.";
+
+        return new HistorySnapshot(
+            DbFound: true,
+            SourceLabel: sourceCaption,
+            EmptyHint: emptyHint,
+            SourceCount: readableCount,
+            TotalBattles: totalBattles,
+            TotalEvents: totalEvents,
+            TotalStars: totalStars,
+            TotalGold: totalGold,
+            TotalElixir: totalElixir,
+            TotalDark: totalDark,
+            Battles: sortedBattles,
+            Events: sortedEvents,
+            Sources: options);
+    }
+
+    private static List<HistorySourceEntry> DiscoverHistorySources(string workspaceRoot)
+    {
+        var list = new List<HistorySourceEntry>();
+        var rootDb = Path.Combine(workspaceRoot, "history.db");
+        if (File.Exists(rootDb))
+            list.Add(new HistorySourceEntry("root", "Root (history.db)", "root", rootDb));
+
+        var instancesDir = Path.Combine(workspaceRoot, "instances");
+        if (Directory.Exists(instancesDir))
+        {
+            var instDirs = Directory.GetDirectories(instancesDir)
+                .Select(d => new { Path = d, Name = Path.GetFileName(d) })
+                .OrderBy(x => int.TryParse(x.Name, out var n) ? n : int.MaxValue)
+                .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var dir in instDirs)
+            {
+                var dbPath = Path.Combine(dir.Path, "history.db");
+                if (File.Exists(dbPath))
+                {
+                    list.Add(new HistorySourceEntry(
+                        $"inst:{dir.Name}",
+                        $"Farm {dir.Name} (instances/{dir.Name})",
+                        $"Farm {dir.Name}",
+                        dbPath));
+                }
+            }
+        }
+
+        return list;
+    }
+
+    private static bool TableExists(SqliteConnection conn, string tableName)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name=$name LIMIT 1;";
+        cmd.Parameters.AddWithValue("$name", tableName);
+        return cmd.ExecuteScalar() is not null;
     }
 
     public void AppendEvent(string kind, string farm, string message)
@@ -745,16 +924,23 @@ public sealed class WorkspaceDataService : IDisposable, IAsyncDisposable
         }
     ];
 
-    private static HistorySnapshot EmptySnapshot(string sourceLabel, string hint) => new(
+    private static HistorySnapshot EmptySnapshot(
+        string sourceLabel,
+        string hint,
+        IReadOnlyList<HistorySourceOptionViewModel>? sources = null) => new(
         DbFound: false,
         SourceLabel: sourceLabel,
         EmptyHint: hint,
+        SourceCount: 0,
         TotalBattles: 0,
+        TotalEvents: 0,
         TotalStars: 0,
         TotalGold: 0,
         TotalElixir: 0,
         TotalDark: 0,
-        Battles: []);
+        Battles: [],
+        Events: [],
+        Sources: sources ?? [new HistorySourceOptionViewModel { Key = "all", Label = "All Sources" }]);
 
     private static string? FindWorkspaceRoot()
     {

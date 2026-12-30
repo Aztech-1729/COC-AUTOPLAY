@@ -86,16 +86,16 @@
       </StackPanel>
     </Border>
 
-    <!-- Farm Cards Grid -->
-    <ItemsControl ItemsSource="{Binding Farms}">
+    <!-- Farm Cards Grid (full-width 2-column edge-to-edge) -->
+    <ItemsControl ItemsSource="{Binding Farms}" Margin="-8,0,-8,0">
       <ItemsControl.ItemsPanel>
         <ItemsPanelTemplate>
-          <WrapPanel Orientation="Horizontal" />
+          <UniformGrid Columns="2" />
         </ItemsPanelTemplate>
       </ItemsControl.ItemsPanel>
       <ItemsControl.ItemTemplate>
         <DataTemplate x:DataType="vm:FarmCardViewModel">
-          <Border Classes="glass-card" Width="570" Margin="0,0,16,16">
+          <Border Classes="glass-card" Margin="8,0,8,16">
             <StackPanel Spacing="14">
               <!-- Card Header -->
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">

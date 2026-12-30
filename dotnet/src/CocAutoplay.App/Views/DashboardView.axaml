@@ -4,10 +4,10 @@
              xmlns:controls="using:CocAutoplay.App.Controls"
              x:Class="CocAutoplay.App.Views.DashboardView"
              x:DataType="vm:MainWindowViewModel">
-  <StackPanel Spacing="10">
+  <StackPanel Spacing="9">
     <!-- Page Heading -->
     <Grid ColumnDefinitions="*,Auto">
-      <StackPanel Spacing="2">
+      <StackPanel Spacing="1">
         <TextBlock Classes="page-title" Text="Dashboard" />
         <TextBlock Classes="page-subtitle" Text="Live village telemetry, radial loot gauges, strategy presets, and RollingContext event stream." />
       </StackPanel>
@@ -20,27 +20,27 @@
     </Grid>
 
     <!-- Status Hero Card -->
-    <Border Classes="glass-hero" Padding="18,11">
+    <Border Classes="glass-hero" Padding="18,10">
       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="18">
         <!-- Vertical Accent Bar -->
         <Border Width="4" CornerRadius="2" Background="{Binding StatusAccentBrush}" VerticalAlignment="Stretch" />
 
-        <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+        <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal" Spacing="10">
-            <TextBlock Text="{Binding HeroHeadline}" FontSize="20" FontWeight="Bold" Foreground="#F8FAFC" />
-            <Border Classes="pill" Background="{Binding StatusSoftBrush}" BorderBrush="{Binding StatusBorderBrush}">
-              <TextBlock Text="{Binding StatusBadgeText}" FontSize="11" FontWeight="Bold" Foreground="{Binding StatusAccentBrush}" />
+            <TextBlock Text="{Binding HeroHeadline}" FontSize="19" FontWeight="Bold" Foreground="#F8FAFC" />
+            <Border Classes="pill" Background="{Binding StatusSoftBrush}" BorderBrush="{Binding StatusBorderBrush}" Padding="10,2">
+              <TextBlock Text="{Binding StatusBadgeText}" FontSize="10.5" FontWeight="Bold" Foreground="{Binding StatusAccentBrush}" />
             </Border>
           </StackPanel>
-          <TextBlock Text="{Binding HeroDescription}" FontSize="13.5" Foreground="#CBD5E1" TextWrapping="Wrap" />
-          <WrapPanel Orientation="Horizontal" Margin="0,4,0,0">
-            <TextBlock Text="{Binding ActiveProfileLine}" FontSize="12" Foreground="#94A3B8" Margin="0,0,10,0" />
-            <TextBlock Text="•" FontSize="12" Foreground="#475569" Margin="0,0,10,0" />
-            <TextBlock Text="{Binding DbConnectionLine}" FontSize="12" Foreground="#34D399" Margin="0,0,10,0" />
-            <TextBlock Text="•" FontSize="12" Foreground="#475569" Margin="0,0,10,0" />
-            <TextBlock Text="{Binding FarmRunnerBadgeLine}" FontSize="12" Foreground="#C4B5FD" Margin="0,0,10,0" />
-            <TextBlock Text="•" FontSize="12" Foreground="#475569" Margin="0,0,10,0" />
-            <TextBlock Text="{Binding WatcherBadgeLine}" FontSize="12" Foreground="#38BDF8" />
+          <TextBlock Text="{Binding HeroDescription}" FontSize="12.5" Foreground="#CBD5E1" TextWrapping="Wrap" />
+          <WrapPanel Orientation="Horizontal" Margin="0,2,0,0">
+            <TextBlock Text="{Binding ActiveProfileLine}" FontSize="11.5" Foreground="#94A3B8" Margin="0,0,10,0" />
+            <TextBlock Text="•" FontSize="11.5" Foreground="#475569" Margin="0,0,10,0" />
+            <TextBlock Text="{Binding DbConnectionLine}" FontSize="11.5" Foreground="#34D399" Margin="0,0,10,0" />
+            <TextBlock Text="•" FontSize="11.5" Foreground="#475569" Margin="0,0,10,0" />
+            <TextBlock Text="{Binding FarmRunnerBadgeLine}" FontSize="11.5" Foreground="#C4B5FD" Margin="0,0,10,0" />
+            <TextBlock Text="•" FontSize="11.5" Foreground="#475569" Margin="0,0,10,0" />
+            <TextBlock Text="{Binding WatcherBadgeLine}" FontSize="11.5" Foreground="#38BDF8" />
           </WrapPanel>
         </StackPanel>
 
@@ -97,8 +97,8 @@
       </Border>
 
       <!-- Center Column: This Session Radial Loot Gauges + KPIs -->
-      <Border Grid.Column="1" Classes="glass-card" Padding="16,12">
-        <StackPanel Spacing="10">
+      <Border Grid.Column="1" Classes="glass-card" Padding="16,13">
+        <StackPanel Spacing="9">
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Spacing="2">
               <TextBlock Classes="card-title" Text="This Session Loot" />
@@ -153,7 +153,7 @@
               <StackPanel Spacing="4">
                 <TextBlock Classes="kpi-label" Text="AVG DARK / RAID" />
                 <TextBlock Classes="kpi-value" FontSize="22" Text="{Binding AvgDarkText}" Foreground="#7DD3FC" TextTrimming="CharacterEllipsis" />
-                <TextBlock Text="From history.db" FontSize="11.5" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="Read-only DBs" FontSize="11.5" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" />
               </StackPanel>
             </Border>
             <Border Grid.Column="2" Classes="glass-tile">
@@ -165,16 +165,16 @@
             </Border>
           </Grid>
 
-          <!-- Last Attack Strip -->
-          <Border Classes="glass-tile" Background="#80071220">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-              <Border Classes="pill" Background="#20FBBF24" BorderBrush="#44FBBF24" Padding="9,4">
-                <TextBlock Text="LAST ATTACK" FontSize="10" FontWeight="Bold" Foreground="#FCD34D" />
+          <!-- Last Attack / Latest Event Strip -->
+          <Border Classes="glass-tile" Background="#80071220" Padding="12,10">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+              <Border Classes="pill" Background="#20FBBF24" BorderBrush="#44FBBF24" Padding="9,3">
+                <TextBlock Text="{Binding LastAttackLabel}" FontSize="9.5" FontWeight="Bold" Foreground="#FCD34D" />
               </Border>
-              <TextBlock Grid.Column="1" Text="{Binding LastAttackSummary}" FontSize="13" Foreground="#E2E8F0"
+              <TextBlock Grid.Column="1" Text="{Binding LastAttackSummary}" FontSize="12.5" Foreground="#E2E8F0"
                          VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-              <TextBlock Grid.Column="2" Text="{Binding LastAttackLoot}" FontSize="12.5" FontWeight="SemiBold"
-                         Foreground="#7DD3FC" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="2" Text="{Binding LastAttackLoot}" FontSize="11.5" FontWeight="SemiBold"
+                         Foreground="#7DD3FC" FontFamily="Consolas, monospace" VerticalAlignment="Center" />
             </Grid>
           </Border>
         </StackPanel>
@@ -192,7 +192,7 @@
           </Grid>
 
           <Border Grid.Row="1" Background="{StaticResource GlassLogBrush}" BorderBrush="{StaticResource GlassBorderBrush}"
-                  BorderThickness="1" CornerRadius="14" Padding="10" MinHeight="170" MaxHeight="205">
+                  BorderThickness="1" CornerRadius="14" Padding="10" MinHeight="160" MaxHeight="240">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
               <ItemsControl ItemsSource="{Binding EventLog}">
                 <ItemsControl.ItemTemplate>
@@ -222,8 +222,8 @@
     </Grid>
 
     <!-- Full-Width One-Click Strategy Presets Bar (all 4 visible above the fold!) -->
-    <Border Classes="glass-card" Padding="14,10">
-      <StackPanel Spacing="7">
+    <Border Classes="glass-card" Padding="16,11">
+      <StackPanel Spacing="8">
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
             <TextBlock Classes="card-title" Text="One-Click Strategy Presets" />
@@ -232,7 +232,7 @@
           <TextBlock Grid.Column="1" Text="{Binding SelectedPresetTitle}" FontSize="11.5" FontWeight="SemiBold" Foreground="#7DD3FC" VerticalAlignment="Center" />
         </Grid>
 
-        <ItemsControl ItemsSource="{Binding StrategyPresets}">
+        <ItemsControl ItemsSource="{Binding StrategyPresets}" Margin="-5,0,-5,0">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
               <UniformGrid Columns="4" />
@@ -242,7 +242,7 @@
             <DataTemplate x:DataType="vm:StrategyPresetViewModel">
               <Button Classes="preset-btn"
                       Classes.selected="{Binding IsSelected}"
-                      Margin="0,0,10,0"
+                      Margin="5,0,5,0"
                       Padding="12,9"
                       Command="{Binding ApplyCommand}">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9">

@@ -66,11 +66,18 @@
 
       <!-- Priority Ordering Display -->
       <Border Grid.Column="1" Classes="glass-card">
-        <StackPanel Spacing="12">
-          <StackPanel Spacing="2">
-            <TextBlock Classes="card-title" Text="Priority Ordering" />
-            <TextBlock Text="Top first: higher ranks claim free builders and loot before lower ranks." FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
-          </StackPanel>
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <StackPanel Spacing="2">
+              <TextBlock Classes="card-title" Text="Priority Ordering" />
+              <TextBlock Text="Top first: higher ranks claim free builders first." FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
+            </StackPanel>
+            <Button Grid.Column="1"
+                    Classes="mini-btn"
+                    Content="Reset Hero-Only"
+                    VerticalAlignment="Top"
+                    Command="{Binding ResetHeroOnlyCommand}" />
+          </Grid>
 
           <ItemsControl ItemsSource="{Binding UpgradePriorities}">
             <ItemsControl.ItemTemplate>
@@ -88,9 +95,11 @@
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                       <Button Classes="mini-btn"
                               Content="↑"
+                              IsEnabled="{Binding CanMoveUp}"
                               Command="{Binding MoveUpCommand}" />
                       <Button Classes="mini-btn"
                               Content="↓"
+                              IsEnabled="{Binding CanMoveDown}"
                               Command="{Binding MoveDownCommand}" />
                     </StackPanel>
                   </Grid>
@@ -99,8 +108,17 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
-          <Border Classes="glass-tile" Background="#66071422" Padding="12,10">
-            <TextBlock Text="{Binding PriorityOrderSummary}" FontSize="12" Foreground="#7DD3FC" FontFamily="Consolas, monospace" TextWrapping="Wrap" />
+          <Border Classes="glass-tile" Background="#80071422" Padding="12,10">
+            <StackPanel Spacing="7">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Classes="kpi-label" Text="CONFIG PREVIEW (TOML)" VerticalAlignment="Center" />
+                <Button Grid.Column="1"
+                        Classes="mini-btn"
+                        Content="{Binding CopyTomlButtonText}"
+                        Command="{Binding CopyUpgradeOrderTomlCommand}" />
+              </Grid>
+              <SelectableTextBlock Text="{Binding PriorityOrderSummary}" FontSize="12" Foreground="#7DD3FC" FontFamily="Consolas, monospace" TextWrapping="Wrap" />
+            </StackPanel>
           </Border>
         </StackPanel>
       </Border>

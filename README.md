@@ -89,11 +89,15 @@ A clean 6-project native C# rewrite lives alongside Python under [`dotnet/`](dot
 - **Hardened Core (`CocAutoplay.Core`):** Prepared `_insertEventCmd` & `_insertBattleCmd`, atomic single-transaction WAL `RecordEventsBatch`, `PRAGMA cache_size=-8000` / `temp_store=MEMORY`, copy-on-write `FrameWatcher` subscribers, and zero-LINQ `BuildSharedContext` + `ArrayPool` bounded HTTP reads in `System2Advisor`.
 - **Lean Engine (`CocAutoplay.Engine`):** Zero-alloc `AttackTask.BuildPlan` + `ComputeEntryConfidence`, single-pass `PartitionCards`, adaptive battle poll pacing, defense-in-depth `fullNoSurrender`, and per-phase `RoundOutcome` timing telemetry in `VillageCycle`.
 
-| Dashboard (`Avalonia 11`) | Settings & GPU Benchmark |
+| Dashboard (`Avalonia 11`) | Farms & Read-Only LDPlayer Discovery |
 |---|---|
-| ![C# Avalonia Dashboard](readme/dotnet_dashboard.png) | ![C# Avalonia Settings](readme/dotnet_settings.png) |
+| ![C# Avalonia Dashboard](readme/dotnet_dashboard.png) | ![C# Avalonia Farms](readme/dotnet_farms.png) |
 
-![C# Avalonia Farms](readme/dotnet_farms.png)
+| Multi-DB History (`Events` + `Battles`) | Upgrades & TOML Priority Preview |
+|---|---|
+| ![C# Avalonia History](readme/dotnet_history.png) | ![C# Avalonia Upgrades](readme/dotnet_upgrades.png) |
+
+![C# Avalonia Settings](readme/dotnet_settings.png)
 
 ```powershell
 dotnet build dotnet\CocAutoplay.sln -c Release

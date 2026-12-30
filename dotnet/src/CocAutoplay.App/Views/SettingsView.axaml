@@ -3,85 +3,76 @@
              xmlns:vm="using:CocAutoplay.App.ViewModels"
              x:Class="CocAutoplay.App.Views.SettingsView"
              x:DataType="vm:MainWindowViewModel">
-  <StackPanel Spacing="18">
-    <StackPanel Spacing="4">
+  <StackPanel Spacing="12">
+    <StackPanel Spacing="2">
       <TextBlock Classes="page-title" Text="Settings" />
-      <TextBlock Classes="page-subtitle" Text="DirectML runtime status, System 2 VLM advisor health, MCP stdio command, and FrameWatcher controls." />
+      <TextBlock Classes="page-subtitle" Text="DirectML runtime status, System 2 VLM advisor health, stream backend, FrameWatcher guard, and MCP stdio command." />
     </StackPanel>
 
-    <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
-      <!-- DirectML GPU + Inference -->
-      <Border Grid.Column="0" Classes="glass-card">
-        <StackPanel Spacing="14">
+    <!-- Row 1: Vision & DirectML Runtime | System 2 VLM Advisor -->
+    <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+      <Border Grid.Column="0" Classes="glass-card" Padding="16,14">
+        <StackPanel Spacing="10">
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock Classes="card-title" Text="Vision &amp; DirectML Runtime" VerticalAlignment="Center" />
             <Border Grid.Column="1" Classes="pill" Background="{Binding DirectMlBadgeBg}" BorderBrush="{Binding DirectMlBadgeBorder}">
-              <TextBlock Text="{Binding DirectMlBadgeText}" FontSize="11" FontWeight="Bold" Foreground="{Binding DirectMlBadgeFg}" />
+              <TextBlock Text="{Binding DirectMlBadgeText}" FontSize="10.5" FontWeight="Bold" Foreground="{Binding DirectMlBadgeFg}" />
             </Border>
           </Grid>
 
-          <Border Classes="glass-tile">
-            <StackPanel Spacing="6">
-              <TextBlock Text="Execution Provider" FontSize="11.5" Foreground="#94A3B8" />
-              <TextBlock Text="Microsoft.ML.OnnxRuntime.DirectML (1.24.4)" FontSize="13.5" FontWeight="SemiBold" Foreground="#F1F5F9" />
-              <TextBlock Text="Automatic safe CPU fallback when DirectML adapter is unavailable." FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
+          <Border Classes="glass-tile" Padding="12,10">
+            <StackPanel Spacing="4">
+              <TextBlock Text="Execution Provider &amp; Schema" FontSize="11" Foreground="#94A3B8" />
+              <TextBlock Text="Microsoft.ML.OnnxRuntime.DirectML (1.24.4)" FontSize="13" FontWeight="SemiBold" Foreground="#F1F5F9" />
+              <TextBlock Text="{Binding VisionModelStatusLine}" FontSize="12" Foreground="#7DD3FC" TextWrapping="Wrap" />
             </StackPanel>
           </Border>
 
-          <Border Classes="glass-tile">
-            <StackPanel Spacing="6">
-              <TextBlock Text="Model &amp; Schema Status" FontSize="11.5" Foreground="#94A3B8" />
-              <TextBlock Text="{Binding VisionModelStatusLine}" FontSize="13" Foreground="#7DD3FC" TextWrapping="Wrap" />
-              <TextBlock Text="vision52.json class names parsed cleanly for CocAutoplay.Vision." FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
-            </StackPanel>
-          </Border>
-
-          <!-- Live DirectML ONNX Benchmark -->
-          <Border Classes="glass-tile" Background="#80071220">
-            <StackPanel Spacing="10">
+          <Border Classes="glass-tile" Background="#80071220" Padding="12,10">
+            <StackPanel Spacing="8">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                <StackPanel Spacing="3" VerticalAlignment="Center">
+                <StackPanel Spacing="2" VerticalAlignment="Center">
                   <WrapPanel Orientation="Horizontal">
                     <TextBlock Text="Inference Benchmark"
-                               FontSize="13.5"
+                               FontSize="13"
                                FontWeight="SemiBold"
                                Foreground="#F8FAFC"
                                VerticalAlignment="Center"
-                               Margin="0,0,8,2" />
+                               Margin="0,0,8,0" />
                     <Border Classes="pill"
                             Padding="8,2"
                             Background="{Binding BenchmarkBadgeBg}"
-                            BorderBrush="{Binding BenchmarkBadgeBorder}"
-                            Margin="0,0,0,2">
-                      <TextBlock Text="{Binding BenchmarkProviderBadgeText}" FontSize="10" FontWeight="Bold" Foreground="{Binding BenchmarkBadgeFg}" />
+                            BorderBrush="{Binding BenchmarkBadgeBorder}">
+                      <TextBlock Text="{Binding BenchmarkProviderBadgeText}" FontSize="9.5" FontWeight="Bold" Foreground="{Binding BenchmarkBadgeFg}" />
                     </Border>
                   </WrapPanel>
                   <TextBlock Text="v5_640.onnx warm-up + 5 frames" FontSize="11" Foreground="#94A3B8" />
                 </StackPanel>
                 <Button Grid.Column="1"
                         Classes="cta-primary"
+                        Padding="14,7"
                         Content="{Binding BenchmarkButtonText}"
                         IsEnabled="{Binding CanRunBenchmark}"
                         Command="{Binding RunBenchmarkCommand}" />
               </Grid>
 
               <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
-                <Border Grid.Column="0" Background="#99081525" BorderBrush="{StaticResource GlassBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="10,8">
-                  <StackPanel Spacing="2">
+                <Border Grid.Column="0" Background="#99081525" BorderBrush="{StaticResource GlassBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="10,7">
+                  <StackPanel Spacing="1">
                     <TextBlock Classes="kpi-label" Text="P50 LATENCY" />
-                    <TextBlock Text="{Binding BenchmarkP50Text}" FontSize="16" FontWeight="Bold" Foreground="#7DD3FC" FontFamily="Consolas, monospace" />
+                    <TextBlock Text="{Binding BenchmarkP50Text}" FontSize="15.5" FontWeight="Bold" Foreground="#7DD3FC" FontFamily="Consolas, monospace" />
                   </StackPanel>
                 </Border>
-                <Border Grid.Column="1" Background="#99081525" BorderBrush="{StaticResource GlassBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="10,8">
-                  <StackPanel Spacing="2">
+                <Border Grid.Column="1" Background="#99081525" BorderBrush="{StaticResource GlassBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="10,7">
+                  <StackPanel Spacing="1">
                     <TextBlock Classes="kpi-label" Text="P95 LATENCY" />
-                    <TextBlock Text="{Binding BenchmarkP95Text}" FontSize="16" FontWeight="Bold" Foreground="#C4B5FD" FontFamily="Consolas, monospace" />
+                    <TextBlock Text="{Binding BenchmarkP95Text}" FontSize="15.5" FontWeight="Bold" Foreground="#C4B5FD" FontFamily="Consolas, monospace" />
                   </StackPanel>
                 </Border>
-                <Border Grid.Column="2" Background="#99081525" BorderBrush="{StaticResource GlassBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="10,8">
-                  <StackPanel Spacing="2">
+                <Border Grid.Column="2" Background="#99081525" BorderBrush="{StaticResource GlassBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="10,7">
+                  <StackPanel Spacing="1">
                     <TextBlock Classes="kpi-label" Text="CLASSES" />
-                    <TextBlock Text="{Binding BenchmarkClassCountText}" FontSize="16" FontWeight="Bold" Foreground="#6EE7B7" FontFamily="Consolas, monospace" />
+                    <TextBlock Text="{Binding BenchmarkClassCountText}" FontSize="15.5" FontWeight="Bold" Foreground="#6EE7B7" FontFamily="Consolas, monospace" />
                   </StackPanel>
                 </Border>
               </Grid>
@@ -92,116 +83,136 @@
         </StackPanel>
       </Border>
 
-      <!-- System 2 VLM Advisor -->
-      <Border Grid.Column="1" Classes="glass-card">
-        <StackPanel Spacing="14">
+      <Border Grid.Column="1" Classes="glass-card" Padding="16,14">
+        <StackPanel Spacing="10">
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock Classes="card-title" Text="System 2 VLM Advisor" VerticalAlignment="Center" />
             <Border Grid.Column="1" Classes="pill" Background="{Binding VlmBadgeBg}" BorderBrush="{Binding VlmBadgeBorder}">
-              <TextBlock Text="{Binding VlmBadgeText}" FontSize="11" FontWeight="Bold" Foreground="{Binding VlmBadgeFg}" />
+              <TextBlock Text="{Binding VlmBadgeText}" FontSize="10.5" FontWeight="Bold" Foreground="{Binding VlmBadgeFg}" />
             </Border>
           </Grid>
 
-          <Border Classes="glass-tile">
-            <StackPanel Spacing="6">
-              <TextBlock Text="COCFARM_VLM_URL" FontSize="11.5" Foreground="#94A3B8" />
+          <Border Classes="glass-tile" Padding="12,10">
+            <StackPanel Spacing="4">
+              <TextBlock Text="COCFARM_VLM_URL" FontSize="11" Foreground="#94A3B8" />
               <TextBlock Text="{Binding VlmEndpointDisplay}" FontSize="13" FontFamily="Consolas, monospace" Foreground="#F1F5F9" TextWrapping="Wrap" />
-              <TextBlock Text="Secrets and COCFARM_VLM_API_KEY values are never displayed or logged. Auto-redirects disabled." FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
+              <TextBlock Text="Optional OpenAI-compatible advisor wakes only on unknown popups, OCR failures, stuck screens, or intruders."
+                         FontSize="11.5" Foreground="#94A3B8" TextWrapping="Wrap" />
             </StackPanel>
           </Border>
 
-          <Border Classes="glass-tile">
-            <StackPanel Spacing="6">
-              <TextBlock Text="Model &amp; Security Policy" FontSize="11.5" Foreground="#94A3B8" />
-              <TextBlock Text="{Binding VlmModelDisplay}" FontSize="13" Foreground="#CBD5E1" />
-              <TextBlock Text="{Binding VlmKeyPresenceDisplay}" FontSize="12" Foreground="#94A3B8" />
+          <Border Classes="glass-tile" Padding="12,10">
+            <StackPanel Spacing="5">
+              <TextBlock Text="Model &amp; Security Policy" FontSize="11" Foreground="#94A3B8" />
+              <TextBlock Text="{Binding VlmModelDisplay}" FontSize="13" FontWeight="SemiBold" Foreground="#CBD5E1" />
+              <TextBlock Text="{Binding VlmKeyPresenceDisplay}" FontSize="12" Foreground="#7DD3FC" />
+              <TextBlock Text="Secrets and COCFARM_VLM_API_KEY values are never displayed or logged. Auto-redirects disabled."
+                         FontSize="11.5" Foreground="#94A3B8" TextWrapping="Wrap" />
             </StackPanel>
           </Border>
 
-          <Border Classes="glass-tile" Background="#80071220">
-            <StackPanel Spacing="8">
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                <TextBlock Text="Frame Stream Backend" FontSize="13" FontWeight="SemiBold" Foreground="#F8FAFC" VerticalAlignment="Center" />
-                <Border Grid.Column="1" Classes="pill" Padding="8,2" Background="{Binding StreamProbeBadgeBg}" BorderBrush="{Binding StreamProbeBadgeBorder}">
-                  <TextBlock Text="{Binding StreamProbeBadgeText}" FontSize="10" FontWeight="Bold" Foreground="{Binding StreamProbeBadgeFg}" />
-                </Border>
-              </Grid>
-              <TextBlock Text="{Binding StreamProbeSummary}" FontSize="12.5" FontWeight="SemiBold" Foreground="{Binding StreamProbeSummaryFg}" TextWrapping="Wrap" />
-              <TextBlock Text="{Binding StreamProbeDetail}" FontSize="11.5" Foreground="#94A3B8" TextWrapping="Wrap" />
-              <Button Classes="mini-btn"
-                      HorizontalAlignment="Left"
-                      Content="Re-probe Stream"
-                      Command="{Binding ProbeStreamCommand}" />
+          <Border Classes="glass-tile" Background="#66071220" Padding="12,9">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Ellipse Width="7" Height="7" Fill="#34D399" VerticalAlignment="Center" />
+              <TextBlock Text="System 1 local ONNX handles 100% of live combat; System 2 stays off by default."
+                         FontSize="11.5" Foreground="#CBD5E1" TextWrapping="Wrap" VerticalAlignment="Center" />
             </StackPanel>
           </Border>
         </StackPanel>
       </Border>
     </Grid>
 
-    <!-- MCP Stdio Snippet -->
-    <Border Classes="glass-card">
-      <StackPanel Spacing="12">
-        <Grid ColumnDefinitions="*,Auto">
-          <StackPanel Spacing="2">
-            <TextBlock Classes="card-title" Text="MCP Stdio Server Command" />
-            <TextBlock Text="Connect compatible MCP clients to the local loopback-only COCFARM server." FontSize="12" Foreground="#94A3B8" />
-          </StackPanel>
-          <Button Grid.Column="1" Classes="glass-btn" Content="{Binding CopyMcpButtonText}" Command="{Binding CopyMcpCommand}" />
-        </Grid>
+    <!-- Row 2: Frame Stream Backend | FrameWatcher Interrupt Guard -->
+    <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+      <Border Grid.Column="0" Classes="glass-card" Padding="16,14">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBlock Classes="card-title" Text="Frame Stream Backend" VerticalAlignment="Center" />
+            <Border Grid.Column="1" Classes="pill" Background="{Binding StreamProbeBadgeBg}" BorderBrush="{Binding StreamProbeBadgeBorder}">
+              <TextBlock Text="{Binding StreamProbeBadgeText}" FontSize="10.5" FontWeight="Bold" Foreground="{Binding StreamProbeBadgeFg}" />
+            </Border>
+          </Grid>
 
-        <Border Background="{StaticResource GlassLogBrush}" BorderBrush="{StaticResource GlassBorderBrush}"
-                BorderThickness="1" CornerRadius="12" Padding="14,12">
+          <Border Classes="glass-tile" Padding="12,10">
+            <StackPanel Spacing="5">
+              <TextBlock Text="{Binding StreamProbeSummary}" FontSize="13" FontWeight="SemiBold" Foreground="{Binding StreamProbeSummaryFg}" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding StreamProbeDetail}" FontSize="11.5" Foreground="#94A3B8" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBlock Text="Prefers low-latency H.264 scrcpy when available; falls back safely to ADB screencap."
+                       FontSize="11.5" Foreground="#94A3B8" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button Grid.Column="1"
+                    Classes="glass-btn"
+                    Padding="12,6"
+                    FontSize="12"
+                    Content="Re-probe Stream"
+                    Command="{Binding ProbeStreamCommand}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <Border Grid.Column="1" Classes="glass-card" Padding="16,14">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <StackPanel Spacing="3">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Classes="card-title" Text="FrameWatcher Interrupt Guard" VerticalAlignment="Center" />
+                <Border Classes="pill" Background="{Binding FrameWatcherBadgeBg}" BorderBrush="{Binding FrameWatcherBadgeBorder}">
+                  <TextBlock Text="{Binding FrameWatcherBadgeText}" FontSize="10" FontWeight="Bold" Foreground="{Binding FrameWatcherBadgeFg}" />
+                </Border>
+              </StackPanel>
+              <TextBlock Text="Detects foreground loss, overlays, battle end &amp; stream loss. Opt-in; zero captures while idle."
+                         FontSize="11.5" Foreground="#CBD5E1" TextWrapping="Wrap" />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="1"
+                          IsChecked="{Binding FrameWatcherEnabled, Mode=TwoWay}"
+                          OnContent="On"
+                          OffContent="Off"
+                          VerticalAlignment="Center" />
+          </Grid>
+
+          <Border Classes="glass-tile" Padding="12,10">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+              <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="{Binding FrameWatcherLoopStatus}" FontSize="12" Foreground="#7DD3FC" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding FrameWatcherLastInterruptLine}" FontSize="11.5" Foreground="#94A3B8" TextWrapping="Wrap" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Button Classes="mini-btn"
+                        Content="Test Signal"
+                        IsEnabled="{Binding CanTestWatcherSignal}"
+                        Command="{Binding TestWatcherSignalCommand}" />
+                <Button Classes="mini-btn"
+                        Content="Clear"
+                        IsEnabled="{Binding CanTestWatcherSignal}"
+                        Command="{Binding ClearWatcherInterruptCommand}" />
+              </StackPanel>
+            </Grid>
+          </Border>
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Row 3: Compact MCP Stdio Command Bar -->
+    <Border Classes="glass-card" Padding="16,12">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+        <StackPanel Spacing="2" VerticalAlignment="Center">
+          <TextBlock Classes="card-title" Text="MCP Stdio Server Command" />
+          <TextBlock Text="JSON-RPC 2.0 loopback-only (override: COCFARM_MCP_ALLOW_REMOTE=1)." FontSize="11.5" Foreground="#94A3B8" />
+        </StackPanel>
+
+        <Border Grid.Column="1" Background="{StaticResource GlassLogBrush}" BorderBrush="{StaticResource GlassBorderBrush}"
+                BorderThickness="1" CornerRadius="10" Padding="14,9" VerticalAlignment="Center">
           <SelectableTextBlock Text="{Binding McpCommandSnippet}"
                                FontFamily="Consolas, monospace"
-                               FontSize="13.5"
+                               FontSize="13"
                                Foreground="#34D399" />
         </Border>
 
-        <TextBlock Text="Pure JSON-RPC 2.0 over stdio — loopback guard enforced unless COCFARM_MCP_ALLOW_REMOTE=1."
-                   FontSize="12" Foreground="#94A3B8" />
-      </StackPanel>
-    </Border>
-
-    <!-- FrameWatcher Toggle Card -->
-    <Border Classes="glass-card">
-      <StackPanel Spacing="12">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
-          <StackPanel Spacing="5">
-            <StackPanel Orientation="Horizontal" Spacing="10">
-              <TextBlock Classes="card-title" Text="FrameWatcher Interrupt Guard" />
-              <Border Classes="pill" Background="{Binding FrameWatcherBadgeBg}" BorderBrush="{Binding FrameWatcherBadgeBorder}">
-                <TextBlock Text="{Binding FrameWatcherBadgeText}" FontSize="10.5" FontWeight="Bold" Foreground="{Binding FrameWatcherBadgeFg}" />
-              </Border>
-            </StackPanel>
-            <TextBlock Text="Background watcher detecting foreground loss, popup overlays, battle end, and stream loss with instant abort wakeup. Opt-in; does not capture frames while idle."
-                       FontSize="12.5" Foreground="#CBD5E1" TextWrapping="Wrap" />
-          </StackPanel>
-          <ToggleSwitch Grid.Column="1"
-                        IsChecked="{Binding FrameWatcherEnabled, Mode=TwoWay}"
-                        OnContent="Running"
-                        OffContent="Standby"
-                        VerticalAlignment="Center" />
-        </Grid>
-
-        <Border Classes="glass-tile" Padding="14,10">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-            <StackPanel Spacing="2" VerticalAlignment="Center">
-              <TextBlock Text="{Binding FrameWatcherLoopStatus}" FontSize="12" Foreground="#7DD3FC" />
-              <TextBlock Text="{Binding FrameWatcherLastInterruptLine}" FontSize="11.5" Foreground="#94A3B8" TextWrapping="Wrap" />
-            </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-              <Button Classes="mini-btn"
-                      Content="Test Signal"
-                      IsEnabled="{Binding CanTestWatcherSignal}"
-                      Command="{Binding TestWatcherSignalCommand}" />
-              <Button Classes="mini-btn"
-                      Content="Clear"
-                      IsEnabled="{Binding CanTestWatcherSignal}"
-                      Command="{Binding ClearWatcherInterruptCommand}" />
-            </StackPanel>
-          </Grid>
-        </Border>
-      </StackPanel>
+        <Button Grid.Column="2" Classes="glass-btn" Content="{Binding CopyMcpButtonText}" Command="{Binding CopyMcpCommand}" VerticalAlignment="Center" />
+      </Grid>
     </Border>
   </StackPanel>
 </UserControl>
