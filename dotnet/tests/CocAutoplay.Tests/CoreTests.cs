@@ -327,7 +327,36 @@ public sealed class CoreTests : IDisposable
     public void ProfileLoader_LoadsRealRepoProfilesCleanly()
     {
         var profilesDir = FindRepoProfilesDir();
-        Assert.NotNull(profilesDir);
+        if (profilesDir is null)
+        {
+            // Gitignored profiles/ is absent in CI and clean checkouts; exercise LoadDirectory on temp TOMLs.
+            var tmpDir = Path.Combine(Path.GetTempPath(), "cocautoplay-profiles-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tmpDir);
+            try
+            {
+                File.WriteAllText(Path.Combine(tmpDir, "Sample.toml"), """
+                    [device]
+                    mode = "ldplayer"
+                    [search]
+                    min_dark = 10000
+                    [upgrade]
+                    enabled = true
+                    heroes = true
+                    buildings = false
+                    """);
+                var loaded = ProfileLoader.LoadDirectory(tmpDir);
+                var sample = Assert.Single(loaded);
+                Assert.Equal("Sample", sample.Name);
+                Assert.Equal("ldplayer", sample.DeviceMode);
+                Assert.Equal(10_000, sample.EffectiveSearch.MinDark);
+                Assert.True(sample.EffectiveUpgrade.IsHeroOnly);
+            }
+            finally
+            {
+                Directory.Delete(tmpDir, recursive: true);
+            }
+            return;
+        }
 
         var profiles = ProfileLoader.LoadDirectory(profilesDir);
         Assert.True(profiles.Count >= 4);
