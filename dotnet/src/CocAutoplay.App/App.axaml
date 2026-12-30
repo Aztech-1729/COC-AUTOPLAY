@@ -78,23 +78,35 @@
       <Setter Property="FontFamily" Value="avares://Avalonia.Fonts.Inter/Assets#Inter, Segoe UI, sans-serif" />
     </Style>
 
-    <!-- Frosted Glass Card -->
+    <!-- Frosted Glass Card with crisp specular border -->
     <Style Selector="Border.glass-card">
       <Setter Property="Background" Value="{StaticResource GlassCardBrush}" />
-      <Setter Property="BorderBrush" Value="{StaticResource GlassBorderBrush}" />
+      <Setter Property="BorderBrush">
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+          <GradientStop Color="#4894CBF8" Offset="0" />
+          <GradientStop Color="#2294CBF8" Offset="0.45" />
+          <GradientStop Color="#1694CBF8" Offset="1" />
+        </LinearGradientBrush>
+      </Setter>
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="18" />
-      <Setter Property="Padding" Value="20" />
-      <Setter Property="BoxShadow" Value="0 10 30 0 #40000000" />
+      <Setter Property="Padding" Value="18,16" />
+      <Setter Property="BoxShadow" Value="0 12 36 0 #55010710" />
     </Style>
 
     <Style Selector="Border.glass-hero">
       <Setter Property="Background" Value="{StaticResource GlassHeroBrush}" />
-      <Setter Property="BorderBrush" Value="{StaticResource GlassBorderStrongBrush}" />
+      <Setter Property="BorderBrush">
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+          <GradientStop Color="#6638BDF8" Offset="0" />
+          <GradientStop Color="#30A78BFA" Offset="0.55" />
+          <GradientStop Color="#3834D399" Offset="1" />
+        </LinearGradientBrush>
+      </Setter>
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="18" />
-      <Setter Property="Padding" Value="24,20" />
-      <Setter Property="BoxShadow" Value="0 12 36 0 #50020A14" />
+      <Setter Property="Padding" Value="22,16" />
+      <Setter Property="BoxShadow" Value="0 16 44 0 #66020A14" />
     </Style>
 
     <Style Selector="Border.glass-tile">
@@ -139,8 +151,13 @@
       <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
     </Style>
     <Style Selector="Button.nav-tab.active">
-      <Setter Property="Background" Value="#2938BDF8" />
-      <Setter Property="BorderBrush" Value="{StaticResource CyanBorderBrush}" />
+      <Setter Property="Background">
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+          <GradientStop Color="#3838BDF8" Offset="0" />
+          <GradientStop Color="#220EA5E9" Offset="1" />
+        </LinearGradientBrush>
+      </Setter>
+      <Setter Property="BorderBrush" Value="#7038BDF8" />
       <Setter Property="Foreground" Value="#FFFFFF" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
@@ -230,7 +247,7 @@
 
     <!-- Typography helpers -->
     <Style Selector="TextBlock.page-title">
-      <Setter Property="FontSize" Value="28" />
+      <Setter Property="FontSize" Value="26" />
       <Setter Property="FontWeight" Value="Bold" />
       <Setter Property="Foreground" Value="#F8FAFC" />
     </Style>

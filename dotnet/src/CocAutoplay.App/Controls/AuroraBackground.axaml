@@ -43,5 +43,18 @@
         </RadialGradientBrush>
       </Rectangle.Fill>
     </Rectangle>
+
+    <!-- Subtle Atmospheric Specular Grid -->
+    <Rectangle Opacity="0.18">
+      <Rectangle.Fill>
+        <VisualBrush TileMode="Tile" SourceRect="0,0,28,28" DestinationRect="0,0,28,28">
+          <VisualBrush.Visual>
+            <Canvas Width="28" Height="28">
+              <Ellipse Width="1.5" Height="1.5" Fill="#67E8F9" Canvas.Left="13" Canvas.Top="13" />
+            </Canvas>
+          </VisualBrush.Visual>
+        </VisualBrush>
+      </Rectangle.Fill>
+    </Rectangle>
   </Panel>
 </UserControl>

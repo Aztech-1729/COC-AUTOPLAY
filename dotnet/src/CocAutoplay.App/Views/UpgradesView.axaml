@@ -3,8 +3,8 @@
              xmlns:vm="using:CocAutoplay.App.ViewModels"
              x:Class="CocAutoplay.App.Views.UpgradesView"
              x:DataType="vm:MainWindowViewModel">
-  <StackPanel Spacing="18">
-    <StackPanel Spacing="4">
+  <StackPanel Spacing="13">
+    <StackPanel Spacing="2">
       <TextBlock Classes="page-title" Text="Upgrades" />
       <TextBlock Classes="page-subtitle" Text="Configure Hero-Only discipline, category toggles, and spend priority order while reserving search gold." />
     </StackPanel>
@@ -40,7 +40,7 @@
           <ItemsControl ItemsSource="{Binding UpgradeToggles}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:UpgradeToggleItemViewModel">
-                <Border Classes="glass-tile" Margin="0,0,0,10" Padding="14,12">
+                <Border Classes="glass-tile" Margin="0,0,0,7" Padding="13,8">
                   <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                     <StackPanel Spacing="3">
                       <StackPanel Orientation="Horizontal" Spacing="8">
@@ -75,7 +75,7 @@
           <ItemsControl ItemsSource="{Binding UpgradePriorities}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:UpgradePriorityItemViewModel">
-                <Border Classes="glass-tile" Margin="0,0,0,10" Padding="14,11" Opacity="{Binding OpacityValue}">
+                <Border Classes="glass-tile" Margin="0,0,0,7" Padding="13,7" Opacity="{Binding OpacityValue}">
                   <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                     <Border Width="28" Height="28" CornerRadius="14" Background="#2438BDF8" BorderBrush="#5538BDF8" BorderThickness="1">
                       <TextBlock Text="{Binding Rank}" FontSize="12.5" FontWeight="Bold" Foreground="#7DD3FC"
