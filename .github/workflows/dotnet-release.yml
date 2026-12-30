@@ -1,0 +1,61 @@
+name: dotnet-release
+
+# Builds, tests, and packages the Windows .NET 10 desktop app (CocAutoplay.App).
+#  - Every push to main, pull request, or manual dispatch uploads the win-x64 zip as an artifact.
+#  - Tag pushes matching v* also publish a GitHub Release with the zip attached.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore solution
+        run: dotnet restore dotnet/CocAutoplay.sln
+
+      - name: Build solution (Release)
+        run: dotnet build dotnet/CocAutoplay.sln -c Release --no-restore
+
+      - name: Run tests (Release)
+        run: dotnet test dotnet/CocAutoplay.sln --no-build -c Release
+
+      - name: Publish CocAutoplay.App (win-x64, framework-dependent)
+        run: dotnet publish dotnet/src/CocAutoplay.App/CocAutoplay.App.csproj -c Release -r win-x64 --self-contained false -o dotnet/publish
+
+      - name: Package zip artifact
+        shell: pwsh
+        run: |
+          $zipPath = "dotnet/CocAutoplay-win-x64.zip"
+          if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+          Compress-Archive -Path "dotnet/publish/*" -DestinationPath $zipPath -CompressionLevel Optimal
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CocAutoplay-win-x64
+          path: dotnet/CocAutoplay-win-x64.zip
+          retention-days: 30
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dotnet/CocAutoplay-win-x64.zip
+          generate_release_notes: true
