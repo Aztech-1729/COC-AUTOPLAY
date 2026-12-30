@@ -20,8 +20,10 @@ public sealed partial class MainWindowViewModel
     private bool _showTodayLoot;
     private string _historyMode = "battles";
     private string _severityFilter = "all";
-    private string _selectedStreamSpeed = "1 FPS";
+    private string _selectedStreamSpeed = "0.5 FPS";
     private FullLiveTelemetry? _latestTelemetry;
+    private int _lastBattleCount = -1;
+    private LiveAccountTileViewModel[] _runningTileSnapshot = [];
 
     private string _totalAccountsText = "4";
     private string _onlineAccountsChipText = "0 ONLINE";
@@ -62,7 +64,7 @@ public sealed partial class MainWindowViewModel
         }
     }
 
-    public string LivePollingLabel => LivePollingEnabled ? "LIVE 2.5s" : "PAUSED";
+    public string LivePollingLabel => LivePollingEnabled ? "LIVE 4s" : "PAUSED";
     public IBrush LivePulseDotBrush => LivePollingEnabled ? EmeraldFg : GoldFg;
 
     public bool IsLiveStreamActive
@@ -184,10 +186,13 @@ public sealed partial class MainWindowViewModel
         if (enableLivePolling)
         {
             LivePollingEnabled = true;
-            _livePollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2500) };
+            // Open directly on the Live Video wall & auto-start streaming so all online VMs show immediately.
+            ActivePage = AppPage.Live;
+            _livePollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
             _livePollTimer.Tick += (_, _) => _ = RefreshLiveTelemetryAsync(queryLdPlayer: true);
             _livePollTimer.Start();
             _ = RefreshLiveTelemetryAsync(queryLdPlayer: true);
+            StartLiveVideoLoop();
         }
         else
         {
@@ -391,9 +396,15 @@ public sealed partial class MainWindowViewModel
             ? $"Python .venv ready • ADB: {(snap.AdbPath is not null ? "OK" : "missing")}"
             : "Python .venv missing — read-only mode";
 
-        ApplyLiveBattleAggregation();
-        RefreshLootGaugesFromTelemetry();
-        ApplyHistoryFilter();
+        Volatile.Write(ref _runningTileSnapshot, LiveAccounts.Where(static t => t.VmRunning).ToArray());
+
+        if (_csvBattles.Count != _lastBattleCount)
+        {
+            _lastBattleCount = _csvBattles.Count;
+            ApplyLiveBattleAggregation();
+            RefreshLootGaugesFromTelemetry();
+            ApplyHistoryFilter();
+        }
     }
 
     private LiveAccountTileViewModel CreateLiveTile(AccountLiveSnapshot acc)
@@ -622,34 +633,57 @@ public sealed partial class MainWindowViewModel
         {
             var token = cts.Token;
             var connected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var failCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
             while (!token.IsCancellationRequested && !_disposed)
             {
-                var adbPath = _latestTelemetry?.AdbPath ?? LiveTelemetryService.FindBestAdbPath(_latestTelemetry?.ConsolePath);
-                var runningTiles = LiveAccounts.Where(static t => t.VmRunning).ToList();
-
-                if (runningTiles.Count == 0)
+                // Zero wasted CPU when user is looking at History, Upgrades, or Settings.
+                if (ActivePage is not (AppPage.Live or AppPage.Dashboard))
                 {
-                    await Task.Delay(1000, token).ConfigureAwait(false);
+                    try { await Task.Delay(1200, token).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
                     continue;
                 }
 
-                await Task.WhenAll(runningTiles.Select(async tile =>
+                var adbPath = _latestTelemetry?.AdbPath ?? LiveTelemetryService.FindBestAdbPath(_latestTelemetry?.ConsolePath);
+                var runningTiles = Volatile.Read(ref _runningTileSnapshot);
+
+                if (runningTiles.Length == 0)
                 {
+                    try { await Task.Delay(1500, token).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
+                    continue;
+                }
+
+                // Capture at most 2 VMs concurrently (enforced by AdbCaptureGate) to prevent CPU/RAM spikes.
+                foreach (var tile in runningTiles)
+                {
+                    if (token.IsCancellationRequested || _disposed)
+                        break;
+
                     try
                     {
-                        if (connected.Add(tile.Serial))
-                            await LiveTelemetryService.EnsureAdbConnectedAsync(adbPath, tile.Serial, token).ConfigureAwait(false);
+                        if (!connected.Contains(tile.Serial))
+                        {
+                            var okConn = await LiveTelemetryService.EnsureAdbConnectedAsync(adbPath, tile.Serial, token).ConfigureAwait(false);
+                            if (okConn)
+                                connected.Add(tile.Serial);
+                        }
 
                         var sw = Stopwatch.StartNew();
                         var png = await LiveTelemetryService.CaptureFramePngAsync(adbPath, tile.Serial, token).ConfigureAwait(false);
                         sw.Stop();
-                        if (png is null || token.IsCancellationRequested)
-                            return;
 
+                        if (png is null || token.IsCancellationRequested)
+                        {
+                            failCounts[tile.Serial] = failCounts.GetValueOrDefault(tile.Serial) + 1;
+                            if (failCounts[tile.Serial] >= 2)
+                                connected.Remove(tile.Serial);
+                            continue;
+                        }
+
+                        failCounts[tile.Serial] = 0;
                         var bmp = LiveTelemetryService.DecodeBitmap(png);
                         if (bmp is null)
-                            return;
+                            continue;
 
                         var fps = sw.ElapsedMilliseconds > 0 ? Math.Min(30.0, 1000.0 / sw.ElapsedMilliseconds) : 0.0;
                         PostToUi(() =>
@@ -663,19 +697,25 @@ public sealed partial class MainWindowViewModel
                             tile.StreamMeta = $"LIVE {fps:0.0} FPS • {sw.ElapsedMilliseconds}ms";
                         });
                     }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
                     catch
                     {
-                        // Keep last good frame visible.
+                        // Keep last good frame visible without spamming errors.
                     }
-                })).ConfigureAwait(false);
+                }
 
-                var delayMs = SelectedStreamSpeed switch
-                {
-                    "4 FPS" => 120,
-                    "2 FPS" => 350,
-                    "0.5 FPS" => 1800,
-                    _ => 750
-                };
+                var delayMs = ActivePage == AppPage.Dashboard
+                    ? 4000
+                    : SelectedStreamSpeed switch
+                    {
+                        "4 FPS" => 150,
+                        "2 FPS" => 400,
+                        "1 FPS" => 850,
+                        _ => 1500
+                    };
                 try
                 {
                     await Task.Delay(delayMs, token).ConfigureAwait(false);
