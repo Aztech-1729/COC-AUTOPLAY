@@ -1,0 +1,108 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CocAutoplay.App.ViewModels"
+             x:Class="CocAutoplay.App.Views.HistoryView"
+             x:DataType="vm:MainWindowViewModel">
+  <StackPanel Spacing="18">
+    <!-- Title + Controls -->
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <StackPanel Spacing="4">
+        <TextBlock Classes="page-title" Text="History" />
+        <TextBlock Classes="page-subtitle" Text="Parameterized SQLite recall over history.db (WAL schema shared with Python farmbot)." />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+        <TextBox Classes="glass-input"
+                 Width="260"
+                 Watermark="Filter farm, account, result..."
+                 Text="{Binding HistorySearchText, Mode=TwoWay}" />
+        <Button Classes="cta-primary" Content="Refresh" Command="{Binding RefreshHistoryCommand}" />
+      </StackPanel>
+    </Grid>
+
+    <!-- Summary KPI Tiles -->
+    <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="14">
+      <Border Grid.Column="0" Classes="glass-card" Padding="18,14">
+        <StackPanel Spacing="4">
+          <TextBlock Classes="kpi-label" Text="TOTAL BATTLES" />
+          <TextBlock Classes="kpi-value" Text="{Binding HistoryTotalBattles}" />
+          <TextBlock Text="{Binding HistorySourceCaption}" FontSize="11.5" Foreground="#34D399" />
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="1" Classes="glass-card" Padding="18,14">
+        <StackPanel Spacing="4">
+          <TextBlock Classes="kpi-label" Text="GOLD COLLECTED" Foreground="#FBBF24" />
+          <TextBlock Classes="kpi-value" Text="{Binding HistoryTotalGold}" Foreground="#FDE68A" />
+          <TextBlock Text="Lifetime sum" FontSize="11.5" Foreground="#94A3B8" />
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="2" Classes="glass-card" Padding="18,14">
+        <StackPanel Spacing="4">
+          <TextBlock Classes="kpi-label" Text="ELIXIR COLLECTED" Foreground="#A78BFA" />
+          <TextBlock Classes="kpi-value" Text="{Binding HistoryTotalElixir}" Foreground="#DDD6FE" />
+          <TextBlock Text="Lifetime sum" FontSize="11.5" Foreground="#94A3B8" />
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="3" Classes="glass-card" Padding="18,14">
+        <StackPanel Spacing="4">
+          <TextBlock Classes="kpi-label" Text="DARK COLLECTED" Foreground="#38BDF8" />
+          <TextBlock Classes="kpi-value" Text="{Binding HistoryTotalDark}" Foreground="#BAE6FD" />
+          <TextBlock Text="Lifetime sum" FontSize="11.5" Foreground="#94A3B8" />
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Battle Table Card -->
+    <Border Classes="glass-card" Padding="0">
+      <StackPanel>
+        <!-- Header Row -->
+        <Border Background="#940B1829" BorderBrush="{StaticResource GlassBorderBrush}" BorderThickness="0,0,0,1"
+                CornerRadius="18,18,0,0" Padding="18,12">
+          <Grid ColumnDefinitions="150,120,115,105,105,95,70,75,*,95">
+            <TextBlock Grid.Column="0" Classes="kpi-label" Text="TIME" />
+            <TextBlock Grid.Column="1" Classes="kpi-label" Text="FARM" />
+            <TextBlock Grid.Column="2" Classes="kpi-label" Text="ACCOUNT" />
+            <TextBlock Grid.Column="3" Classes="kpi-label" Text="GOLD" Foreground="#FBBF24" />
+            <TextBlock Grid.Column="4" Classes="kpi-label" Text="ELIXIR" Foreground="#A78BFA" />
+            <TextBlock Grid.Column="5" Classes="kpi-label" Text="DARK" Foreground="#38BDF8" />
+            <TextBlock Grid.Column="6" Classes="kpi-label" Text="STARS" />
+            <TextBlock Grid.Column="7" Classes="kpi-label" Text="DMG" />
+            <TextBlock Grid.Column="8" Classes="kpi-label" Text="RESULT / NOTES" />
+            <TextBlock Grid.Column="9" Classes="kpi-label" Text="DURATION" HorizontalAlignment="Right" />
+          </Grid>
+        </Border>
+
+        <!-- Empty State -->
+        <Border IsVisible="{Binding IsHistoryEmpty}" Padding="30">
+          <StackPanel Spacing="6" HorizontalAlignment="Center">
+            <TextBlock Text="No matching battles recorded" FontSize="15" FontWeight="SemiBold" Foreground="#CBD5E1" HorizontalAlignment="Center" />
+            <TextBlock Text="{Binding HistoryEmptyHint}" FontSize="12.5" Foreground="#94A3B8" HorizontalAlignment="Center" />
+          </StackPanel>
+        </Border>
+
+        <!-- Rows -->
+        <ScrollViewer MaxHeight="380" VerticalScrollBarVisibility="Auto">
+          <ItemsControl ItemsSource="{Binding FilteredBattles}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:BattleRowViewModel">
+                <Border BorderBrush="#1994CBF8" BorderThickness="0,0,0,1" Padding="18,11">
+                  <Grid ColumnDefinitions="150,120,115,105,105,95,70,75,*,95">
+                    <TextBlock Grid.Column="0" Text="{Binding TimeDisplay}" FontSize="12" Foreground="#94A3B8" FontFamily="Consolas, monospace" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding Farm}" FontSize="12.5" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{Binding Account}" FontSize="12.5" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="{Binding GoldDisplay}" FontSize="12.5" Foreground="#FDE68A" FontFamily="Consolas, monospace" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="4" Text="{Binding ElixirDisplay}" FontSize="12.5" Foreground="#DDD6FE" FontFamily="Consolas, monospace" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="5" Text="{Binding DarkDisplay}" FontSize="12.5" Foreground="#7DD3FC" FontFamily="Consolas, monospace" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="6" Text="{Binding StarsDisplay}" FontSize="12.5" Foreground="#FBBF24" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="7" Text="{Binding DamageDisplay}" FontSize="12.5" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="8" Text="{Binding Result}" FontSize="12.5" Foreground="#34D399" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="9" Text="{Binding DurationDisplay}" FontSize="12" Foreground="#94A3B8" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

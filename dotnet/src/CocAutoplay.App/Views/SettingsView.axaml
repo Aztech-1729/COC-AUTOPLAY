@@ -1,0 +1,115 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CocAutoplay.App.ViewModels"
+             x:Class="CocAutoplay.App.Views.SettingsView"
+             x:DataType="vm:MainWindowViewModel">
+  <StackPanel Spacing="18">
+    <StackPanel Spacing="4">
+      <TextBlock Classes="page-title" Text="Settings" />
+      <TextBlock Classes="page-subtitle" Text="DirectML runtime status, System 2 VLM advisor health, MCP stdio command, and FrameWatcher controls." />
+    </StackPanel>
+
+    <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+      <!-- DirectML GPU + Inference -->
+      <Border Grid.Column="0" Classes="glass-card">
+        <StackPanel Spacing="14">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="card-title" Text="Vision &amp; DirectML Runtime" VerticalAlignment="Center" />
+            <Border Grid.Column="1" Classes="pill" Background="{Binding DirectMlBadgeBg}" BorderBrush="{Binding DirectMlBadgeBorder}">
+              <TextBlock Text="{Binding DirectMlBadgeText}" FontSize="11" FontWeight="Bold" Foreground="{Binding DirectMlBadgeFg}" />
+            </Border>
+          </Grid>
+
+          <Border Classes="glass-tile">
+            <StackPanel Spacing="6">
+              <TextBlock Text="Execution Provider" FontSize="11.5" Foreground="#94A3B8" />
+              <TextBlock Text="Microsoft.ML.OnnxRuntime.DirectML (1.24.4)" FontSize="13.5" FontWeight="SemiBold" Foreground="#F1F5F9" />
+              <TextBlock Text="Automatic safe CPU fallback when DirectML adapter is unavailable." FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+
+          <Border Classes="glass-tile">
+            <StackPanel Spacing="6">
+              <TextBlock Text="Model &amp; Schema Status" FontSize="11.5" Foreground="#94A3B8" />
+              <TextBlock Text="{Binding VisionModelStatusLine}" FontSize="13" Foreground="#7DD3FC" />
+              <TextBlock Text="vision52.json class names parsed cleanly for CocAutoplay.Vision." FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Border>
+
+      <!-- System 2 VLM Advisor -->
+      <Border Grid.Column="1" Classes="glass-card">
+        <StackPanel Spacing="14">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="card-title" Text="System 2 VLM Advisor" VerticalAlignment="Center" />
+            <Border Grid.Column="1" Classes="pill" Background="{Binding VlmBadgeBg}" BorderBrush="{Binding VlmBadgeBorder}">
+              <TextBlock Text="{Binding VlmBadgeText}" FontSize="11" FontWeight="Bold" Foreground="{Binding VlmBadgeFg}" />
+            </Border>
+          </Grid>
+
+          <Border Classes="glass-tile">
+            <StackPanel Spacing="6">
+              <TextBlock Text="COCFARM_VLM_URL" FontSize="11.5" Foreground="#94A3B8" />
+              <TextBlock Text="{Binding VlmEndpointDisplay}" FontSize="13" FontFamily="Consolas, monospace" Foreground="#F1F5F9" TextWrapping="Wrap" />
+              <TextBlock Text="Secrets and COCFARM_VLM_API_KEY values are never displayed or logged. Auto-redirects disabled." FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+
+          <Border Classes="glass-tile">
+            <StackPanel Spacing="6">
+              <TextBlock Text="Model &amp; Security Policy" FontSize="11.5" Foreground="#94A3B8" />
+              <TextBlock Text="{Binding VlmModelDisplay}" FontSize="13" Foreground="#CBD5E1" />
+              <TextBlock Text="{Binding VlmKeyPresenceDisplay}" FontSize="12" Foreground="#94A3B8" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- MCP Stdio Snippet -->
+    <Border Classes="glass-card">
+      <StackPanel Spacing="12">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="2">
+            <TextBlock Classes="card-title" Text="MCP Stdio Server Command" />
+            <TextBlock Text="Connect compatible MCP clients to the local loopback-only COCFARM server." FontSize="12" Foreground="#94A3B8" />
+          </StackPanel>
+          <Button Grid.Column="1" Classes="glass-btn" Content="{Binding CopyMcpButtonText}" Command="{Binding CopyMcpCommand}" />
+        </Grid>
+
+        <Border Background="{StaticResource GlassLogBrush}" BorderBrush="{StaticResource GlassBorderBrush}"
+                BorderThickness="1" CornerRadius="12" Padding="14,12">
+          <SelectableTextBlock Text="{Binding McpCommandSnippet}"
+                               FontFamily="Consolas, monospace"
+                               FontSize="13.5"
+                               Foreground="#34D399" />
+        </Border>
+
+        <TextBlock Text="Pure JSON-RPC 2.0 over stdio — loopback guard enforced unless COCFARM_MCP_ALLOW_REMOTE=1."
+                   FontSize="12" Foreground="#94A3B8" />
+      </StackPanel>
+    </Border>
+
+    <!-- FrameWatcher Toggle Card -->
+    <Border Classes="glass-card">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+        <StackPanel Spacing="5">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Classes="card-title" Text="FrameWatcher Interrupt Guard" />
+            <Border Classes="pill" Background="{Binding FrameWatcherBadgeBg}" BorderBrush="{Binding FrameWatcherBadgeBorder}">
+              <TextBlock Text="{Binding FrameWatcherBadgeText}" FontSize="10.5" FontWeight="Bold" Foreground="{Binding FrameWatcherBadgeFg}" />
+            </Border>
+          </StackPanel>
+          <TextBlock Text="Background watcher detecting foreground loss, popup overlays, battle end, and stream loss with instant abort wakeup. Opt-in; does not capture frames while idle."
+                     FontSize="12.5" Foreground="#CBD5E1" TextWrapping="Wrap" />
+        </StackPanel>
+        <ToggleSwitch Grid.Column="1"
+                      IsChecked="{Binding FrameWatcherEnabled, Mode=TwoWay}"
+                      OnContent="Enabled"
+                      OffContent="Standby"
+                      VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+  </StackPanel>
+</UserControl>

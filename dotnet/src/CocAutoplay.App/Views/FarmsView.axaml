@@ -1,0 +1,96 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CocAutoplay.App.ViewModels"
+             x:Class="CocAutoplay.App.Views.FarmsView"
+             x:DataType="vm:MainWindowViewModel">
+  <StackPanel Spacing="18">
+    <!-- Header Row -->
+    <Grid ColumnDefinitions="*,Auto">
+      <StackPanel Spacing="4">
+        <TextBlock Classes="page-title" Text="Farms" />
+        <TextBlock Classes="page-subtitle" Text="Loaded from profiles/*.toml via ProfileLoader — zero hardcoded secrets or live ADB mutations." />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+        <Border Classes="pill" Background="#2038BDF8" BorderBrush="#4438BDF8">
+          <TextBlock Text="{Binding FarmsSourcePill}" FontSize="11.5" FontWeight="SemiBold" Foreground="#7DD3FC" />
+        </Border>
+        <Button Classes="glass-btn" Content="Reload Profiles" Command="{Binding ReloadFarmsCommand}" />
+      </StackPanel>
+    </Grid>
+
+    <!-- Farm Cards Grid -->
+    <ItemsControl ItemsSource="{Binding Farms}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <WrapPanel Orientation="Horizontal" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:FarmCardViewModel">
+          <Border Classes="glass-card" Width="570" Margin="0,0,16,16">
+            <StackPanel Spacing="14">
+              <!-- Card Header -->
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel Spacing="4">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding Name}" FontSize="19" FontWeight="Bold" Foreground="#F8FAFC" />
+                    <Border Classes="pill" Background="{Binding HeroBadgeBackground}" BorderBrush="{Binding HeroBadgeBorder}">
+                      <TextBlock Text="{Binding HeroBadgeText}" FontSize="10.5" FontWeight="Bold" Foreground="{Binding HeroBadgeForeground}" />
+                    </Border>
+                    <Border Classes="pill" Background="{Binding StateBackground}" BorderBrush="Transparent">
+                      <TextBlock Text="{Binding StateLabel}" FontSize="10.5" FontWeight="Bold" Foreground="{Binding StateForeground}" />
+                    </Border>
+                  </StackPanel>
+                  <TextBlock Text="{Binding EmulatorLabel}" FontSize="12.5" Foreground="#94A3B8" />
+                </StackPanel>
+
+                <ToggleSwitch Grid.Column="1"
+                              IsChecked="{Binding IsEnabled, Mode=TwoWay}"
+                              OnContent="On"
+                              OffContent="Off"
+                              VerticalAlignment="Center" />
+              </Grid>
+
+              <!-- Threshold Tiles -->
+              <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                <Border Grid.Column="0" Classes="glass-tile" Padding="12,10">
+                  <StackPanel Spacing="2">
+                    <TextBlock Classes="kpi-label" Text="MIN DARK" Foreground="#38BDF8" />
+                    <TextBlock Text="{Binding DarkThresholdDisplay}" FontSize="19" FontWeight="Bold" Foreground="#F8FAFC" />
+                  </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Classes="glass-tile" Padding="12,10">
+                  <StackPanel Spacing="2">
+                    <TextBlock Classes="kpi-label" Text="MIN ELIXIR" Foreground="#A78BFA" />
+                    <TextBlock Text="{Binding ElixirThresholdDisplay}" FontSize="19" FontWeight="Bold" Foreground="#F8FAFC" />
+                  </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Classes="glass-tile" Padding="12,10">
+                  <StackPanel Spacing="2">
+                    <TextBlock Classes="kpi-label" Text="MIN GOLD" Foreground="#FBBF24" />
+                    <TextBlock Text="{Binding GoldThresholdDisplay}" FontSize="19" FontWeight="Bold" Foreground="#F8FAFC" />
+                  </StackPanel>
+                </Border>
+              </Grid>
+
+              <!-- Footer Metadata -->
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <TextBlock Text="{Binding ActiveStrategy}" FontSize="12" Foreground="#CBD5E1" />
+                  <TextBlock Text="•" FontSize="12" Foreground="#475569" />
+                  <TextBlock Text="{Binding SourceBadge}" FontSize="12" Foreground="#94A3B8" />
+                </StackPanel>
+                <TextBlock Grid.Column="1"
+                           IsVisible="{Binding PauseWhenIdle}"
+                           Text="Pause when idle"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           Foreground="#34D399" />
+              </Grid>
+            </StackPanel>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </StackPanel>
+</UserControl>

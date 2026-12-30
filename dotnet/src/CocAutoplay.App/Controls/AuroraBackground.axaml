@@ -1,0 +1,47 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="CocAutoplay.App.Controls.AuroraBackground"
+             IsHitTestVisible="False">
+  <Panel>
+    <!-- Base Deep Midnight-Navy -> Teal Vertical Gradient -->
+    <Rectangle>
+      <Rectangle.Fill>
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+          <GradientStop Color="#07131D" Offset="0" />
+          <GradientStop Color="#091928" Offset="0.45" />
+          <GradientStop Color="#0B1F30" Offset="1" />
+        </LinearGradientBrush>
+      </Rectangle.Fill>
+    </Rectangle>
+
+    <!-- Aurora Blob Top-Left (Cyan/Teal) -->
+    <Rectangle>
+      <Rectangle.Fill>
+        <RadialGradientBrush Center="12%,14%" GradientOrigin="12%,14%" RadiusX="55%" RadiusY="55%">
+          <GradientStop Color="#580E7490" Offset="0" />
+          <GradientStop Color="#000E7490" Offset="1" />
+        </RadialGradientBrush>
+      </Rectangle.Fill>
+    </Rectangle>
+
+    <!-- Aurora Blob Top-Right (Violet/Indigo) -->
+    <Rectangle>
+      <Rectangle.Fill>
+        <RadialGradientBrush Center="88%,18%" GradientOrigin="88%,18%" RadiusX="52%" RadiusY="52%">
+          <GradientStop Color="#444F46E5" Offset="0" />
+          <GradientStop Color="#004F46E5" Offset="1" />
+        </RadialGradientBrush>
+      </Rectangle.Fill>
+    </Rectangle>
+
+    <!-- Aurora Blob Bottom-Center (Emerald/Teal) -->
+    <Rectangle>
+      <Rectangle.Fill>
+        <RadialGradientBrush Center="52%,92%" GradientOrigin="52%,92%" RadiusX="54%" RadiusY="46%">
+          <GradientStop Color="#3C0F766E" Offset="0" />
+          <GradientStop Color="#000F766E" Offset="1" />
+        </RadialGradientBrush>
+      </Rectangle.Fill>
+    </Rectangle>
+  </Panel>
+</UserControl>

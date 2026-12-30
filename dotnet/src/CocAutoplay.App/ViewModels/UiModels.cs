@@ -1,0 +1,184 @@
+using Avalonia.Media;
+
+namespace CocAutoplay.App.ViewModels;
+
+public enum AppPage
+{
+    Dashboard,
+    Farms,
+    History,
+    Upgrades,
+    Settings
+}
+
+public sealed class FarmCardViewModel : ViewModelBase
+{
+    private bool _isEnabled;
+
+    public required string Name { get; init; }
+    public required string SourceBadge { get; init; }
+    public required string EmulatorLabel { get; init; }
+    public required bool HeroOnly { get; init; }
+    public required int MinDark { get; init; }
+    public required int MinElixir { get; init; }
+    public required int MinGold { get; init; }
+    public required string ActiveStrategy { get; init; }
+    public required string StatusText { get; init; }
+    public required bool PauseWhenIdle { get; init; }
+
+    public bool IsEnabled
+    {
+        get => _isEnabled;
+        set
+        {
+            if (SetProperty(ref _isEnabled, value))
+            {
+                OnPropertyChanged(nameof(StateLabel));
+                OnPropertyChanged(nameof(StateBackground));
+                OnPropertyChanged(nameof(StateForeground));
+            }
+        }
+    }
+
+    public string StateLabel => IsEnabled ? StatusText : "PAUSED";
+    public string DarkThresholdDisplay => FormatCompact(MinDark);
+    public string ElixirThresholdDisplay => FormatCompact(MinElixir);
+    public string GoldThresholdDisplay => FormatCompact(MinGold);
+    public string HeroBadgeText => HeroOnly ? "HERO-ONLY" : "HERO + BASE";
+    public IBrush HeroBadgeBackground => HeroOnly
+        ? new SolidColorBrush(Color.Parse("#29A78BFA"))
+        : new SolidColorBrush(Color.Parse("#2238BDF8"));
+    public IBrush HeroBadgeForeground => HeroOnly
+        ? new SolidColorBrush(Color.Parse("#C4B5FD"))
+        : new SolidColorBrush(Color.Parse("#7DD3FC"));
+    public IBrush HeroBadgeBorder => HeroOnly
+        ? new SolidColorBrush(Color.Parse("#66A78BFA"))
+        : new SolidColorBrush(Color.Parse("#5538BDF8"));
+
+    public IBrush StateBackground => IsEnabled
+        ? new SolidColorBrush(Color.Parse("#2434D399"))
+        : new SolidColorBrush(Color.Parse("#24FBBF24"));
+    public IBrush StateForeground => IsEnabled
+        ? new SolidColorBrush(Color.Parse("#6EE7B7"))
+        : new SolidColorBrush(Color.Parse("#FCD34D"));
+
+    public static string FormatCompact(int value)
+    {
+        if (value <= 0) return "Any";
+        if (value >= 1_000_000) return $"{value / 1_000_000.0:0.##}M";
+        if (value >= 1_000) return $"{value / 1_000.0:0.#}k";
+        return value.ToString("N0");
+    }
+}
+
+public sealed class EventLogItemViewModel
+{
+    public required string Timestamp { get; init; }
+    public required string Kind { get; init; }
+    public required string Farm { get; init; }
+    public required string Message { get; init; }
+
+    public IBrush KindColor => Kind.ToLowerInvariant() switch
+    {
+        "error" or "problem" => new SolidColorBrush(Color.Parse("#FB7185")),
+        "upgrade" or "hero" => new SolidColorBrush(Color.Parse("#A78BFA")),
+        "loot" or "battle" or "attack" => new SolidColorBrush(Color.Parse("#FBBF24")),
+        "ok" or "ready" or "preset" => new SolidColorBrush(Color.Parse("#34D399")),
+        _ => new SolidColorBrush(Color.Parse("#38BDF8"))
+    };
+}
+
+public sealed class BattleRowViewModel
+{
+    public required string TimeDisplay { get; init; }
+    public required string Farm { get; init; }
+    public required string Account { get; init; }
+    public required long Gold { get; init; }
+    public required long Elixir { get; init; }
+    public required long Dark { get; init; }
+    public required string StarsDisplay { get; init; }
+    public required string DamageDisplay { get; init; }
+    public required string DurationDisplay { get; init; }
+    public required string Result { get; init; }
+    public required string Notes { get; init; }
+
+    public string GoldDisplay => Gold.ToString("N0");
+    public string ElixirDisplay => Elixir.ToString("N0");
+    public string DarkDisplay => Dark.ToString("N0");
+    public string SearchBlob => $"{Farm} {Account} {Result} {Notes}".ToLowerInvariant();
+}
+
+public sealed class UpgradeToggleItemViewModel : ViewModelBase
+{
+    private bool _isEnabled;
+
+    public required string Key { get; init; }
+    public required string Title { get; init; }
+    public required string Description { get; init; }
+    public required string AccentHex { get; init; }
+    public required string Tag { get; init; }
+    public Action<UpgradeToggleItemViewModel>? OnChanged { get; init; }
+
+    public bool IsEnabled
+    {
+        get => _isEnabled;
+        set
+        {
+            if (SetProperty(ref _isEnabled, value))
+                OnChanged?.Invoke(this);
+        }
+    }
+
+    public IBrush AccentBrush => new SolidColorBrush(Color.Parse(AccentHex));
+    public IBrush TagBgBrush => new SolidColorBrush(Color.FromArgb(0x28,
+        Color.Parse(AccentHex).R, Color.Parse(AccentHex).G, Color.Parse(AccentHex).B));
+}
+
+public sealed class UpgradePriorityItemViewModel : ViewModelBase
+{
+    private int _rank;
+    private bool _isEnabled;
+
+    public required string Key { get; init; }
+    public required string Label { get; init; }
+    public required string ResourceHint { get; init; }
+    public required string AccentHex { get; init; }
+
+    public int Rank
+    {
+        get => _rank;
+        set => SetProperty(ref _rank, value);
+    }
+
+    public bool IsEnabled
+    {
+        get => _isEnabled;
+        set
+        {
+            if (SetProperty(ref _isEnabled, value))
+                OnPropertyChanged(nameof(OpacityValue));
+        }
+    }
+
+    public double OpacityValue => IsEnabled ? 1.0 : 0.45;
+    public IBrush AccentBrush => new SolidColorBrush(Color.Parse(AccentHex));
+}
+
+public sealed class StrategyPresetViewModel : ViewModelBase
+{
+    private bool _isSelected;
+
+    public required string Id { get; init; }
+    public required string Title { get; init; }
+    public required string Subtitle { get; init; }
+    public required string IconGlyph { get; init; }
+    public required string AccentHex { get; init; }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => SetProperty(ref _isSelected, value);
+    }
+
+    public IBrush AccentBrush => new SolidColorBrush(Color.Parse(AccentHex));
+}
