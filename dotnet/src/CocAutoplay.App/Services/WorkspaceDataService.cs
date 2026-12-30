@@ -2,6 +2,7 @@ using System.Diagnostics;
 using CocAutoplay.Adb;
 using CocAutoplay.App.ViewModels;
 using CocAutoplay.Core;
+using CocAutoplay.Engine;
 using CocAutoplay.Vision;
 using OpenCvSharp;
 
@@ -28,6 +29,12 @@ public sealed record RuntimeStatusInfo(
     string VlmModelDisplay,
     string VlmKeyPresenceDisplay);
 
+public sealed record StreamProbeInfo(
+    bool ScrcpyAvailable,
+    string BadgeText,
+    string SummaryText,
+    string DetailText);
+
 public sealed record EmulatorDiscoveryResult(
     bool ConsoleFound,
     string? ConsolePath,
@@ -51,29 +58,147 @@ public sealed record OnnxBenchmarkResult(
 /// <summary>
 /// Bridges the Aurora Glass Avalonia UI to <see cref="ProfileLoader"/>,
 /// <see cref="HistoryStore"/>, <see cref="RollingContext"/>, <see cref="System2Config"/>,
-/// <see cref="FrameWatcher"/>, read-only <see cref="LdPlayerManager"/>, and <see cref="OnnxDetector"/>.
+/// <see cref="FrameWatcher"/>, <see cref="FarmRunner"/>, read-only <see cref="LdPlayerManager"/>,
+/// and <see cref="OnnxDetector"/>.
 /// Never auto-creates stray DB files, never mutates emulators, and never runs <c>adb kill-server</c>.
 /// </summary>
-public sealed class WorkspaceDataService : IDisposable
+public sealed class WorkspaceDataService : IDisposable, IAsyncDisposable
 {
     public const int BenchmarkWarmupRuns = 1;
     public const int BenchmarkMeasuredRuns = 5;
     public static readonly TimeSpan WatcherPollInterval = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan TelemetryCycleDelay = TimeSpan.FromSeconds(1);
 
     private readonly string? _workspaceRoot;
     private readonly RollingContext _rolling = new(CoreConstants.DefaultRollingLength);
+    private readonly FarmRunner _farmRunner = new();
     private readonly Lock _watcherLock = new();
     private FrameWatcher? _frameWatcher;
     private IDisposable? _watcherSubscription;
     private int _testSignalSeq;
-    private bool _disposed;
+    private int _disposeState;
 
     public event Action<InterruptEvent>? FrameWatcherInterrupt;
+    public event Action<string, string>? FarmStatusChanged;
 
     public WorkspaceDataService()
     {
         _workspaceRoot = FindWorkspaceRoot();
+        _farmRunner.StatusChanged += OnFarmRunnerStatusChanged;
     }
+
+    public IReadOnlyDictionary<string, FarmStateSnapshot> ActiveFarmStates => _farmRunner.ActiveStates;
+
+    public FarmStateSnapshot? GetFarmState(string farmName) => _farmRunner.GetState(farmName);
+
+    /// <summary>
+    /// Starts a farm loop inside <see cref="FarmRunner"/> using a safe idle telemetry cycle
+    /// (zero ADB/emulator commands unless a live <see cref="GameSession"/> is explicitly attached).
+    /// Resumes immediately if the farm is currently paused.
+    /// </summary>
+    public void StartFarmController(string farmName, string presetTitle)
+    {
+        if (Volatile.Read(ref _disposeState) != 0 || string.IsNullOrWhiteSpace(farmName))
+            return;
+
+        var existing = _farmRunner.GetState(farmName);
+        if (existing?.State == FarmRunState.Paused)
+        {
+            _farmRunner.ResumeFarm(farmName);
+            return;
+        }
+        if (existing?.State is FarmRunState.Starting or FarmRunState.Running or FarmRunState.Stopping)
+            return;
+
+        var label = string.IsNullOrWhiteSpace(presetTitle) ? "Default" : presetTitle;
+        var reported = false;
+        try
+        {
+            _farmRunner.StartFarm(
+                farmName,
+                async (ctx, ct) =>
+                {
+                    await ctx.WaitIfPausedAsync(ct).ConfigureAwait(false);
+                    if (!reported)
+                    {
+                        reported = true;
+                        ctx.ReportStatus($"Telemetry active ({label}) — no ADB attached");
+                    }
+                    await Task.Delay(TelemetryCycleDelay, ct).ConfigureAwait(false);
+                },
+                cycleDelay: TimeSpan.FromMilliseconds(100));
+        }
+        catch (InvalidOperationException)
+        {
+            // Farm transitioned into an active state concurrently; ignore duplicate start.
+        }
+    }
+
+    /// <summary>
+    /// Attaches an explicit live <see cref="GameSession"/> cycle to <see cref="FarmRunner"/>.
+    /// Never called automatically by the desktop console.
+    /// </summary>
+    public void StartAttachedFarm(
+        string farmName,
+        GameSession session,
+        Func<GameSession, FarmContext, CancellationToken, Task> runCycleAsync,
+        TimeSpan? cycleDelay = null,
+        bool disposeSessionOnStop = false)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposeState) != 0, this);
+        _farmRunner.StartFarm(farmName, session, runCycleAsync, cycleDelay, disposeSessionOnStop);
+    }
+
+    public bool PauseFarmController(string farmName) => _farmRunner.PauseFarm(farmName);
+
+    public bool ResumeFarmController(string farmName) => _farmRunner.ResumeFarm(farmName);
+
+    public Task StopFarmControllerAsync(string farmName, TimeSpan? timeout = null) =>
+        _farmRunner.StopFarm(farmName, timeout);
+
+    public async Task StopAllFarmsAsync(TimeSpan? timeout = null)
+    {
+        var names = _farmRunner.ActiveStates.Keys.ToList();
+        if (names.Count == 0)
+            return;
+
+        await Task.WhenAll(names.Select(n => _farmRunner.StopFarm(n, timeout))).ConfigureAwait(false);
+    }
+
+    private void OnFarmRunnerStatusChanged(string farmName, string status)
+    {
+        FarmStatusChanged?.Invoke(farmName, status);
+    }
+
+    public StreamProbeInfo ProbeFrameStream()
+    {
+        try
+        {
+            var probe = ScrcpyFrameStream.ProbeAvailability();
+            var detail = probe.IsAvailable
+                ? $"Provider: {probe.ProviderName} • ffmpeg: {SafeToolLabel(probe.FfmpegPath)} • scrcpy: {SafeToolLabel(probe.ScrcpyServerPath)}"
+                : string.IsNullOrWhiteSpace(probe.MissingReason)
+                    ? $"Provider: {probe.ProviderName} • using safe ADB screencap fallback."
+                    : $"Provider: {probe.ProviderName} • {TruncateMessage(probe.MissingReason, 140)}";
+
+            return new StreamProbeInfo(
+                ScrcpyAvailable: probe.IsAvailable,
+                BadgeText: probe.IsAvailable ? "SCRCPY READY" : "ADB FALLBACK",
+                SummaryText: probe.Summary,
+                DetailText: detail);
+        }
+        catch (Exception ex)
+        {
+            return new StreamProbeInfo(
+                ScrcpyAvailable: false,
+                BadgeText: "ADB FALLBACK",
+                SummaryText: ScrcpyFrameStream.FallbackSummary,
+                DetailText: $"Probe failed safely ({ex.GetType().Name}); using ADB screencap fallback.");
+        }
+    }
+
+    private static string SafeToolLabel(string? path) =>
+        string.IsNullOrWhiteSpace(path) ? "not found" : Path.GetFileName(path);
 
     public bool IsFrameWatcherRunning
     {
@@ -102,7 +227,7 @@ public sealed class WorkspaceDataService : IDisposable
         FrameWatcher? watcherToStart = null;
         lock (_watcherLock)
         {
-            if (_disposed)
+            if (Volatile.Read(ref _disposeState) != 0)
                 return;
 
             if (_frameWatcher is { IsRunning: true })
@@ -693,13 +818,15 @@ public sealed class WorkspaceDataService : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposeState, 1) != 0)
+            return;
+
+        _farmRunner.StatusChanged -= OnFarmRunnerStatusChanged;
+
         FrameWatcher? watcher;
         IDisposable? subscription;
         lock (_watcherLock)
         {
-            if (_disposed)
-                return;
-            _disposed = true;
             watcher = _frameWatcher;
             subscription = _watcherSubscription;
             _frameWatcher = null;
@@ -708,6 +835,51 @@ public sealed class WorkspaceDataService : IDisposable
 
         subscription?.Dispose();
         watcher?.Dispose();
+
+        try
+        {
+            // Run off the calling thread so sync UI shutdown cannot deadlock on a SynchronizationContext.
+            Task.Run(() => _farmRunner.DisposeAsync().AsTask()).Wait(TimeSpan.FromSeconds(3));
+        }
+        catch
+        {
+            // Best-effort bounded shutdown.
+        }
+
+        _rolling.Clear();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposeState, 1) != 0)
+            return;
+
+        _farmRunner.StatusChanged -= OnFarmRunnerStatusChanged;
+
+        FrameWatcher? watcher;
+        IDisposable? subscription;
+        lock (_watcherLock)
+        {
+            watcher = _frameWatcher;
+            subscription = _watcherSubscription;
+            _frameWatcher = null;
+            _watcherSubscription = null;
+        }
+
+        subscription?.Dispose();
+        if (watcher is not null)
+        {
+            try
+            {
+                await watcher.StopAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+            }
+            finally
+            {
+                watcher.Dispose();
+            }
+        }
+
+        await _farmRunner.DisposeAsync().ConfigureAwait(false);
         _rolling.Clear();
     }
 }

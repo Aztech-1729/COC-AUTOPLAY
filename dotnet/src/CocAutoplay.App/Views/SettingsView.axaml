@@ -117,6 +117,23 @@
               <TextBlock Text="{Binding VlmKeyPresenceDisplay}" FontSize="12" Foreground="#94A3B8" />
             </StackPanel>
           </Border>
+
+          <Border Classes="glass-tile" Background="#80071220">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <TextBlock Text="Frame Stream Backend" FontSize="13" FontWeight="SemiBold" Foreground="#F8FAFC" VerticalAlignment="Center" />
+                <Border Grid.Column="1" Classes="pill" Padding="8,2" Background="{Binding StreamProbeBadgeBg}" BorderBrush="{Binding StreamProbeBadgeBorder}">
+                  <TextBlock Text="{Binding StreamProbeBadgeText}" FontSize="10" FontWeight="Bold" Foreground="{Binding StreamProbeBadgeFg}" />
+                </Border>
+              </Grid>
+              <TextBlock Text="{Binding StreamProbeSummary}" FontSize="12.5" FontWeight="SemiBold" Foreground="{Binding StreamProbeSummaryFg}" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding StreamProbeDetail}" FontSize="11.5" Foreground="#94A3B8" TextWrapping="Wrap" />
+              <Button Classes="mini-btn"
+                      HorizontalAlignment="Left"
+                      Content="Re-probe Stream"
+                      Command="{Binding ProbeStreamCommand}" />
+            </StackPanel>
+          </Border>
         </StackPanel>
       </Border>
     </Grid>

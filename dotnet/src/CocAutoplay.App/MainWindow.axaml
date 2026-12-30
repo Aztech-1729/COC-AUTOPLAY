@@ -74,14 +74,20 @@
                        TextTrimming="CharacterEllipsis" />
           </StackPanel>
 
-          <!-- Right Start / Pause Controls -->
-          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <!-- Right Start / Pause / Stop Controls -->
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
             <Button Classes="cta-primary"
                     Content="{Binding StartButtonText}"
+                    IsEnabled="{Binding CanStartOrResume}"
                     Command="{Binding StartCommand}" />
             <Button Classes="glass-btn"
-                    Content="{Binding PauseButtonText}"
+                    Content="Pause"
+                    IsEnabled="{Binding CanPause}"
                     Command="{Binding PauseCommand}" />
+            <Button Classes="glass-btn"
+                    Content="Stop"
+                    IsEnabled="{Binding CanStop}"
+                    Command="{Binding StopCommand}" />
           </StackPanel>
         </Grid>
       </Border>

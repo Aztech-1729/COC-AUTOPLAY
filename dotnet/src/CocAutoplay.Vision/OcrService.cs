@@ -4,6 +4,7 @@ using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
 using Windows.Storage.Streams;
 #endif
+using OpenCvSharp;
 
 namespace CocAutoplay.Vision;
 
@@ -87,4 +88,197 @@ public sealed class WinRtOcrAdapter : IOcrEngine
         return Task.FromResult(new OcrResult(string.Empty, false, EngineName, message));
     }
 #endif
+}
+
+/// <summary>
+/// Cross-platform, zero-PowerShell, zero-external-dependency OCR engine powered by
+/// <see cref="LootDigitReader.LoadGlyphTemplates"/> and <see cref="LootDigitReader.ReadDigitsFromTemplates(Mat, IReadOnlyList{GlyphTemplate}, double, bool)"/>.
+/// </summary>
+public sealed class TemplateOcrEngine : IOcrEngine, IDisposable
+{
+    private readonly object _sync = new();
+    private readonly string _fontDirectory;
+    private readonly double _minScore;
+    private readonly bool _isBinaryMask;
+    private readonly List<GlyphTemplate> _templates = [];
+    private readonly string? _loadError;
+    private bool _disposed;
+
+    public string EngineName => "TemplateGlyphOCR";
+    public string FontDirectory => _fontDirectory;
+
+    public bool IsAvailable
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return !_disposed && _templates.Count > 0;
+            }
+        }
+    }
+
+    public int TemplateCount
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _disposed ? 0 : _templates.Count;
+            }
+        }
+    }
+
+    public TemplateOcrEngine(
+        string? fontDirectory,
+        double minScore = LootDigitReader.DefaultMinGlyphScore,
+        bool isBinaryMask = false)
+    {
+        _minScore = minScore;
+        _isBinaryMask = isBinaryMask;
+
+        if (string.IsNullOrWhiteSpace(fontDirectory))
+        {
+            _fontDirectory = string.Empty;
+            _loadError = "Font directory path is empty.";
+            return;
+        }
+
+        string fullDir;
+        try
+        {
+            fullDir = Path.GetFullPath(fontDirectory);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            _fontDirectory = string.Empty;
+            _loadError = $"Invalid font directory path: {ex.Message}";
+            return;
+        }
+
+        _fontDirectory = fullDir;
+        if (!Directory.Exists(fullDir))
+        {
+            _loadError = $"Font directory not found: {fullDir}";
+            return;
+        }
+
+        try
+        {
+            IReadOnlyList<GlyphTemplate> loaded = LootDigitReader.LoadGlyphTemplates(fullDir);
+            _templates.AddRange(loaded);
+            if (_templates.Count == 0)
+            {
+                _loadError = $"No glyph templates found in: {fullDir}";
+            }
+        }
+        catch (Exception ex) when (ex is DirectoryNotFoundException or IOException or UnauthorizedAccessException or OpenCvSharpException)
+        {
+            DisposeTemplatesLocked();
+            _loadError = $"Failed to load glyph templates from '{fullDir}': {ex.Message}";
+        }
+    }
+
+    public Task<OcrResult> RecognizeAsync(ReadOnlyMemory<byte> imageBytes, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+        }
+
+        if (imageBytes.IsEmpty)
+        {
+            return Task.FromResult(new OcrResult(string.Empty, false, EngineName, "Image buffer is empty."));
+        }
+
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_templates.Count == 0)
+            {
+                return Task.FromResult(new OcrResult(string.Empty, false, EngineName, _loadError ?? "No glyph templates are loaded."));
+            }
+        }
+
+        Mat? decoded = null;
+        try
+        {
+            decoded = Cv2.ImDecode(imageBytes.ToArray(), ImreadModes.Unchanged);
+            if (decoded is null || decoded.Empty())
+            {
+                return Task.FromResult(new OcrResult(string.Empty, false, EngineName, "Failed to decode image bytes."));
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(Recognize(decoded));
+        }
+        catch (OpenCvSharpException ex)
+        {
+            return Task.FromResult(new OcrResult(string.Empty, false, EngineName, $"Failed to decode image bytes: {ex.Message}"));
+        }
+        finally
+        {
+            decoded?.Dispose();
+        }
+    }
+
+    public OcrResult Recognize(Mat image, double? minScore = null, bool? isBinaryMask = null)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            if (image.Empty())
+            {
+                return new OcrResult(string.Empty, false, EngineName, "Image frame is empty.");
+            }
+
+            if (_templates.Count == 0)
+            {
+                return new OcrResult(string.Empty, false, EngineName, _loadError ?? "No glyph templates are loaded.");
+            }
+
+            try
+            {
+                string text = LootDigitReader.ReadDigitsFromTemplates(
+                    image,
+                    _templates,
+                    minScore ?? _minScore,
+                    isBinaryMask ?? _isBinaryMask);
+                return new OcrResult(text, true, EngineName);
+            }
+            catch (Exception ex) when (ex is OpenCvSharpException or ArgumentException)
+            {
+                return new OcrResult(string.Empty, false, EngineName, $"Template OCR failed: {ex.Message}");
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_sync)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            DisposeTemplatesLocked();
+        }
+    }
+
+    private void DisposeTemplatesLocked()
+    {
+        for (int i = 0; i < _templates.Count; i++)
+        {
+            _templates[i].Dispose();
+        }
+
+        _templates.Clear();
+    }
 }

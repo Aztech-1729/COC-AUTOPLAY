@@ -160,6 +160,7 @@ public sealed class FarmRunner : IAsyncDisposable
 
         FarmEntry entry;
         CancellationTokenSource? oldCtsToDispose = null;
+        Task? oldLoopTask = null;
 
         lock (_lock)
         {
@@ -172,6 +173,7 @@ public sealed class FarmRunner : IAsyncDisposable
                     throw new InvalidOperationException($"Farm '{key}' is already active (state: {existing.State}).");
                 }
                 oldCtsToDispose = existing.TakeCtsForDisposal();
+                oldLoopTask = existing.LoopTask;
             }
 
             entry = new FarmEntry(key);
@@ -190,7 +192,8 @@ public sealed class FarmRunner : IAsyncDisposable
             entry.LoopTask = Task.Run(() => RunLoopAsync(entry, context, runCycleAsync, cleanupAsync, effectiveDelay, token), CancellationToken.None);
         }
 
-        oldCtsToDispose?.Dispose();
+        // Defer disposal until the prior loop task exits completely (past its final EmitStatus).
+        DisposeCtsAfterTask(oldCtsToDispose, oldLoopTask);
         EmitStatus(key, "Starting");
     }
 
@@ -361,14 +364,13 @@ public sealed class FarmRunner : IAsyncDisposable
         }
 
         CancellationTokenSource? ctsToDispose = null;
+        Task? pendingTask = null;
         lock (_lock)
         {
-            if (loopTask is null || loopTask.IsCompleted)
-            {
-                ctsToDispose = entry.TakeCtsForDisposal();
-            }
+            ctsToDispose = entry.TakeCtsForDisposal();
+            pendingTask = entry.LoopTask;
         }
-        ctsToDispose?.Dispose();
+        DisposeCtsAfterTask(ctsToDispose, pendingTask);
     }
 
     public async ValueTask DisposeAsync()
@@ -386,7 +388,7 @@ public sealed class FarmRunner : IAsyncDisposable
 
         await Task.WhenAll(names.Select(name => StopFarm(name))).ConfigureAwait(false);
 
-        List<CancellationTokenSource> remaining = [];
+        List<(CancellationTokenSource Cts, Task? LoopTask)> remaining = [];
         lock (_lock)
         {
             foreach (var entry in _farms.Values)
@@ -394,15 +396,15 @@ public sealed class FarmRunner : IAsyncDisposable
                 var cts = entry.TakeCtsForDisposal();
                 if (cts is not null)
                 {
-                    remaining.Add(cts);
+                    remaining.Add((cts, entry.LoopTask));
                 }
             }
             _farms.Clear();
         }
 
-        foreach (var cts in remaining)
+        foreach (var (cts, loopTask) in remaining)
         {
-            cts.Dispose();
+            DisposeCtsAfterTask(cts, loopTask);
         }
     }
 
@@ -607,6 +609,27 @@ public sealed class FarmRunner : IAsyncDisposable
                 // UI listener faults must never destabilize farm orchestration.
             }
         }
+    }
+
+    private static void DisposeCtsAfterTask(CancellationTokenSource? cts, Task? loopTask)
+    {
+        if (cts is null)
+        {
+            return;
+        }
+
+        if (loopTask is null || loopTask.IsCompleted)
+        {
+            cts.Dispose();
+            return;
+        }
+
+        _ = loopTask.ContinueWith(
+            static (_, state) => ((CancellationTokenSource)state!).Dispose(),
+            cts,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     private static bool IsActiveState(FarmRunState state) =>

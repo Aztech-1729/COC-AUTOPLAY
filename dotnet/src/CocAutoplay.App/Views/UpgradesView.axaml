@@ -88,12 +88,10 @@
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                       <Button Classes="mini-btn"
                               Content="↑"
-                              Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).MovePriorityUpCommand}"
-                              CommandParameter="{Binding}" />
+                              Command="{Binding MoveUpCommand}" />
                       <Button Classes="mini-btn"
                               Content="↓"
-                              Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).MovePriorityDownCommand}"
-                              CommandParameter="{Binding}" />
+                              Command="{Binding MoveDownCommand}" />
                     </StackPanel>
                   </Grid>
                 </Border>

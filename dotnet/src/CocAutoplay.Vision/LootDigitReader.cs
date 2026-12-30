@@ -316,10 +316,22 @@ public static class LootDigitReader
         }
         else if (dotCount == 1 && commaCount == 0)
         {
+            // Reject trailing decimal dot (e.g. "12.k").
+            if (token[^1] == '.')
+            {
+                return null;
+            }
+
             decimalToken = token;
         }
         else if (commaCount == 1 && dotCount == 0)
         {
+            // Reject trailing comma (e.g. "12,k").
+            if (token[^1] == ',')
+            {
+                return null;
+            }
+
             // "1,500k" -> thousands separator; "12,5k" / "12,75k" -> decimal comma.
             int commaIdx = token.IndexOf(',');
             int digitsAfter = token.Length - commaIdx - 1;
@@ -333,31 +345,43 @@ public static class LootDigitReader
                 decimalToken = token.Replace(',', '.');
             }
         }
+        else if (dotCount > 1 && commaCount == 0)
+        {
+            // Multiple dots without commas are only valid as strict thousands grouping (e.g. "1.234.567k").
+            // Rejects malformed forms such as "12..5k", "1.2.3k", and "1.234.5k".
+            if (!IsValidThousandsGrouped(token, '.', requireShortFirstGroup: true))
+            {
+                return null;
+            }
+
+            decimalToken = token.Replace(".", string.Empty);
+        }
+        else if (commaCount > 1 && dotCount == 0)
+        {
+            // Multiple commas without dots are only valid as strict thousands grouping (e.g. "1,234,567k").
+            if (!IsValidThousandsGrouped(token, ',', requireShortFirstGroup: true))
+            {
+                return null;
+            }
+
+            decimalToken = token.Replace(",", string.Empty);
+        }
         else
         {
-            // Multiple separators (e.g. "1,234.5k" or "1,234,567k"): treat last separator as decimal only if 1-2 trailing digits.
+            // Mixed dots and commas (e.g. "1,234.5k" or "1.234,50M"): last separator must be a decimal
+            // separator with 1-2 trailing digits, and the integer part must use strict grouping with the other separator.
             int lastDot = token.LastIndexOf('.');
             int lastComma = token.LastIndexOf(',');
             int lastSep = Math.Max(lastDot, lastComma);
-            int trailing = token.Length - lastSep - 1;
-            var sb = new StringBuilder(token.Length);
-            for (int i = 0; i < token.Length; i++)
+            char groupSep = lastDot > lastComma ? ',' : '.';
+            string intPart = token[..lastSep];
+            string fracPart = token[(lastSep + 1)..];
+            if (fracPart.Length is < 1 or > 2 || !IsValidThousandsGrouped(intPart, groupSep, requireShortFirstGroup: true))
             {
-                char c = token[i];
-                if (c is '.' or ',')
-                {
-                    if (i == lastSep && trailing is >= 1 and <= 2)
-                    {
-                        sb.Append('.');
-                    }
-                }
-                else
-                {
-                    sb.Append(c);
-                }
+                return null;
             }
 
-            decimalToken = sb.ToString();
+            decimalToken = string.Concat(intPart.Replace(groupSep.ToString(), string.Empty), ".", fracPart);
         }
 
         if (!decimal.TryParse(decimalToken, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal value))
@@ -391,22 +415,19 @@ public static class LootDigitReader
             else if (token[i] == ',') commaCount++;
         }
 
-        // Reject bare decimal values without magnitude suffix (e.g. "12.5") rather than fabricating "125".
-        if (dotCount == 1 && commaCount == 0)
+        if (dotCount > 0 && commaCount > 0)
         {
-            int idx = token.IndexOf('.');
-            if (token.Length - idx - 1 != 3)
-            {
-                return null;
-            }
+            return null;
         }
-        else if (commaCount == 1 && dotCount == 0)
+
+        if (dotCount > 0 && !IsValidThousandsGrouped(token, '.', requireShortFirstGroup: false))
         {
-            int idx = token.IndexOf(',');
-            if (token.Length - idx - 1 != 3)
-            {
-                return null;
-            }
+            return null;
+        }
+
+        if (commaCount > 0 && !IsValidThousandsGrouped(token, ',', requireShortFirstGroup: false))
+        {
+            return null;
         }
 
         var digits = new StringBuilder(token.Length);
@@ -427,6 +448,46 @@ public static class LootDigitReader
         return long.TryParse(digits.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out long result)
             ? result
             : null;
+    }
+
+    private static bool IsValidThousandsGrouped(string value, char separator, bool requireShortFirstGroup)
+    {
+        if (value.Length == 0)
+        {
+            return false;
+        }
+
+        string[] parts = value.Split(separator);
+        if (parts[0].Length == 0 || (requireShortFirstGroup && parts[0].Length > 3))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < parts[0].Length; i++)
+        {
+            if (!char.IsAsciiDigit(parts[0][i]))
+            {
+                return false;
+            }
+        }
+
+        for (int i = 1; i < parts.Length; i++)
+        {
+            if (parts[i].Length != 3)
+            {
+                return false;
+            }
+
+            for (int j = 0; j < 3; j++)
+            {
+                if (!char.IsAsciiDigit(parts[i][j]))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     private static string ReadDigitsFromTemplatesCore(

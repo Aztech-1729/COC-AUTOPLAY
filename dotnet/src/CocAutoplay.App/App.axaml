@@ -164,6 +164,9 @@
       <Setter Property="Background" Value="{StaticResource PrimaryCtaHoverBrush}" />
       <Setter Property="Foreground" Value="#02101B" />
     </Style>
+    <Style Selector="Button.cta-primary:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Opacity" Value="0.55" />
+    </Style>
 
     <!-- Ghost / Glass Secondary Button -->
     <Style Selector="Button.glass-btn">
@@ -180,6 +183,12 @@
     <Style Selector="Button.glass-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="#2D38BDF8" />
       <Setter Property="BorderBrush" Value="{StaticResource CyanBorderBrush}" />
+    </Style>
+    <Style Selector="Button.glass-btn:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Opacity" Value="0.6" />
+      <Setter Property="TextBlock.Foreground" Value="#94A3B8" />
+      <Setter Property="Background" Value="#1494CBF8" />
+      <Setter Property="BorderBrush" Value="{StaticResource GlassBorderBrush}" />
     </Style>
 
     <!-- Preset Action Row Button -->

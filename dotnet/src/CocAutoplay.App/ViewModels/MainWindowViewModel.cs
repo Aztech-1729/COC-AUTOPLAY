@@ -3,10 +3,11 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using CocAutoplay.App.Services;
 using CocAutoplay.Core;
+using CocAutoplay.Engine;
 
 namespace CocAutoplay.App.ViewModels;
 
-public sealed class MainWindowViewModel : ViewModelBase, IDisposable
+public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisposable
 {
     private static readonly IBrush EmeraldSoft = new SolidColorBrush(Color.Parse("#2434D399"));
     private static readonly IBrush EmeraldBorder = new SolidColorBrush(Color.Parse("#5534D399"));
@@ -67,6 +68,13 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     private bool _directMlReady;
     private bool _vlmConfigured;
     private bool _suppressToggleEvents;
+    private bool _suppressFarmToggleEvents;
+    private bool _isStoppingFarms;
+    private string _farmRunnerBadgeLine = "FarmRunner: idle";
+    private bool _streamScrcpyAvailable;
+    private string _streamProbeBadgeText = "ADB FALLBACK";
+    private string _streamProbeSummary = "ADB screencap fallback";
+    private string _streamProbeDetail = "Awaiting ScrcpyFrameStream availability probe.";
     private string _vlmEndpointDisplay = "Not configured (disabled — safe default)";
     private string _vlmModelDisplay = "Model: default (not set)";
     private string _vlmKeyPresenceDisplay = "API key env var: not set";
@@ -101,6 +109,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     public RelayCommand NavigateCommand { get; }
     public RelayCommand StartCommand { get; }
     public RelayCommand PauseCommand { get; }
+    public RelayCommand StopCommand { get; }
+    public RelayCommand ProbeStreamCommand { get; }
     public RelayCommand ApplyPresetCommand { get; }
     public RelayCommand ClearLogCommand { get; }
     public RelayCommand AppendHeartbeatCommand { get; }
@@ -122,6 +132,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     {
         _dataService = dataService;
         _dataService.FrameWatcherInterrupt += OnFrameWatcherInterrupt;
+        _dataService.FarmStatusChanged += OnFarmStatusChanged;
 
         NavigateCommand = new RelayCommand(param =>
         {
@@ -129,8 +140,10 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
                 ActivePage = page;
         });
 
-        StartCommand = new RelayCommand(ToggleStart);
-        PauseCommand = new RelayCommand(TogglePause);
+        StartCommand = new RelayCommand(ToggleStart, () => CanStartOrResume);
+        PauseCommand = new RelayCommand(PauseFarms, () => CanPause);
+        StopCommand = new RelayCommand(() => _ = StopFarmsAsync(), () => CanStop);
+        ProbeStreamCommand = new RelayCommand(RefreshStreamProbe);
         ApplyPresetCommand = new RelayCommand(param =>
         {
             if (param is StrategyPresetViewModel preset)
@@ -166,6 +179,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         InitializePresets();
         InitializeUpgrades();
         LoadEnvironmentStatus();
+        RefreshStreamProbe(logEvent: false);
         LoadFarms();
         LoadHistory();
 
@@ -209,6 +223,12 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             OnPropertyChanged(nameof(StatusBorderBrush));
             OnPropertyChanged(nameof(StartButtonText));
             OnPropertyChanged(nameof(PauseButtonText));
+            OnPropertyChanged(nameof(CanStartOrResume));
+            OnPropertyChanged(nameof(CanPause));
+            OnPropertyChanged(nameof(CanStop));
+            StartCommand.RaiseCanExecuteChanged();
+            PauseCommand.RaiseCanExecuteChanged();
+            StopCommand.RaiseCanExecuteChanged();
         }
     }
 
@@ -240,6 +260,23 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
     public string StartButtonText => BotState == "Running" ? "Running..." : BotState == "Paused" ? "Resume" : "Start";
     public string PauseButtonText => BotState == "Paused" ? "Stop" : "Pause";
+    public bool CanStartOrResume => !_isStoppingFarms && BotState != "Running";
+    public bool CanPause => !_isStoppingFarms && BotState == "Running";
+    public bool CanStop => !_isStoppingFarms && BotState is "Running" or "Paused";
+
+    public string FarmRunnerBadgeLine
+    {
+        get => _farmRunnerBadgeLine;
+        private set => SetProperty(ref _farmRunnerBadgeLine, value);
+    }
+
+    public string StreamProbeBadgeText { get => _streamProbeBadgeText; private set => SetProperty(ref _streamProbeBadgeText, value); }
+    public IBrush StreamProbeBadgeBg => _streamScrcpyAvailable ? EmeraldSoft : GoldSoft;
+    public IBrush StreamProbeBadgeBorder => _streamScrcpyAvailable ? EmeraldBorder : GoldBorder;
+    public IBrush StreamProbeBadgeFg => _streamScrcpyAvailable ? EmeraldFg : GoldFg;
+    public string StreamProbeSummary { get => _streamProbeSummary; private set => SetProperty(ref _streamProbeSummary, value); }
+    public IBrush StreamProbeSummaryFg => _streamScrcpyAvailable ? EmeraldFg : GoldFg;
+    public string StreamProbeDetail { get => _streamProbeDetail; private set => SetProperty(ref _streamProbeDetail, value); }
 
     public string HeaderStatusText
     {
@@ -286,7 +323,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         }
     }
 
-    public string FarmsSummaryCaption => $"{Farms.Count(f => f.IsEnabled)} of {Farms.Count} enabled • Toggle switches update view posture";
+    public string FarmsSummaryCaption => $"{Farms.Count(f => f.IsEnabled)} of {Farms.Count} enabled • Toggle switches on Farms";
 
     // LDPlayer read-only discovery properties
     public bool IsDiscoveringLdPlayer
@@ -359,9 +396,9 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     public bool ShowDiscoveryEmptyMessage => DiscoveredInstances.Count == 0;
 
     // Dashboard gauges & KPIs
-    public string GoldGaugeText => FarmCardViewModel.FormatCompact((int)Math.Min(int.MaxValue, _sessionGold));
-    public string ElixirGaugeText => FarmCardViewModel.FormatCompact((int)Math.Min(int.MaxValue, _sessionElixir));
-    public string DarkGaugeText => FarmCardViewModel.FormatCompact((int)Math.Min(int.MaxValue, _sessionDark));
+    public string GoldGaugeText => FarmCardViewModel.FormatLootCompact(_sessionGold);
+    public string ElixirGaugeText => FarmCardViewModel.FormatLootCompact(_sessionElixir);
+    public string DarkGaugeText => FarmCardViewModel.FormatLootCompact(_sessionDark);
     public string GoldGaugeSubtitle => _sessionGold > 0 ? $"{_sessionGold:N0} total" : "Target 12M";
     public string ElixirGaugeSubtitle => _sessionElixir > 0 ? $"{_sessionElixir:N0} total" : "Target 12M";
     public string DarkGaugeSubtitle => _sessionDark > 0 ? $"{_sessionDark:N0} total" : "Target 180k";
@@ -574,39 +611,26 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void InitializePresets()
     {
-        StrategyPresets.Add(new StrategyPresetViewModel
+        StrategyPresetViewModel CreatePreset(string id, string title, string subtitle, string icon, string accent, bool selected = false)
         {
-            Id = "hero-dark",
-            Title = "Hero-Only Dark Push",
-            Subtitle = "Reserve gold • hold builders for heroes",
-            IconGlyph = "♛",
-            AccentHex = "#A78BFA",
-            IsSelected = true
-        });
-        StrategyPresets.Add(new StrategyPresetViewModel
-        {
-            Id = "max-farm",
-            Title = "Max Farm + Auto Upgrades",
-            Subtitle = "Fill storages & keep builders busy",
-            IconGlyph = "▶",
-            AccentHex = "#34D399"
-        });
-        StrategyPresets.Add(new StrategyPresetViewModel
-        {
-            Id = "dead-base",
-            Title = "Dead-Base Speed Hunt",
-            Subtitle = "Fast next-delay collector raids",
-            IconGlyph = "⚡",
-            AccentHex = "#FBBF24"
-        });
-        StrategyPresets.Add(new StrategyPresetViewModel
-        {
-            Id = "trophy",
-            Title = "War / Trophy Push",
-            Subtitle = "High-star tactical corner entries",
-            IconGlyph = "★",
-            AccentHex = "#38BDF8"
-        });
+            StrategyPresetViewModel? preset = null;
+            preset = new StrategyPresetViewModel
+            {
+                Id = id,
+                Title = title,
+                Subtitle = subtitle,
+                IconGlyph = icon,
+                AccentHex = accent,
+                IsSelected = selected,
+                ApplyCommand = new RelayCommand(() => SelectPreset(preset!))
+            };
+            return preset;
+        }
+
+        StrategyPresets.Add(CreatePreset("hero-dark", "Hero-Only Dark Push", "Reserve gold • hold builders for heroes", "♛", "#A78BFA", selected: true));
+        StrategyPresets.Add(CreatePreset("max-farm", "Max Farm + Auto Upgrades", "Fill storages & keep builders busy", "▶", "#34D399"));
+        StrategyPresets.Add(CreatePreset("dead-base", "Dead-Base Speed Hunt", "Fast next-delay collector raids", "⚡", "#FBBF24"));
+        StrategyPresets.Add(CreatePreset("trophy", "War / Trophy Push", "High-star tactical corner entries", "★", "#38BDF8"));
     }
 
     private void InitializeUpgrades()
@@ -682,12 +706,29 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             OnChanged = SyncPriority
         });
 
-        UpgradePriorities.Add(new UpgradePriorityItemViewModel { Rank = 1, Key = "hero", Label = "Heroes", ResourceHint = "Dark Elixir / Elixir", AccentHex = "#A78BFA", IsEnabled = true });
-        UpgradePriorities.Add(new UpgradePriorityItemViewModel { Rank = 2, Key = "pet", Label = "Pet House", ResourceHint = "Dark Elixir (spare)", AccentHex = "#2DD4BF", IsEnabled = true });
-        UpgradePriorities.Add(new UpgradePriorityItemViewModel { Rank = 3, Key = "lab", Label = "Laboratory", ResourceHint = "Elixir / Dark Elixir", AccentHex = "#C084FC", IsEnabled = true });
-        UpgradePriorities.Add(new UpgradePriorityItemViewModel { Rank = 4, Key = "town_hall", Label = "Town Hall", ResourceHint = "Gold", AccentHex = "#FBBF24", IsEnabled = false });
-        UpgradePriorities.Add(new UpgradePriorityItemViewModel { Rank = 5, Key = "building", Label = "Buildings", ResourceHint = "Gold / Elixir", AccentHex = "#38BDF8", IsEnabled = false });
-        UpgradePriorities.Add(new UpgradePriorityItemViewModel { Rank = 6, Key = "wall", Label = "Walls", ResourceHint = "Excess Gold / Elixir", AccentHex = "#34D399", IsEnabled = false });
+        UpgradePriorityItemViewModel CreatePriority(int rank, string key, string label, string hint, string accent, bool enabled)
+        {
+            UpgradePriorityItemViewModel? item = null;
+            item = new UpgradePriorityItemViewModel
+            {
+                Rank = rank,
+                Key = key,
+                Label = label,
+                ResourceHint = hint,
+                AccentHex = accent,
+                IsEnabled = enabled,
+                MoveUpCommand = new RelayCommand(() => MovePriority(item!, -1)),
+                MoveDownCommand = new RelayCommand(() => MovePriority(item!, 1))
+            };
+            return item;
+        }
+
+        UpgradePriorities.Add(CreatePriority(1, "hero", "Heroes", "Dark Elixir / Elixir", "#A78BFA", true));
+        UpgradePriorities.Add(CreatePriority(2, "pet", "Pet House", "Dark Elixir (spare)", "#2DD4BF", true));
+        UpgradePriorities.Add(CreatePriority(3, "lab", "Laboratory", "Elixir / Dark Elixir", "#C084FC", true));
+        UpgradePriorities.Add(CreatePriority(4, "town_hall", "Town Hall", "Gold", "#FBBF24", false));
+        UpgradePriorities.Add(CreatePriority(5, "building", "Buildings", "Gold / Elixir", "#38BDF8", false));
+        UpgradePriorities.Add(CreatePriority(6, "wall", "Walls", "Excess Gold / Elixir", "#34D399", false));
     }
 
     private void ApplyHeroOnlyToToggles(bool heroOnly)
@@ -727,31 +768,187 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void ToggleStart()
     {
-        BotState = "Running";
-        HeaderStatusText = $"Active posture: {SelectedPresetTitle} (desktop preview)";
-        HeroHeadline = "Telemetry active";
-        HeroDescription = "Monitoring RollingContext stream, local history.db, and opt-in FrameWatcher loop. Emulator/ADB mutations remain decoupled.";
-        RecordEvent("ok", "controller", $"Switched state to RUNNING ({SelectedPresetTitle}).");
-    }
+        if (_disposed || _isStoppingFarms)
+            return;
 
-    private void TogglePause()
-    {
         if (BotState == "Paused")
         {
-            BotState = "Stopped";
-            HeaderStatusText = "Stopped cleanly";
-            HeroHeadline = "Session stopped";
-            HeroDescription = "All desktop telemetry monitors returned to idle state. Press Start to resume preview monitoring.";
-            RecordEvent("info", "controller", "Switched state to STOPPED.");
+            var resumed = 0;
+            foreach (var name in _dataService.ActiveFarmStates.Keys.ToList())
+            {
+                if (_dataService.ResumeFarmController(name))
+                    resumed++;
+            }
+
+            foreach (var farm in Farms.Where(f => f.IsEnabled))
+            {
+                var st = _dataService.GetFarmState(farm.Name);
+                if (st is null || st.State is FarmRunState.Stopped or FarmRunState.Faulted or FarmRunState.Idle)
+                {
+                    _dataService.StartFarmController(farm.Name, SelectedPresetTitle);
+                    resumed++;
+                }
+            }
+
+            BotState = "Running";
+            HeaderStatusText = $"Resumed {Math.Max(1, resumed)} farm loop(s): {SelectedPresetTitle}";
+            HeroHeadline = "Telemetry active";
+            HeroDescription = "FarmRunner loops active with no ADB/emulator commands attached. Monitoring RollingContext, history.db, and opt-in FrameWatcher.";
+            RecordEvent("ok", "runner", $"Resumed FarmRunner ({resumed} farm(s), preset: {SelectedPresetTitle}).");
+            UpdateFarmRunnerBadge();
+            return;
         }
-        else
+
+        var targets = Farms.Where(f => f.IsEnabled).Select(f => f.Name).ToList();
+        if (targets.Count == 0)
+            targets.Add("console");
+
+        foreach (var target in targets)
+            _dataService.StartFarmController(target, SelectedPresetTitle);
+
+        BotState = "Running";
+        HeaderStatusText = $"Active: {SelectedPresetTitle} ({targets.Count} farm(s), no ADB attached)";
+        HeroHeadline = "Telemetry active";
+        HeroDescription = "FarmRunner manages live Start/Pause/Stop farm state transitions safely without invoking ADB or emulators unless explicitly attached.";
+        RecordEvent("ok", "runner", $"Started FarmRunner for {targets.Count} farm(s) ({SelectedPresetTitle}; no ADB attached).");
+        UpdateFarmRunnerBadge();
+    }
+
+    private void PauseFarms()
+    {
+        if (_disposed || _isStoppingFarms || BotState != "Running")
+            return;
+
+        var paused = 0;
+        foreach (var name in _dataService.ActiveFarmStates.Keys.ToList())
         {
-            BotState = "Paused";
-            HeaderStatusText = "Paused by user";
-            HeroHeadline = "Paused";
-            HeroDescription = "Desktop console paused. Farm profile settings and priority order remain preserved.";
-            RecordEvent("info", "controller", "Switched state to PAUSED.");
+            if (_dataService.PauseFarmController(name))
+                paused++;
         }
+
+        BotState = "Paused";
+        HeaderStatusText = $"Paused ({paused} farm(s))";
+        HeroHeadline = "Paused";
+        HeroDescription = "FarmRunner loops are paused cleanly at their async gate. Resume anytime or Stop to release loop resources.";
+        RecordEvent("info", "runner", $"Paused {paused} active FarmRunner loop(s).");
+        UpdateFarmRunnerBadge();
+    }
+
+    private async Task StopFarmsAsync()
+    {
+        if (_disposed || _isStoppingFarms)
+            return;
+
+        _isStoppingFarms = true;
+        HeaderStatusText = "Stopping FarmRunner loops...";
+        OnPropertyChanged(nameof(CanStartOrResume));
+        OnPropertyChanged(nameof(CanPause));
+        OnPropertyChanged(nameof(CanStop));
+        StartCommand.RaiseCanExecuteChanged();
+        PauseCommand.RaiseCanExecuteChanged();
+        StopCommand.RaiseCanExecuteChanged();
+
+        try
+        {
+            await _dataService.StopAllFarmsAsync(TimeSpan.FromSeconds(3));
+            if (_disposed)
+                return;
+
+            PostToUi(() =>
+            {
+                BotState = "Stopped";
+                HeaderStatusText = "Stopped cleanly";
+                HeroHeadline = "Session stopped";
+                HeroDescription = "All FarmRunner loops stopped and cleaned up. Press Start to launch telemetry again.";
+                RecordEvent("info", "runner", "Stopped all FarmRunner loops cleanly.");
+                UpdateFarmRunnerBadge();
+            });
+        }
+        finally
+        {
+            if (!_disposed)
+            {
+                PostToUi(() =>
+                {
+                    _isStoppingFarms = false;
+                    OnPropertyChanged(nameof(CanStartOrResume));
+                    OnPropertyChanged(nameof(CanPause));
+                    OnPropertyChanged(nameof(CanStop));
+                    StartCommand.RaiseCanExecuteChanged();
+                    PauseCommand.RaiseCanExecuteChanged();
+                    StopCommand.RaiseCanExecuteChanged();
+                });
+            }
+        }
+    }
+
+    private void OnFarmStatusChanged(string farmName, string status)
+    {
+        if (_disposed)
+            return;
+
+        PostToUi(() =>
+        {
+            var snap = _dataService.GetFarmState(farmName);
+            var card = Farms.FirstOrDefault(f => string.Equals(f.Name, farmName, StringComparison.OrdinalIgnoreCase));
+            if (card is not null && snap is not null)
+            {
+                card.SetRunnerState(snap.State switch
+                {
+                    FarmRunState.Idle => "READY",
+                    _ => snap.State.ToString().ToUpperInvariant()
+                });
+            }
+
+            UpdateFarmRunnerBadge();
+
+            // Log concise transitions/errors without flooding every heartbeat.
+            if (status is "Starting" or "Running" or "Paused" or "Stopping" or "Stopped"
+                || status.StartsWith("Faulted:", StringComparison.Ordinal)
+                || status.StartsWith("Retrying", StringComparison.Ordinal)
+                || status.Contains("no ADB", StringComparison.OrdinalIgnoreCase))
+            {
+                var kind = status.StartsWith("Faulted:", StringComparison.Ordinal)
+                    ? "error"
+                    : status is "Running" ? "ok" : "info";
+                RecordEvent(kind, farmName, $"FarmRunner: {status}");
+            }
+        });
+    }
+
+    private void UpdateFarmRunnerBadge()
+    {
+        var states = _dataService.ActiveFarmStates.Values;
+        var running = states.Count(s => s.State is FarmRunState.Starting or FarmRunState.Running);
+        var paused = states.Count(s => s.State == FarmRunState.Paused);
+        var faulted = states.Count(s => s.State == FarmRunState.Faulted);
+
+        FarmRunnerBadgeLine = (running, paused, faulted) switch
+        {
+            (> 0, > 0, _) => $"FarmRunner: {running} running, {paused} paused",
+            (> 0, 0, _) => $"FarmRunner: {running} running",
+            (0, > 0, _) => $"FarmRunner: {paused} paused",
+            (0, 0, > 0) => $"FarmRunner: {faulted} faulted",
+            _ => "FarmRunner: idle"
+        };
+    }
+
+    private void RefreshStreamProbe() => RefreshStreamProbe(logEvent: true);
+
+    private void RefreshStreamProbe(bool logEvent)
+    {
+        var probe = _dataService.ProbeFrameStream();
+        _streamScrcpyAvailable = probe.ScrcpyAvailable;
+        StreamProbeBadgeText = probe.BadgeText;
+        StreamProbeSummary = probe.SummaryText;
+        StreamProbeDetail = probe.DetailText;
+        OnPropertyChanged(nameof(StreamProbeBadgeBg));
+        OnPropertyChanged(nameof(StreamProbeBadgeBorder));
+        OnPropertyChanged(nameof(StreamProbeBadgeFg));
+        OnPropertyChanged(nameof(StreamProbeSummaryFg));
+
+        if (logEvent)
+            RecordEvent(probe.ScrcpyAvailable ? "ok" : "info", "stream", $"Stream probe: {probe.SummaryText}");
     }
 
     private void SelectPreset(StrategyPresetViewModel preset)
@@ -770,28 +967,56 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void LoadFarms()
     {
-        var result = _dataService.LoadFarmProfiles();
-        Farms.Clear();
-        FarmsPreview.Clear();
-        foreach (var card in result.Cards)
+        _suppressFarmToggleEvents = true;
+        try
         {
-            card.PropertyChanged += (_, args) =>
+            var result = _dataService.LoadFarmProfiles();
+            Farms.Clear();
+            FarmsPreview.Clear();
+            foreach (var card in result.Cards)
             {
-                if (args.PropertyName == nameof(FarmCardViewModel.IsEnabled))
+                var snap = _dataService.GetFarmState(card.Name);
+                if (snap is not null && snap.State != FarmRunState.Idle)
+                    card.SetRunnerState(snap.State.ToString().ToUpperInvariant());
+
+                card.PropertyChanged += (_, args) =>
                 {
+                    if (_suppressFarmToggleEvents || args.PropertyName != nameof(FarmCardViewModel.IsEnabled))
+                        return;
+
                     OnPropertyChanged(nameof(FarmsSummaryCaption));
-                    RecordEvent("info", card.Name, card.IsEnabled ? "Farm toggled ON." : "Farm toggled OFF.");
-                }
-            };
-            Farms.Add(card);
+                    if (card.IsEnabled)
+                    {
+                        if (BotState == "Running")
+                            _dataService.StartFarmController(card.Name, SelectedPresetTitle);
+                        RecordEvent("info", card.Name, BotState == "Running"
+                            ? "Farm toggled ON — started in FarmRunner."
+                            : "Farm toggled ON.");
+                    }
+                    else
+                    {
+                        if (BotState is "Running" or "Paused")
+                            _ = _dataService.StopFarmControllerAsync(card.Name, TimeSpan.FromSeconds(2));
+                        RecordEvent("info", card.Name, BotState is "Running" or "Paused"
+                            ? "Farm toggled OFF — stopping in FarmRunner."
+                            : "Farm toggled OFF.");
+                    }
+                };
+                Farms.Add(card);
+            }
+
+            foreach (var preview in Farms.Take(4))
+                FarmsPreview.Add(preview);
+
+            FarmsSourcePill = result.SourceLabel;
+            OnPropertyChanged(nameof(FarmsSummaryCaption));
+            OnPropertyChanged(nameof(ActiveProfileLine));
+            UpdateFarmRunnerBadge();
         }
-
-        foreach (var preview in Farms.Take(4))
-            FarmsPreview.Add(preview);
-
-        FarmsSourcePill = result.SourceLabel;
-        OnPropertyChanged(nameof(FarmsSummaryCaption));
-        OnPropertyChanged(nameof(ActiveProfileLine));
+        finally
+        {
+            _suppressFarmToggleEvents = false;
+        }
     }
 
     private async Task DiscoverLdPlayerAsync()
@@ -1054,9 +1279,9 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         }
 
         HistoryTotalBattles = snapshot.TotalBattles.ToString("N0");
-        HistoryTotalGold = FarmCardViewModel.FormatCompact((int)Math.Min(int.MaxValue, snapshot.TotalGold));
-        HistoryTotalElixir = FarmCardViewModel.FormatCompact((int)Math.Min(int.MaxValue, snapshot.TotalElixir));
-        HistoryTotalDark = FarmCardViewModel.FormatCompact((int)Math.Min(int.MaxValue, snapshot.TotalDark));
+        HistoryTotalGold = FarmCardViewModel.FormatLootCompact(snapshot.TotalGold);
+        HistoryTotalElixir = FarmCardViewModel.FormatLootCompact(snapshot.TotalElixir);
+        HistoryTotalDark = FarmCardViewModel.FormatLootCompact(snapshot.TotalDark);
 
         OnPropertyChanged(nameof(GoldGaugeText));
         OnPropertyChanged(nameof(ElixirGaugeText));
@@ -1153,6 +1378,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         _disposed = true;
 
         _dataService.FrameWatcherInterrupt -= OnFrameWatcherInterrupt;
+        _dataService.FarmStatusChanged -= OnFarmStatusChanged;
 
         _discoveryCts?.Cancel();
         _discoveryCts?.Dispose();
@@ -1163,5 +1389,25 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         _benchmarkCts = null;
 
         _dataService.Dispose();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+
+        _dataService.FrameWatcherInterrupt -= OnFrameWatcherInterrupt;
+        _dataService.FarmStatusChanged -= OnFarmStatusChanged;
+
+        _discoveryCts?.Cancel();
+        _discoveryCts?.Dispose();
+        _discoveryCts = null;
+
+        _benchmarkCts?.Cancel();
+        _benchmarkCts?.Dispose();
+        _benchmarkCts = null;
+
+        await _dataService.DisposeAsync().ConfigureAwait(false);
     }
 }

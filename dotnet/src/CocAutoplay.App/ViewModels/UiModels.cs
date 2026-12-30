@@ -13,7 +13,25 @@ public enum AppPage
 
 public sealed class FarmCardViewModel : ViewModelBase
 {
+    private static readonly IBrush HeroOnlyBg = new SolidColorBrush(Color.Parse("#29A78BFA"));
+    private static readonly IBrush HeroOnlyFg = new SolidColorBrush(Color.Parse("#C4B5FD"));
+    private static readonly IBrush HeroOnlyBorder = new SolidColorBrush(Color.Parse("#66A78BFA"));
+    private static readonly IBrush MixedBg = new SolidColorBrush(Color.Parse("#2238BDF8"));
+    private static readonly IBrush MixedFg = new SolidColorBrush(Color.Parse("#7DD3FC"));
+    private static readonly IBrush MixedBorder = new SolidColorBrush(Color.Parse("#5538BDF8"));
+    private static readonly IBrush ReadyBg = new SolidColorBrush(Color.Parse("#2434D399"));
+    private static readonly IBrush ReadyFg = new SolidColorBrush(Color.Parse("#6EE7B7"));
+    private static readonly IBrush RunningBg = new SolidColorBrush(Color.Parse("#2438BDF8"));
+    private static readonly IBrush RunningFg = new SolidColorBrush(Color.Parse("#7DD3FC"));
+    private static readonly IBrush PausedBg = new SolidColorBrush(Color.Parse("#24FBBF24"));
+    private static readonly IBrush PausedFg = new SolidColorBrush(Color.Parse("#FCD34D"));
+    private static readonly IBrush StoppedBg = new SolidColorBrush(Color.Parse("#2464748B"));
+    private static readonly IBrush StoppedFg = new SolidColorBrush(Color.Parse("#CBD5E1"));
+    private static readonly IBrush FaultedBg = new SolidColorBrush(Color.Parse("#24FB7185"));
+    private static readonly IBrush FaultedFg = new SolidColorBrush(Color.Parse("#FDA4AF"));
+
     private bool _isEnabled;
+    private string _runnerState = "READY";
 
     public required string Name { get; init; }
     public required string SourceBadge { get; init; }
@@ -40,31 +58,62 @@ public sealed class FarmCardViewModel : ViewModelBase
         }
     }
 
-    public string StateLabel => IsEnabled ? StatusText : "PAUSED";
+    public void SetRunnerState(string label)
+    {
+        var normalized = string.IsNullOrWhiteSpace(label) ? "READY" : label.Trim().ToUpperInvariant();
+        if (SetProperty(ref _runnerState, normalized))
+        {
+            OnPropertyChanged(nameof(StateLabel));
+            OnPropertyChanged(nameof(StateBackground));
+            OnPropertyChanged(nameof(StateForeground));
+        }
+    }
+
+    public string StateLabel => IsEnabled ? _runnerState : "DISABLED";
     public string DarkThresholdDisplay => FormatCompact(MinDark);
     public string ElixirThresholdDisplay => FormatCompact(MinElixir);
     public string GoldThresholdDisplay => FormatCompact(MinGold);
     public string HeroBadgeText => HeroOnly ? "HERO-ONLY" : "HERO + BASE";
-    public IBrush HeroBadgeBackground => HeroOnly
-        ? new SolidColorBrush(Color.Parse("#29A78BFA"))
-        : new SolidColorBrush(Color.Parse("#2238BDF8"));
-    public IBrush HeroBadgeForeground => HeroOnly
-        ? new SolidColorBrush(Color.Parse("#C4B5FD"))
-        : new SolidColorBrush(Color.Parse("#7DD3FC"));
-    public IBrush HeroBadgeBorder => HeroOnly
-        ? new SolidColorBrush(Color.Parse("#66A78BFA"))
-        : new SolidColorBrush(Color.Parse("#5538BDF8"));
+    public IBrush HeroBadgeBackground => HeroOnly ? HeroOnlyBg : MixedBg;
+    public IBrush HeroBadgeForeground => HeroOnly ? HeroOnlyFg : MixedFg;
+    public IBrush HeroBadgeBorder => HeroOnly ? HeroOnlyBorder : MixedBorder;
 
-    public IBrush StateBackground => IsEnabled
-        ? new SolidColorBrush(Color.Parse("#2434D399"))
-        : new SolidColorBrush(Color.Parse("#24FBBF24"));
-    public IBrush StateForeground => IsEnabled
-        ? new SolidColorBrush(Color.Parse("#6EE7B7"))
-        : new SolidColorBrush(Color.Parse("#FCD34D"));
+    public IBrush StateBackground => !IsEnabled
+        ? StoppedBg
+        : _runnerState switch
+        {
+            "RUNNING" => RunningBg,
+            "STARTING" => RunningBg,
+            "PAUSED" => PausedBg,
+            "STOPPING" or "STOPPED" => StoppedBg,
+            "FAULTED" => FaultedBg,
+            _ => ReadyBg
+        };
+
+    public IBrush StateForeground => !IsEnabled
+        ? StoppedFg
+        : _runnerState switch
+        {
+            "RUNNING" => RunningFg,
+            "STARTING" => RunningFg,
+            "PAUSED" => PausedFg,
+            "STOPPING" or "STOPPED" => StoppedFg,
+            "FAULTED" => FaultedFg,
+            _ => ReadyFg
+        };
 
     public static string FormatCompact(int value)
     {
         if (value <= 0) return "Any";
+        if (value >= 1_000_000) return $"{value / 1_000_000.0:0.##}M";
+        if (value >= 1_000) return $"{value / 1_000.0:0.#}k";
+        return value.ToString("N0");
+    }
+
+    public static string FormatLootCompact(long value)
+    {
+        if (value <= 0) return "0";
+        if (value >= 1_000_000_000) return $"{value / 1_000_000_000.0:0.##}B";
         if (value >= 1_000_000) return $"{value / 1_000_000.0:0.##}M";
         if (value >= 1_000) return $"{value / 1_000.0:0.#}k";
         return value.ToString("N0");
@@ -143,6 +192,8 @@ public sealed class UpgradePriorityItemViewModel : ViewModelBase
     public required string Label { get; init; }
     public required string ResourceHint { get; init; }
     public required string AccentHex { get; init; }
+    public RelayCommand? MoveUpCommand { get; init; }
+    public RelayCommand? MoveDownCommand { get; init; }
 
     public int Rank
     {
@@ -173,6 +224,7 @@ public sealed class StrategyPresetViewModel : ViewModelBase
     public required string Subtitle { get; init; }
     public required string IconGlyph { get; init; }
     public required string AccentHex { get; init; }
+    public RelayCommand? ApplyCommand { get; init; }
 
     public bool IsSelected
     {
