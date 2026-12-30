@@ -77,10 +77,26 @@ public sealed partial class MainWindowViewModel
     private string _historyPageSubtitle = "All raids from attacks.csv and history.db";
     private string _recentRaidsCaption = "Last 16 raids";
     private string _sidebarFooterSummary = "4 acc · 0 online";
+    private bool _hasAnyAccountExtras;
+    private string _dashboardAuditSummaryText = string.Empty;
+    private string _dashboardAuditAlertsText = string.Empty;
+    private bool _dashboardHasAuditAlerts;
+    private string _dashboardBbIdleText = string.Empty;
+    private bool _dashboardHasBbIdle;
+    private string _dashboardMagicFullText = string.Empty;
+    private bool _dashboardHasMagicFull;
     public string DiagnosticsBadgeText { get => _diagnosticsBadgeText; private set => SetProperty(ref _diagnosticsBadgeText, value); }
     public string HistoryPageSubtitle { get => _historyPageSubtitle; private set => SetProperty(ref _historyPageSubtitle, value); }
     public string RecentRaidsCaption { get => _recentRaidsCaption; private set => SetProperty(ref _recentRaidsCaption, value); }
     public string SidebarFooterSummary { get => _sidebarFooterSummary; private set => SetProperty(ref _sidebarFooterSummary, value); }
+    public bool HasAnyAccountExtras { get => _hasAnyAccountExtras; private set => SetProperty(ref _hasAnyAccountExtras, value); }
+    public string DashboardAuditSummaryText { get => _dashboardAuditSummaryText; private set => SetProperty(ref _dashboardAuditSummaryText, value); }
+    public string DashboardAuditAlertsText { get => _dashboardAuditAlertsText; private set => SetProperty(ref _dashboardAuditAlertsText, value); }
+    public bool DashboardHasAuditAlerts { get => _dashboardHasAuditAlerts; private set => SetProperty(ref _dashboardHasAuditAlerts, value); }
+    public string DashboardBbIdleText { get => _dashboardBbIdleText; private set => SetProperty(ref _dashboardBbIdleText, value); }
+    public bool DashboardHasBbIdle { get => _dashboardHasBbIdle; private set => SetProperty(ref _dashboardHasBbIdle, value); }
+    public string DashboardMagicFullText { get => _dashboardMagicFullText; private set => SetProperty(ref _dashboardMagicFullText, value); }
+    public bool DashboardHasMagicFull { get => _dashboardHasMagicFull; private set => SetProperty(ref _dashboardHasMagicFull, value); }
 
     public RelayCommand RefreshLiveCommand { get; private set; } = null!;
     public RelayCommand ToggleLivePollingCommand { get; private set; } = null!;
@@ -120,9 +136,12 @@ public sealed partial class MainWindowViewModel
 
     public void SelectAccount(LiveAccountTileViewModel tile)
     {
+        if (!string.IsNullOrWhiteSpace(tile.InstanceDir))
+            tile.Extras = LiveTelemetryService.ReadExtrasJson(tile.InstanceDir);
         SelectedAccountTile = tile;
         ActivePage = AppPage.AccountDetail;
         UpdateSidebarAccountSelection();
+        UpdateDashboardExtrasSummary();
     }
 
     public IReadOnlyList<int> MaxVmOptions { get; } = [1, 2, 3, 4];
@@ -460,6 +479,7 @@ public sealed partial class MainWindowViewModel
             tile.UpgradeEnabled = acc.UpgradeEnabled;
             tile.HeroOnlyConfig = acc.HeroOnlyConfig;
             tile.SearchMinDark = acc.SearchMinDark;
+            tile.Extras = acc.Extras;
             tile.BuildersBusyCount = acc.ActiveUpgrades.Count(static u =>
                 !u.IsHelperCooldown && u.Category is "Hero" or "Building" or "Trap");
             tile.WorkerRunning = _workerManager.IsFarmWorkerRunning(acc.FarmNumber);
@@ -665,6 +685,7 @@ public sealed partial class MainWindowViewModel
             : "Python .venv missing — read-only mode";
 
         Volatile.Write(ref _runningTileSnapshot, LiveAccounts.Where(static t => t.VmRunning).ToArray());
+        UpdateDashboardExtrasSummary();
 
         if (_csvBattles.Count != _lastBattleCount)
         {
@@ -1571,6 +1592,74 @@ public sealed partial class MainWindowViewModel
         {
             _schedulerActionInFlight = false;
         }
+    }
+
+    private void UpdateDashboardExtrasSummary()
+    {
+        var withExtras = 0;
+        var alertCount = 0;
+        var warnOrErrorCount = 0;
+        var rewardCount = 0;
+        var bbIdleAccounts = 0;
+        var magicFullCount = 0;
+
+        for (var i = 0; i < LiveAccounts.Count; i++)
+        {
+            var ex = LiveAccounts[i].Extras;
+            if (ex is null)
+                continue;
+
+            withExtras++;
+            if (ex.BuilderBase?.HasIdleBuilder == true)
+                bbIdleAccounts++;
+            magicFullCount += ex.EffectiveMagicItemsFull.Count;
+
+            foreach (var a in ex.EffectiveAlerts)
+            {
+                alertCount++;
+                var sev = AccountExtrasFormatter.NormalizeAlertSeverity(a.Severity);
+                if (sev is "WARN" or "ERROR")
+                    warnOrErrorCount++;
+                else if (sev == "REWARD")
+                    rewardCount++;
+            }
+        }
+
+        HasAnyAccountExtras = withExtras > 0;
+        if (withExtras == 0)
+        {
+            DashboardAuditSummaryText = string.Empty;
+            DashboardAuditAlertsText = string.Empty;
+            DashboardHasAuditAlerts = false;
+            DashboardBbIdleText = string.Empty;
+            DashboardHasBbIdle = false;
+            DashboardMagicFullText = string.Empty;
+            DashboardHasMagicFull = false;
+            return;
+        }
+
+        var ic = System.Globalization.CultureInfo.InvariantCulture;
+        DashboardAuditSummaryText = $"{withExtras.ToString(ic)}/{LiveAccounts.Count.ToString(ic)} accounts audited";
+        DashboardHasAuditAlerts = alertCount > 0;
+        DashboardAuditAlertsText = alertCount == 0
+            ? string.Empty
+            : warnOrErrorCount > 0 && rewardCount > 0
+                ? $"{warnOrErrorCount.ToString(ic)} warn · {rewardCount.ToString(ic)} reward"
+                : warnOrErrorCount > 0
+                    ? $"{warnOrErrorCount.ToString(ic)} warn"
+                    : rewardCount > 0
+                        ? $"{rewardCount.ToString(ic)} reward"
+                        : $"{alertCount.ToString(ic)} alerts";
+
+        DashboardHasBbIdle = bbIdleAccounts > 0;
+        DashboardBbIdleText = bbIdleAccounts > 0
+            ? $"{bbIdleAccounts.ToString(ic)} BB idle"
+            : string.Empty;
+
+        DashboardHasMagicFull = magicFullCount > 0;
+        DashboardMagicFullText = magicFullCount > 0
+            ? $"{magicFullCount.ToString(ic)} magic full"
+            : string.Empty;
     }
 
     private void DisposeLive()

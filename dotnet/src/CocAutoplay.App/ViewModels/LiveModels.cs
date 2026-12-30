@@ -3,6 +3,7 @@ using System.Globalization;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using CocAutoplay.App.Services;
+using CocAutoplay.Core;
 
 namespace CocAutoplay.App.ViewModels;
 
@@ -188,6 +189,7 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     private int _searchMinDark;
     private IReadOnlyList<HeroStatusInfo> _heroes = [];
     private IReadOnlyList<CsvBattleEntry> _recentBattles = [];
+    private AccountExtras? _extras;
     private Bitmap? _liveFrame;
     private string _streamMeta = "Standby";
     private string _instanceDir = string.Empty;
@@ -196,6 +198,9 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     public ObservableCollection<HeroCardViewModel> HeroCards { get; } = [];
     public ObservableCollection<BattleRowViewModel> RecentRaidRows { get; } = [];
     public ObservableCollection<RaidBarViewModel> RecentRaidBars { get; } = [];
+    public ObservableCollection<HelperBadgeViewModel> HelperBadges { get; } = [];
+    public ObservableCollection<AccountAlertRowViewModel> AlertRows { get; } = [];
+    public ObservableCollection<string> MagicItemsFull { get; } = [];
 
     public int LastSyncedBattleCount { get; set; } = -1;
     public DateTimeOffset? LastSyncedBattleTimestamp { get; set; }
@@ -248,6 +253,7 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
                 LaunchVmCommand?.RaiseCanExecuteChanged();
                 QuitVmCommand?.RaiseCanExecuteChanged();
                 SnapshotCommand?.RaiseCanExecuteChanged();
+                OnPropertyChanged(nameof(RunOneAttackTooltip));
             }
         }
     }
@@ -271,6 +277,7 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
                 StartBotCommand?.RaiseCanExecuteChanged();
                 RunOneAttackCommand?.RaiseCanExecuteChanged();
                 StopBotCommand?.RaiseCanExecuteChanged();
+                OnPropertyChanged(nameof(RunOneAttackTooltip));
             }
         }
     }
@@ -714,6 +721,11 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     public IBrush VmBadgeBorder => VmRunning ? OnlineBorder : OfflineBorder;
     public IBrush VmBadgeFg => VmRunning ? OnlineFg : OfflineFg;
     public string VmActionLabel => VmRunning ? "Quit VM" : "Launch VM";
+    public string RunOneAttackTooltip => WorkerRunning
+        ? "A bot worker is already running for this account"
+        : VmRunning
+            ? "Run 1 live attack and stream logs to Live Console"
+            : "Launches this account's LDPlayer VM automatically and runs 1 attack";
 
     public string StatusText => WorkerRunning
         ? BotPhase
@@ -759,6 +771,190 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
         ? $"{FarmCardViewModel.FormatLootCompact(GoldBefore)} G • {FarmCardViewModel.FormatLootCompact(ElixirBefore)} E • {FarmCardViewModel.FormatLootCompact(DarkBefore)} D"
         : "No storage snapshot";
     public string UpgradesCompact => ActiveUpgradeRows.Count > 0 ? ActiveBreakdownLabel : $"{ActiveUpgrades} active";
+
+    public AccountExtras? Extras
+    {
+        get => _extras;
+        set
+        {
+            if (ReferenceEquals(_extras, value))
+                return;
+            _extras = value;
+            RebuildExtrasCollections(value);
+            RaiseExtrasProperties();
+        }
+    }
+
+    public bool HasExtras => _extras is not null;
+    public bool HasNoExtras => _extras is null;
+
+    public string ExtrasSourceAgeLine
+    {
+        get
+        {
+            if (_extras is null)
+                return string.Empty;
+            var age = AccountExtrasFormatter.FormatSnapshotAge(_extras.UpdatedAt, DateTimeOffset.UtcNow);
+            return string.IsNullOrWhiteSpace(_extras.Source) ? age : $"{age} · {_extras.Source.Trim()}";
+        }
+    }
+
+    public bool HasXpLevel => _extras?.XpLevel is > 0;
+    public string XpLevelBadgeText => _extras?.XpLevel is > 0
+        ? $"XP {_extras.XpLevel.Value.ToString(CultureInfo.InvariantCulture)}"
+        : string.Empty;
+
+    public bool HasWarStars => _extras?.WarStars.HasValue == true;
+    public string WarStarsBadgeText => _extras?.WarStars is { } ws
+        ? $"★ {ws.ToString("N0", CultureInfo.InvariantCulture)}"
+        : string.Empty;
+
+    public bool HasLeague => !string.IsNullOrWhiteSpace(_extras?.League);
+    public string LeagueBadgeText => _extras?.League?.Trim() ?? string.Empty;
+
+    public bool HasClanChip => _extras?.ClanName is not null;
+    public bool IsNoClan => _extras?.ClanName is not null && string.IsNullOrWhiteSpace(_extras.ClanName);
+    public string ClanBadgeText => _extras?.ClanName is null
+        ? string.Empty
+        : string.IsNullOrWhiteSpace(_extras.ClanName) ? "No Clan" : _extras.ClanName.Trim();
+    public IBrush ClanBadgeBg => IsNoClan ? WarnBg : OfflineBg;
+    public IBrush ClanBadgeBorder => IsNoClan ? WarnBorder : OfflineBorder;
+    public IBrush ClanBadgeFg => IsNoClan ? WarnFg : OfflineFg;
+
+    public bool HasCurrenciesOrOres => _extras?.HasAnyCurrenciesOrOres == true;
+    public string ShinyOreText => AccountExtrasFormatter.FormatCount(_extras?.ShinyOre);
+    public string GlowyOreText => AccountExtrasFormatter.FormatCount(_extras?.GlowyOre);
+    public string StarryOreText => AccountExtrasFormatter.FormatCount(_extras?.StarryOre);
+    public string GemsText => AccountExtrasFormatter.FormatCount(_extras?.Gems);
+    public string RaidMedalsText => AccountExtrasFormatter.FormatCount(_extras?.RaidMedals);
+    public string LeagueMedalsText => AccountExtrasFormatter.FormatCount(_extras?.LeagueMedals);
+    public string RankedMedalsText => AccountExtrasFormatter.FormatRatio(_extras?.RankedMedals, _extras?.RankedMedalsCap);
+    public string FancyCurrencyText => AccountExtrasFormatter.FormatRatio(_extras?.FancyCurrency, _extras?.FancyCurrencyCap);
+
+    public bool HasBuilderBase => _extras?.BuilderBase?.HasAnyData == true;
+    public bool HasNoBuilderBase => !HasBuilderBase;
+    public string BbLevelBadgeText => _extras?.BuilderBase?.BhLevel is { } bh && bh > 0
+        ? $"BH{bh.ToString(CultureInfo.InvariantCulture)}"
+        : "BH?";
+    public string BbBuildersRatioText => AccountExtrasFormatter.FormatPair(_extras?.BuilderBase?.BuildersFree, _extras?.BuilderBase?.BuildersTotal);
+    public bool BbBuildersIdle => _extras?.BuilderBase?.HasIdleBuilder == true;
+    public bool HasBbBuildersStatus => _extras?.BuilderBase?.BuildersFree.HasValue == true;
+    public string BbBuildersStatusText => _extras?.BuilderBase?.BuildersFree switch
+    {
+        > 0 => "IDLE",
+        0 => "BUSY",
+        _ => string.Empty
+    };
+    public IBrush BbBuildersBadgeBg => BbBuildersIdle ? WarnBg : OnlineBg;
+    public IBrush BbBuildersBadgeBorder => BbBuildersIdle ? WarnBorder : OnlineBorder;
+    public IBrush BbBuildersBadgeFg => BbBuildersIdle ? WarnFg : OnlineFg;
+    public IBrush BbBuildersValueFg => BbBuildersIdle ? AttackFg : OnlineFg;
+    public string BbLabRatioText => AccountExtrasFormatter.FormatPair(_extras?.BuilderBase?.LabFree, _extras?.BuilderBase?.LabTotal);
+    public bool BbLabIdle => _extras?.BuilderBase?.LabFree is > 0;
+    public IBrush BbLabValueFg => BbLabIdle ? AttackFg : OnlineFg;
+    public string BbGoldText => AccountExtrasFormatter.FormatCount(_extras?.BuilderBase?.Gold);
+    public string BbElixirText => AccountExtrasFormatter.FormatCount(_extras?.BuilderBase?.Elixir);
+    public string BbTrophiesText => AccountExtrasFormatter.FormatCount(_extras?.BuilderBase?.Trophies);
+    public string BbLeagueText => !string.IsNullOrWhiteSpace(_extras?.BuilderBase?.League)
+        ? _extras.BuilderBase.League!.Trim()
+        : (_extras?.BuilderBase?.Trophies.HasValue == true ? "Unranked" : "—");
+    public string BbStarBonusText => AccountExtrasFormatter.FormatPair(_extras?.BuilderBase?.StarBonusEarned, _extras?.BuilderBase?.StarBonusTotal);
+    public bool HasBbClockTowerStatus => _extras?.BuilderBase?.ClockTowerFree.HasValue == true;
+    public bool BbClockTowerFree => _extras?.BuilderBase?.ClockTowerFree == true;
+    public string BbClockTowerBadgeText => _extras?.BuilderBase?.ClockTowerFree switch
+    {
+        true => "CLOCK TOWER FREE",
+        false => "CLOCK TOWER COOLDOWN",
+        _ => string.Empty
+    };
+    public IBrush BbClockTowerBg => BbClockTowerFree ? OnlineBg : OfflineBg;
+    public IBrush BbClockTowerBorder => BbClockTowerFree ? OnlineBorder : OfflineBorder;
+    public IBrush BbClockTowerFg => BbClockTowerFree ? OnlineFg : OfflineFg;
+
+    public bool HasHelpers => HelperBadges.Count > 0;
+    public bool HasNoHelpers => HelperBadges.Count == 0;
+    public bool HasAlerts => AlertRows.Count > 0;
+    public bool HasNoAlerts => AlertRows.Count == 0;
+    public bool HasMagicItemsFull => MagicItemsFull.Count > 0;
+    public string AlertsCountBadge => AlertRows.Count == 1 ? "1 alert" : $"{AlertRows.Count.ToString(CultureInfo.InvariantCulture)} alerts";
+
+    private void RebuildExtrasCollections(AccountExtras? extras)
+    {
+        HelperBadges.Clear();
+        AlertRows.Clear();
+        MagicItemsFull.Clear();
+
+        if (extras is null)
+            return;
+
+        foreach (var h in extras.EffectiveHelpers)
+            HelperBadges.Add(new HelperBadgeViewModel(h));
+
+        foreach (var a in extras.EffectiveAlerts)
+            AlertRows.Add(new AccountAlertRowViewModel(a));
+
+        foreach (var item in extras.EffectiveMagicItemsFull)
+            MagicItemsFull.Add(item);
+    }
+
+    private void RaiseExtrasProperties()
+    {
+        OnPropertyChanged(nameof(HasExtras));
+        OnPropertyChanged(nameof(HasNoExtras));
+        OnPropertyChanged(nameof(ExtrasSourceAgeLine));
+        OnPropertyChanged(nameof(HasXpLevel));
+        OnPropertyChanged(nameof(XpLevelBadgeText));
+        OnPropertyChanged(nameof(HasWarStars));
+        OnPropertyChanged(nameof(WarStarsBadgeText));
+        OnPropertyChanged(nameof(HasLeague));
+        OnPropertyChanged(nameof(LeagueBadgeText));
+        OnPropertyChanged(nameof(HasClanChip));
+        OnPropertyChanged(nameof(IsNoClan));
+        OnPropertyChanged(nameof(ClanBadgeText));
+        OnPropertyChanged(nameof(ClanBadgeBg));
+        OnPropertyChanged(nameof(ClanBadgeBorder));
+        OnPropertyChanged(nameof(ClanBadgeFg));
+        OnPropertyChanged(nameof(HasCurrenciesOrOres));
+        OnPropertyChanged(nameof(ShinyOreText));
+        OnPropertyChanged(nameof(GlowyOreText));
+        OnPropertyChanged(nameof(StarryOreText));
+        OnPropertyChanged(nameof(GemsText));
+        OnPropertyChanged(nameof(RaidMedalsText));
+        OnPropertyChanged(nameof(LeagueMedalsText));
+        OnPropertyChanged(nameof(RankedMedalsText));
+        OnPropertyChanged(nameof(FancyCurrencyText));
+        OnPropertyChanged(nameof(HasBuilderBase));
+        OnPropertyChanged(nameof(HasNoBuilderBase));
+        OnPropertyChanged(nameof(BbLevelBadgeText));
+        OnPropertyChanged(nameof(BbBuildersRatioText));
+        OnPropertyChanged(nameof(BbBuildersIdle));
+        OnPropertyChanged(nameof(HasBbBuildersStatus));
+        OnPropertyChanged(nameof(BbBuildersStatusText));
+        OnPropertyChanged(nameof(BbBuildersBadgeBg));
+        OnPropertyChanged(nameof(BbBuildersBadgeBorder));
+        OnPropertyChanged(nameof(BbBuildersBadgeFg));
+        OnPropertyChanged(nameof(BbBuildersValueFg));
+        OnPropertyChanged(nameof(BbLabRatioText));
+        OnPropertyChanged(nameof(BbLabIdle));
+        OnPropertyChanged(nameof(BbLabValueFg));
+        OnPropertyChanged(nameof(BbGoldText));
+        OnPropertyChanged(nameof(BbElixirText));
+        OnPropertyChanged(nameof(BbTrophiesText));
+        OnPropertyChanged(nameof(BbLeagueText));
+        OnPropertyChanged(nameof(BbStarBonusText));
+        OnPropertyChanged(nameof(HasBbClockTowerStatus));
+        OnPropertyChanged(nameof(BbClockTowerFree));
+        OnPropertyChanged(nameof(BbClockTowerBadgeText));
+        OnPropertyChanged(nameof(BbClockTowerBg));
+        OnPropertyChanged(nameof(BbClockTowerBorder));
+        OnPropertyChanged(nameof(BbClockTowerFg));
+        OnPropertyChanged(nameof(HasHelpers));
+        OnPropertyChanged(nameof(HasNoHelpers));
+        OnPropertyChanged(nameof(HasAlerts));
+        OnPropertyChanged(nameof(HasNoAlerts));
+        OnPropertyChanged(nameof(HasMagicItemsFull));
+        OnPropertyChanged(nameof(AlertsCountBadge));
+    }
 
     public void Dispose()
     {
@@ -814,4 +1010,108 @@ public sealed class ConsoleLogRowViewModel
 
     public IBrush LevelBg => Level switch { "ERROR" => ErrBg, "WARN" => WarnBg, "ATTACK" => AtkBg, _ => InfoBg };
     public IBrush LevelFg => Level switch { "ERROR" => ErrFg, "WARN" => WarnFg, "ATTACK" => AtkFg, _ => InfoFg };
+}
+
+public sealed class HelperBadgeViewModel
+{
+    private static readonly IBrush ReadyBg = new SolidColorBrush(Color.Parse("#193FB968"));
+    private static readonly IBrush ReadyBorder = new SolidColorBrush(Color.Parse("#443FB968"));
+    private static readonly IBrush ReadyFg = new SolidColorBrush(Color.Parse("#6ED290"));
+    private static readonly IBrush BusyBg = new SolidColorBrush(Color.Parse("#1F8E6EE6"));
+    private static readonly IBrush BusyBorder = new SolidColorBrush(Color.Parse("#558E6EE6"));
+    private static readonly IBrush BusyFg = new SolidColorBrush(Color.Parse("#C5B1F5"));
+    private static readonly IBrush MutedBg = new SolidColorBrush(Color.Parse("#1C1915"));
+    private static readonly IBrush MutedBorder = new SolidColorBrush(Color.Parse("#2E2924"));
+    private static readonly IBrush MutedFg = new SolidColorBrush(Color.Parse("#9B9186"));
+
+    public string Name { get; }
+    public string StatusText { get; }
+    public string Detail { get; }
+    public bool HasDetail { get; }
+    public IBrush BadgeBg { get; }
+    public IBrush BadgeBorder { get; }
+    public IBrush BadgeFg { get; }
+
+    public HelperBadgeViewModel(HelperSnapshot helper)
+    {
+        Name = helper.Name;
+        StatusText = string.IsNullOrWhiteSpace(helper.Status) ? "UNKNOWN" : helper.Status.Trim().ToUpperInvariant();
+        Detail = helper.Detail?.Trim() ?? string.Empty;
+        HasDetail = !string.IsNullOrEmpty(Detail);
+
+        switch (AccountExtrasFormatter.NormalizeHelperTone(helper.Status))
+        {
+            case "READY":
+                BadgeBg = ReadyBg;
+                BadgeBorder = ReadyBorder;
+                BadgeFg = ReadyFg;
+                break;
+            case "BUSY":
+                BadgeBg = BusyBg;
+                BadgeBorder = BusyBorder;
+                BadgeFg = BusyFg;
+                break;
+            default:
+                BadgeBg = MutedBg;
+                BadgeBorder = MutedBorder;
+                BadgeFg = MutedFg;
+                break;
+        }
+    }
+}
+
+public sealed class AccountAlertRowViewModel
+{
+    private static readonly IBrush ErrBg = new SolidColorBrush(Color.Parse("#1FDB5B5B"));
+    private static readonly IBrush ErrBorder = new SolidColorBrush(Color.Parse("#55DB5B5B"));
+    private static readonly IBrush ErrFg = new SolidColorBrush(Color.Parse("#E78585"));
+    private static readonly IBrush WarnBg = new SolidColorBrush(Color.Parse("#1FDC9A2E"));
+    private static readonly IBrush WarnBorder = new SolidColorBrush(Color.Parse("#4DDC9A2E"));
+    private static readonly IBrush WarnFg = new SolidColorBrush(Color.Parse("#E4B055"));
+    private static readonly IBrush RewardBg = new SolidColorBrush(Color.Parse("#193FB968"));
+    private static readonly IBrush RewardBorder = new SolidColorBrush(Color.Parse("#443FB968"));
+    private static readonly IBrush RewardFg = new SolidColorBrush(Color.Parse("#6ED290"));
+    private static readonly IBrush InfoBg = new SolidColorBrush(Color.Parse("#1E1B17"));
+    private static readonly IBrush InfoBorder = new SolidColorBrush(Color.Parse("#36312B"));
+    private static readonly IBrush InfoFg = new SolidColorBrush(Color.Parse("#B5ABA0"));
+
+    public string SeverityText { get; }
+    public string Title { get; }
+    public string Detail { get; }
+    public bool HasDetail { get; }
+    public IBrush BadgeBg { get; }
+    public IBrush BadgeBorder { get; }
+    public IBrush BadgeFg { get; }
+
+    public AccountAlertRowViewModel(AccountAlert alert)
+    {
+        SeverityText = AccountExtrasFormatter.NormalizeAlertSeverity(alert.Severity);
+        Title = alert.Title;
+        Detail = alert.Detail?.Trim() ?? string.Empty;
+        HasDetail = !string.IsNullOrEmpty(Detail);
+
+        switch (SeverityText)
+        {
+            case "ERROR":
+                BadgeBg = ErrBg;
+                BadgeBorder = ErrBorder;
+                BadgeFg = ErrFg;
+                break;
+            case "WARN":
+                BadgeBg = WarnBg;
+                BadgeBorder = WarnBorder;
+                BadgeFg = WarnFg;
+                break;
+            case "REWARD":
+                BadgeBg = RewardBg;
+                BadgeBorder = RewardBorder;
+                BadgeFg = RewardFg;
+                break;
+            default:
+                BadgeBg = InfoBg;
+                BadgeBorder = InfoBorder;
+                BadgeFg = InfoFg;
+                break;
+        }
+    }
 }

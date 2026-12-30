@@ -836,6 +836,10 @@ class BotConfig:
     # Claim unlocked Season Pass / Gold Pass rewards (Silver and Gold tracks)
     # when the shield button right of Battle shows a red badge (season_pass.py).
     claim_season_pass: bool = False
+    # Claim the Trader's strictly FREE weekly deal slot when Weekly Deals is
+    # already open (farmbot/tasks/trader.py). Zero-gem only: requires the green
+    # FREE card backdrop and rejects any confirmation dialog showing a gem icon.
+    claim_trader_free: bool = False
     # The Clan Castle's treasury (Clan War and Star Bonus loot): off by
     # default, since loot moved from it to the storages can be raided. Needs
     # a picture of your own castle's badge (Advanced → Pictures).

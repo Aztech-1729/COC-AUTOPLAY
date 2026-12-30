@@ -87,6 +87,11 @@ BUILDINGS: dict[int, str] = {
     1000108: "Firecracker Tower",
 }
 
+# Builder Base buildings that cost Gems only (never purchased/upgraded by the bot).
+# B.O.T.O's Shack (May 2026 update) does not yet have a verified export ID in static
+# data, so it is tracked by name rather than inventing an unverified ID in BUILDINGS.
+GEM_ONLY_BUILDINGS: frozenset[str] = frozenset({"B.O.T.O's Shack"})
+
 TROOPS: dict[int, str] = {
     4000000: "Barbarian",
     4000001: "Archer",

@@ -68,7 +68,7 @@ RESEARCHABLE = tuple(name for names in HOME_RESEARCH.values() for name in names)
 # newer ones): known too, so a look-alike is never taken for a picked building.
 OTHERS: tuple[str, ...] = ()  # (the Dragon Duke: among the heroes now)
 KNOWN = tuple(dict.fromkeys((*PICKABLE, *gamedata.BUILDINGS.values(), *gamedata.TRAPS.values(),
-                             *gamedata.HEROES.values(), *OTHERS)))
+                             *gamedata.HEROES.values(), *gamedata.GEM_ONLY_BUILDINGS, *OTHERS)))
 NAMES_FROM_RIGHT = 440  # the rows' names start this far from the screen's right edge, at most
 OCR_ZOOM = 1.5  # the list's text made this much bigger first: the OCR reads it better
 LIKENESS = 0.75  # how alike a read name must be to the building it's closest to
@@ -105,6 +105,8 @@ BUILDER_BUILDINGS: tuple[str, ...] = (
     "Crusher", "Guard Post", "Air Bombs", "Roaster", "Giant Cannon", "Mega Tesla", "Lava Launcher",
     "X-Bow", "Healing Hut", "Battle Machine", "Battle Copter",
 )
+# Known to OCR so look-alikes (including gem-only buildings) never match pickable entries.
+_BUILDER_KNOWN: tuple[str, ...] = tuple(dict.fromkeys((*BUILDER_BUILDINGS, *gamedata.GEM_ONLY_BUILDINGS)))
 BUILDER_RESEARCH: tuple[str, ...] = (
     "Raged Barbarian", "Sneaky Archer", "Boxer Giant", "Beta Minion", "Bomber",
     "Baby Dragon", "Cannon Cart", "Night Witch", "Drop Ship", "Power P.E.K.K.A",
@@ -135,7 +137,7 @@ HOME_EQUIPMENT: dict[str, tuple[str, ...]] = {**_BY_HERO, **({"Other": _UNGROUPE
 _PLAIN_FOR = {"buildings": _PLAIN, "research": {name: _plain(name) for name in RESEARCH_KNOWN},
               "equipment": {name: _plain(name) for name in EQUIPMENT},
               "pets": {name: _plain(name) for name in PET_PICKS},
-              "builder_buildings": {name: _plain(name) for name in BUILDER_BUILDINGS},
+              "builder_buildings": {name: _plain(name) for name in _BUILDER_KNOWN},
               "builder_research": {name: _plain(name) for name in BUILDER_RESEARCH}}
 PICKS = {"buildings": PICKABLE, "research": RESEARCHABLE, "equipment": EQUIPMENT,
          "pets": PET_PICKS, "builder_buildings": BUILDER_BUILDINGS, "builder_research": BUILDER_RESEARCH}
