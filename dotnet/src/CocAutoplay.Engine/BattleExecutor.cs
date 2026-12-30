@@ -143,6 +143,18 @@ public static class BattleExecutor
                 ["buttons/confirm"]),
             ["confirm"] = new(["buttons/confirm"], [], []),
             ["buttons/confirm"] = new(["buttons/confirm"], [], []),
+            ["confirm_exit_title"] = new(["buttons/confirm_exit_title"], [], []),
+            ["buttons/confirm_exit_title"] = new(["buttons/confirm_exit_title"], [], []),
+            ["confirm_exit_cancel"] = new(["buttons/confirm_exit_cancel"], [], []),
+            ["buttons/confirm_exit_cancel"] = new(["buttons/confirm_exit_cancel"], [], []),
+            ["buy_deal_title"] = new([], ["buttons/buy_deal_title"], []),
+            ["buttons/buy_deal_title"] = new([], ["buttons/buy_deal_title"], []),
+            ["close"] = new([], ["buttons/close"], []),
+            ["buttons/close"] = new([], ["buttons/close"], []),
+            ["trader_title"] = new(["trader/title"], [], []),
+            ["trader/title"] = new(["trader/title"], [], []),
+            ["trader_free"] = new(["trader/free_label"], [], []),
+            ["trader/free_label"] = new(["trader/free_label"], [], []),
             ["attack"] = new(["buttons/attack"], [], []),
             ["army_attack"] = new(["buttons/attack"], [], []),
             ["buttons/attack"] = new(["buttons/attack"], [], []),
@@ -823,12 +835,24 @@ public static class BattleExecutor
         if (confirmFrame is { Length: > 0 })
         {
             using var confirmMat = Cv2.ImDecode(confirmFrame, ImreadModes.Color);
-            var okBtn = confirmMat.Empty()
-                ? null
-                : FindBestButton(templates, confirmMat, ConfirmTemplates, threshold: 0.80);
-            if (okBtn is not null)
+            if (!confirmMat.Empty())
             {
-                await tap(okBtn.Value.X, okBtn.Value.Y, ct).ConfigureAwait(false);
+                // Defense in depth: never tap Okay/Confirm if Confirm Exit or Buy Deal? intercepted the screen.
+                var safety = PopupSafetyGuard.EvaluateScreen(templates, confirmMat, allowGenericOkay: false);
+                if (safety.Handled)
+                {
+                    if (safety.ShouldTap)
+                    {
+                        await tap(safety.X, safety.Y, ct).ConfigureAwait(false);
+                    }
+                    return false;
+                }
+
+                var okBtn = FindBestButton(templates, confirmMat, ConfirmTemplates, threshold: 0.80);
+                if (okBtn is not null)
+                {
+                    await tap(okBtn.Value.X, okBtn.Value.Y, ct).ConfigureAwait(false);
+                }
             }
         }
 

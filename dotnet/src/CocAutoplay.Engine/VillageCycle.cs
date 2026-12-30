@@ -32,6 +32,12 @@ public sealed record RoundOutcome(
 
     /// <summary>Optional per-phase elapsed duration breakdown in milliseconds.</summary>
     public IReadOnlyDictionary<string, double>? PhaseDurationsMs { get; init; }
+
+    /// <summary>Number of popups safely dismissed before village actions ran.</summary>
+    public int PopupsHandled { get; init; }
+
+    /// <summary>True when a safety-critical modal could not be safely dismissed (e.g. Confirm Exit without Cancel).</summary>
+    public bool PopupRefused { get; init; }
 }
 
 public sealed record SeasonPassVisitResult(
@@ -68,7 +74,15 @@ public sealed record VillageCycleHooks(
     Func<DateTimeOffset>? UtcNow = null,
     bool FullNoSurrender = false,
     int MaxForegroundRestarts = 2,
-    int? MaxSearchesOverride = null);
+    int? MaxSearchesOverride = null,
+    Func<CancellationToken, Task<PopupDismissAction>>? EvaluatePopupAsync = null,
+    Vision.TemplateMatcher? Templates = null,
+    Func<CancellationToken, Task<byte[]?>>? CaptureFrameAsync = null,
+    Func<int, int, CancellationToken, Task>? TapAsync = null,
+    Func<TimeSpan, CancellationToken, Task>? DelayAsync = null,
+    int MaxPopupRounds = PopupSafetyGuard.DefaultMaxRounds,
+    bool AllowGenericOkayPopup = false,
+    TimeSpan? PopupSettleDelay = null);
 
 /// <summary>
 /// Single-round village orchestrator tying together foreground recovery, resource collection,
@@ -117,6 +131,52 @@ public static class VillageCycle
 
         phaseStartTicks = RecordPhase(phaseDurations, "foreground", phaseStartTicks);
         session.Watcher.ThrowIfInterrupted();
+
+        // 1b. Safe popup dismissal before any village taps (Confirm Exit Cancel-only, Buy Deal? X-only).
+        int popupsHandled = 0;
+        Func<CancellationToken, Task<PopupDismissAction>>? evaluatePopup = h.EvaluatePopupAsync;
+        if (evaluatePopup is null && h.Templates is not null)
+        {
+            var templates = h.Templates;
+            var captureFrame = h.CaptureFrameAsync ?? session.ReadFrameAsync;
+            var allowGenericOkay = h.AllowGenericOkayPopup;
+            evaluatePopup = async token =>
+            {
+                var frame = await captureFrame(token).ConfigureAwait(false);
+                return PopupSafetyGuard.EvaluateFrameBytes(templates, frame, allowGenericOkay: allowGenericOkay);
+            };
+        }
+
+        if (evaluatePopup is not null)
+        {
+            var popupResult = await PopupSafetyGuard
+                .ClearPopupsAsync(
+                    session,
+                    evaluatePopup,
+                    tapAsync: h.TapAsync,
+                    delayAsync: h.DelayAsync,
+                    maxRounds: h.MaxPopupRounds,
+                    settleDelay: h.PopupSettleDelay,
+                    ct: ct)
+                .ConfigureAwait(false);
+            popupsHandled = popupResult.HandledCount;
+            phaseStartTicks = RecordPhase(phaseDurations, "popups", phaseStartTicks);
+
+            if (popupResult.Refused)
+            {
+                return new RoundOutcome(
+                    Status: RoundStatus.Paused,
+                    Reason: popupResult.RefusedReason ?? "Unsafe popup could not be dismissed safely; pausing round",
+                    PauseUntilUtc: null,
+                    Restarts: restarts)
+                {
+                    ElapsedMs = ElapsedMsSince(roundStartTicks, phaseStartTicks),
+                    PhaseDurationsMs = phaseDurations,
+                    PopupsHandled = popupsHandled,
+                    PopupRefused = true
+                };
+            }
+        }
 
         // 2. Collect resources (optional hook).
         int resourcesCollected = 0;
@@ -202,7 +262,8 @@ public static class VillageCycle
                         UpgradesStarted: upgradesStarted)
                     {
                         ElapsedMs = ElapsedMsSince(roundStartTicks, phaseStartTicks),
-                        PhaseDurationsMs = phaseDurations
+                        PhaseDurationsMs = phaseDurations,
+                        PopupsHandled = popupsHandled
                     };
                 }
 
@@ -223,7 +284,8 @@ public static class VillageCycle
                         UpgradesStarted: 0)
                     {
                         ElapsedMs = ElapsedMsSince(roundStartTicks, phaseStartTicks),
-                        PhaseDurationsMs = phaseDurations
+                        PhaseDurationsMs = phaseDurations,
+                        PopupsHandled = popupsHandled
                     };
                 }
             }
@@ -299,7 +361,8 @@ public static class VillageCycle
                 SearchesPerformed: searchesPerformed)
             {
                 ElapsedMs = ElapsedMsSince(roundStartTicks, endTicks),
-                PhaseDurationsMs = phaseDurations
+                PhaseDurationsMs = phaseDurations,
+                PopupsHandled = popupsHandled
             };
         }
 
@@ -329,7 +392,8 @@ public static class VillageCycle
             Battle: battle)
         {
             ElapsedMs = ElapsedMsSince(roundStartTicks, phaseStartTicks),
-            PhaseDurationsMs = phaseDurations
+            PhaseDurationsMs = phaseDurations,
+            PopupsHandled = popupsHandled
         };
     }
 
