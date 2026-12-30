@@ -78,10 +78,8 @@
                         </Border>
                       </StackPanel>
                       <TextBlock Text="{Binding LastRaidSummary}" FontSize="10.5" Foreground="#E7D8C5" TextTrimming="CharacterEllipsis" />
-                      <TextBlock FontSize="10" Foreground="#A89580">
-                        <Run Text="{Binding AttacksCompact}" />
-                        <Run Text=" • " Foreground="#6E5D4E" />
-                        <Run Text="{Binding UpgradesCompact}" Foreground="#C084FC" />
+                      <TextBlock FontSize="10" Foreground="#A89580" TextTrimming="CharacterEllipsis">
+                        <Run Text="{Binding NextUpgradeLine}" Foreground="#D8B4FE" />
                       </TextBlock>
                     </StackPanel>
 

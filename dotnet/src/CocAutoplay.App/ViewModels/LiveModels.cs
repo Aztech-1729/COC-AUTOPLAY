@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 
@@ -43,10 +44,14 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     private string _lastRaidTime = "—";
     private string _heroesCompact = "No village snapshot";
     private string _upgradableSummary = "—";
+    private string _nextUpgradeLine = "No active timers";
+    private string _exportAgeLine = "—";
     private int _issueCount;
     private Bitmap? _liveFrame;
     private string _streamMeta = "Standby";
     private string _instanceDir = string.Empty;
+
+    public ObservableCollection<ActiveUpgradeRowViewModel> ActiveUpgradeRows { get; } = [];
 
     public required int FarmNumber { get; init; }
     public required int LdPlayerIndex { get; init; }
@@ -192,7 +197,49 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     public string LastRaidTime { get => _lastRaidTime; set => SetProperty(ref _lastRaidTime, value); }
     public string HeroesCompact { get => _heroesCompact; set => SetProperty(ref _heroesCompact, value); }
     public string UpgradableSummary { get => _upgradableSummary; set => SetProperty(ref _upgradableSummary, value); }
+    public string NextUpgradeLine { get => _nextUpgradeLine; set => SetProperty(ref _nextUpgradeLine, value); }
+    public string ExportAgeLine { get => _exportAgeLine; set => SetProperty(ref _exportAgeLine, value); }
     public int IssueCount { get => _issueCount; set { if (SetProperty(ref _issueCount, value)) OnPropertyChanged(nameof(HasIssues)); } }
+    public bool HasActiveUpgradeRows => ActiveUpgradeRows.Count > 0;
+    public bool HasNoActiveUpgradeRows => ActiveUpgradeRows.Count == 0;
+    public string TotalTimersBadge => $"{ActiveUpgradeRows.Count} live";
+
+    public void NotifyUpgradeRowsChanged()
+    {
+        OnPropertyChanged(nameof(HasActiveUpgradeRows));
+        OnPropertyChanged(nameof(HasNoActiveUpgradeRows));
+        OnPropertyChanged(nameof(TotalTimersBadge));
+    }
+
+    public void TickUpgrades(DateTimeOffset nowUtc)
+    {
+        ActiveUpgradeRowViewModel? soonest = null;
+        foreach (var row in ActiveUpgradeRows)
+        {
+            row.Tick(nowUtc);
+            if (!row.IsHelperCooldown && !row.IsDone && (soonest is null || row.EndUtc < soonest.EndUtc))
+                soonest = row;
+        }
+
+        if (soonest is not null)
+            NextUpgradeLine = $"Next: {LiveTelemetryServiceShort(soonest.Name)} {soonest.CurrentLevel}→{soonest.TargetLevel} • {soonest.RemainingDisplay}";
+        else if (ActiveUpgradeRows.Any(static r => r.IsDone && !r.IsHelperCooldown))
+            NextUpgradeLine = "Upgrade finished — builder ready!";
+        else
+            NextUpgradeLine = "No active timers";
+    }
+
+    private static string LiveTelemetryServiceShort(string name) => name switch
+    {
+        "Barbarian King" => "King",
+        "Archer Queen" => "Queen",
+        "Grand Warden" => "Warden",
+        "Royal Champion" => "RC",
+        "Minion Prince" => "MP",
+        "Squad Barracks" => "Squad Bks",
+        "Builder's Apprentice" => "Apprentice",
+        _ => name
+    };
     public bool HasIssues => _issueCount > 0;
     public string StreamMeta { get => _streamMeta; set => SetProperty(ref _streamMeta, value); }
 

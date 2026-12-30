@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using CocAutoplay.Adb;
 using CocAutoplay.App.ViewModels;
 using CocAutoplay.Core;
@@ -27,6 +28,18 @@ public sealed record CsvBattleEntry(
 
 public sealed record HeroStatusInfo(string Name, int Level, int TimerSeconds);
 
+public sealed record ActiveUpgradeInfo(
+    int DataId,
+    string Name,
+    string Category,
+    int CurrentLevel,
+    int TargetLevel,
+    int TimerSeconds,
+    DateTimeOffset ExportUtc,
+    DateTimeOffset EndUtc,
+    bool IsHelperCooldown = false,
+    bool IsGoblinExtra = false);
+
 public sealed record AccountLiveSnapshot(
     int FarmNumber,
     int LdPlayerIndex,
@@ -40,8 +53,10 @@ public sealed record AccountLiveSnapshot(
     string Resolution,
     int TownHall,
     string PlayerTag,
+    DateTimeOffset? ExportUtc,
     int ActiveUpgradesCount,
     IReadOnlyList<HeroStatusInfo> Heroes,
+    IReadOnlyList<ActiveUpgradeInfo> ActiveUpgrades,
     IReadOnlyList<string> UpgradableNames,
     string UpgradableDate,
     int TotalAttacks,
@@ -122,8 +137,43 @@ public static class LiveTelemetryService
 
     // Stat-keyed read caches: skip CSV/JSON re-parsing unless file length or mtime changed (~98% less CPU/GC).
     private static readonly ConcurrentDictionary<string, (long Len, DateTime Mtime, List<CsvBattleEntry> Rows)> CsvCache = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly ConcurrentDictionary<string, (long Len, DateTime Mtime, int Th, string Tag, int Timers, List<HeroStatusInfo> Heroes)> VillageCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (long Len, DateTime Mtime, int Th, string Tag, DateTimeOffset? ExportUtc, int Timers, List<HeroStatusInfo> Heroes, List<ActiveUpgradeInfo> Upgrades)> VillageCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, (long Len, DateTime Mtime, int Th, string Date, List<string> Names)> UpgradableCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Lazy<Dictionary<int, string>> EntityNames = new(LoadEntityNames);
+
+    private static Dictionary<int, string> LoadEntityNames()
+    {
+        var map = new Dictionary<int, string>();
+        try
+        {
+            var uri = new Uri("avares://CocAutoplay.App/Assets/gamedata_names.json");
+            using var stream = AssetLoader.Open(uri);
+            using var doc = JsonDocument.Parse(stream);
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (int.TryParse(prop.Name, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
+                {
+                    var name = prop.Value.GetString();
+                    if (!string.IsNullOrWhiteSpace(name))
+                        map[id] = name;
+                }
+            }
+        }
+        catch
+        {
+            // Fallback to hardcoded hero IDs if resource loading ever fails in isolated unit tests.
+        }
+        return map;
+    }
+
+    public static string ResolveEntityName(int dataId, string fallbackCategory)
+    {
+        if (EntityNames.Value.TryGetValue(dataId, out var name))
+            return name;
+        if (HeroNames.TryGetValue(dataId, out var hero))
+            return hero;
+        return $"{fallbackCategory} #{dataId}";
+    }
     private static readonly SemaphoreSlim AdbCaptureGate = new(2, 2);
     private static IReadOnlyList<EmulatorInstance> _cachedInstances = [];
     private static long _lastLdPollTicks;
@@ -263,7 +313,7 @@ public static class LiveTelemetryService
             var battles = ReadAttacksCsv(csvPath, farmNum, card.Name);
             allBattles.AddRange(battles);
 
-            var (th, tag, activeTimers, heroes) = ReadVillageJson(workspaceRoot, instDir, card.Name);
+            var (th, tag, exportUtc, activeTimers, heroes, activeUpgrades) = ReadVillageJson(workspaceRoot, instDir, card.Name);
             var (upTh, upDate, upNames) = ReadUpgradableJson(workspaceRoot, instDir, card.Name);
             if (th <= 0 && upTh > 0)
                 th = upTh;
@@ -293,8 +343,10 @@ public static class LiveTelemetryService
                 Resolution: emu is { Width: > 0, Height: > 0 } ? $"{emu.Width}×{emu.Height}" : "860×672",
                 TownHall: th,
                 PlayerTag: tag,
+                ExportUtc: exportUtc,
                 ActiveUpgradesCount: activeTimers,
                 Heroes: heroes,
+                ActiveUpgrades: activeUpgrades,
                 UpgradableNames: upNames,
                 UpgradableDate: upDate,
                 TotalAttacks: battles.Count,
@@ -681,7 +733,7 @@ public static class LiveTelemetryService
         }
     }
 
-    private static (int TownHall, string Tag, int ActiveTimers, List<HeroStatusInfo> Heroes) ReadVillageJson(
+    private static (int TownHall, string Tag, DateTimeOffset? ExportUtc, int ActiveTimers, List<HeroStatusInfo> Heroes, List<ActiveUpgradeInfo> Upgrades) ReadVillageJson(
         string? workspaceRoot,
         string instDir,
         string accountName)
@@ -703,7 +755,7 @@ public static class LiveTelemetryService
                 if (VillageCache.TryGetValue(path, out var cached) &&
                     cached.Len == fi.Length && cached.Mtime == fi.LastWriteTimeUtc)
                 {
-                    return (cached.Th, cached.Tag, cached.Timers, cached.Heroes);
+                    return (cached.Th, cached.Tag, cached.ExportUtc, cached.Timers, cached.Heroes, cached.Upgrades);
                 }
 
                 using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
@@ -712,52 +764,86 @@ public static class LiveTelemetryService
                     continue;
 
                 var tag = exp.TryGetProperty("tag", out var tagEl) ? tagEl.GetString() ?? string.Empty : string.Empty;
+                var exportTs = exp.TryGetProperty("timestamp", out var tsEl) && tsEl.TryGetInt64(out var parsedTs) && parsedTs > 0
+                    ? DateTimeOffset.FromUnixTimeSeconds(parsedTs)
+                    : fi.LastWriteTimeUtc;
                 var th = 0;
                 var activeTimers = 0;
                 var heroes = new List<HeroStatusInfo>();
+                var upgrades = new List<ActiveUpgradeInfo>();
 
-                if (exp.TryGetProperty("buildings", out var buildings) && buildings.ValueKind == JsonValueKind.Array)
+                void ScanSection(string jsonKey, string category, bool countsAsBuilderTimer)
                 {
-                    foreach (var b in buildings.EnumerateArray())
+                    if (!exp.TryGetProperty(jsonKey, out var arr) || arr.ValueKind != JsonValueKind.Array)
+                        return;
+                    foreach (var item in arr.EnumerateArray())
                     {
-                        if (b.TryGetProperty("data", out var dataEl) && dataEl.GetInt32() == 1000001 &&
-                            b.TryGetProperty("lvl", out var lvlEl))
-                        {
-                            th = lvlEl.GetInt32();
-                        }
-                        if (b.TryGetProperty("timer", out var tEl) && tEl.GetInt32() > 0)
-                            activeTimers++;
-                    }
-                }
+                        var id = item.TryGetProperty("data", out var idEl) && idEl.TryGetInt32(out var pid) ? pid : 0;
+                        var lvl = item.TryGetProperty("lvl", out var lEl) && lEl.TryGetInt32(out var pl) ? pl : 0;
+                        var timer = item.TryGetProperty("timer", out var tEl) && tEl.TryGetInt32(out var pt) ? pt : 0;
+                        var isExtra = item.TryGetProperty("extra", out var exEl) && exEl.ValueKind == JsonValueKind.True;
 
-                foreach (var extraKey in new[] { "traps", "buildings2" })
-                {
-                    if (exp.TryGetProperty(extraKey, out var arr) && arr.ValueKind == JsonValueKind.Array)
-                    {
-                        foreach (var item in arr.EnumerateArray())
+                        if (jsonKey == "buildings" && id == 1000001)
+                            th = lvl;
+
+                        if (jsonKey == "heroes" && HeroShortNames.TryGetValue(id, out var shortName))
+                            heroes.Add(new HeroStatusInfo(shortName, lvl, timer));
+
+                        if (timer > 0)
                         {
-                            if (item.TryGetProperty("timer", out var tEl) && tEl.GetInt32() > 0)
+                            if (countsAsBuilderTimer)
                                 activeTimers++;
+                            upgrades.Add(new ActiveUpgradeInfo(
+                                DataId: id,
+                                Name: ResolveEntityName(id, category),
+                                Category: category,
+                                CurrentLevel: lvl,
+                                TargetLevel: lvl + 1,
+                                TimerSeconds: timer,
+                                ExportUtc: exportTs,
+                                EndUtc: exportTs.AddSeconds(timer),
+                                IsHelperCooldown: false,
+                                IsGoblinExtra: isExtra));
                         }
                     }
                 }
 
-                if (exp.TryGetProperty("heroes", out var hArr) && hArr.ValueKind == JsonValueKind.Array)
+                ScanSection("heroes", "Hero", countsAsBuilderTimer: true);
+                ScanSection("buildings", "Building", countsAsBuilderTimer: true);
+                ScanSection("traps", "Trap", countsAsBuilderTimer: true);
+                ScanSection("units", "Lab", countsAsBuilderTimer: false);
+                ScanSection("spells", "Lab", countsAsBuilderTimer: false);
+                ScanSection("pets", "Pet", countsAsBuilderTimer: false);
+                ScanSection("buildings2", "Builder Base", countsAsBuilderTimer: true);
+                ScanSection("traps2", "Builder Base", countsAsBuilderTimer: true);
+                ScanSection("heroes2", "Builder Base", countsAsBuilderTimer: true);
+
+                if (exp.TryGetProperty("helpers", out var hArr) && hArr.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var h in hArr.EnumerateArray())
                     {
-                        var id = h.TryGetProperty("data", out var idEl) ? idEl.GetInt32() : 0;
-                        var lvl = h.TryGetProperty("lvl", out var lEl) ? lEl.GetInt32() : 0;
-                        var timer = h.TryGetProperty("timer", out var tEl) ? tEl.GetInt32() : 0;
-                        if (timer > 0)
-                            activeTimers++;
-                        if (HeroShortNames.TryGetValue(id, out var shortName))
-                            heroes.Add(new HeroStatusInfo(shortName, lvl, timer));
+                        var id = h.TryGetProperty("data", out var idEl) && idEl.TryGetInt32(out var pid) ? pid : 0;
+                        var lvl = h.TryGetProperty("lvl", out var lEl) && lEl.TryGetInt32(out var pl) ? pl : 0;
+                        var cd = h.TryGetProperty("helper_cooldown", out var cdEl) && cdEl.TryGetInt32(out var pcd) ? pcd : 0;
+                        if (cd > 0)
+                        {
+                            upgrades.Add(new ActiveUpgradeInfo(
+                                DataId: id,
+                                Name: ResolveEntityName(id, "Helper"),
+                                Category: "Helper",
+                                CurrentLevel: lvl,
+                                TargetLevel: lvl,
+                                TimerSeconds: cd,
+                                ExportUtc: exportTs,
+                                EndUtc: exportTs.AddSeconds(cd),
+                                IsHelperCooldown: true));
+                        }
                     }
                 }
 
-                VillageCache[path] = (fi.Length, fi.LastWriteTimeUtc, th, tag, activeTimers, heroes);
-                return (th, tag, activeTimers, heroes);
+                upgrades.Sort(static (a, b) => a.EndUtc.CompareTo(b.EndUtc));
+                VillageCache[path] = (fi.Length, fi.LastWriteTimeUtc, th, tag, exportTs, activeTimers, heroes, upgrades);
+                return (th, tag, exportTs, activeTimers, heroes, upgrades);
             }
             catch
             {
@@ -765,7 +851,7 @@ public static class LiveTelemetryService
             }
         }
 
-        return (0, string.Empty, 0, []);
+        return (0, string.Empty, null, 0, [], []);
     }
 
     private static (int TownHall, string OnDate, List<string> Names) ReadUpgradableJson(

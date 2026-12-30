@@ -12,12 +12,14 @@ public sealed partial class MainWindowViewModel
     private readonly List<CsvBattleEntry> _csvBattles = [];
     private readonly List<ConsoleLogRowViewModel> _allConsoleLogs = [];
     private DispatcherTimer? _livePollTimer;
+    private DispatcherTimer? _countdownTimer;
     private CancellationTokenSource? _liveStreamCts;
     private bool _livePollingEnabled;
     private bool _isRefreshingLive;
     private bool _isLiveStreamActive;
     private bool _liveTelemetryLoaded;
     private bool _showTodayLoot;
+    private bool _showUpgradeTimers = true;
     private string _historyMode = "battles";
     private string _severityFilter = "all";
     private string _selectedStreamSpeed = "60 FPS";
@@ -25,6 +27,12 @@ public sealed partial class MainWindowViewModel
     private int _lastBattleCount = -1;
     private LiveAccountTileViewModel[] _runningTileSnapshot = [];
     private readonly Dictionary<int, NativeWindowCapture> _nativeCaptures = [];
+
+    private string _totalActiveUpgradesText = "0";
+    private string _heroesUpgradingCountText = "0";
+    private string _labPetsUpgradingCountText = "0";
+    private string _soonestUpgradeTitle = "—";
+    private string _soonestUpgradeCountdown = "—";
 
     private string _totalAccountsText = "4";
     private string _onlineAccountsChipText = "0 ONLINE";
@@ -51,6 +59,25 @@ public sealed partial class MainWindowViewModel
     public RelayCommand SetSeverityFilterCommand { get; private set; } = null!;
     public RelayCommand ClearConsoleCommand { get; private set; } = null!;
     public RelayCommand OpenConsoleCommand { get; private set; } = null!;
+    public RelayCommand SetUpgradesTabCommand { get; private set; } = null!;
+
+    public bool ShowUpgradeTimers
+    {
+        get => _showUpgradeTimers;
+        private set
+        {
+            if (SetProperty(ref _showUpgradeTimers, value))
+                OnPropertyChanged(nameof(ShowUpgradeStrategy));
+        }
+    }
+
+    public bool ShowUpgradeStrategy => !_showUpgradeTimers;
+    public string TotalActiveUpgradesText { get => _totalActiveUpgradesText; private set => SetProperty(ref _totalActiveUpgradesText, value); }
+    public string HeroesUpgradingCountText { get => _heroesUpgradingCountText; private set => SetProperty(ref _heroesUpgradingCountText, value); }
+    public string LabPetsUpgradingCountText { get => _labPetsUpgradingCountText; private set => SetProperty(ref _labPetsUpgradingCountText, value); }
+    public string SoonestUpgradeTitle { get => _soonestUpgradeTitle; private set => SetProperty(ref _soonestUpgradeTitle, value); }
+    public string SoonestUpgradeCountdown { get => _soonestUpgradeCountdown; private set => SetProperty(ref _soonestUpgradeCountdown, value); }
+    public string UpgradeTimersTabLabel => $"Live Timers ({TotalActiveUpgradesText})";
 
     public bool LivePollingEnabled
     {
@@ -173,6 +200,11 @@ public sealed partial class MainWindowViewModel
             SetHistoryMode("console");
             ActivePage = AppPage.History;
         });
+        SetUpgradesTabCommand = new RelayCommand(param =>
+        {
+            if (param is string tab)
+                ShowUpgradeTimers = !string.Equals(tab, "strategy", StringComparison.OrdinalIgnoreCase);
+        });
 
         _workerManager.LogLineReceived += OnWorkerLogLine;
         _workerManager.FarmPhaseChanged += OnWorkerPhaseChanged;
@@ -192,6 +224,9 @@ public sealed partial class MainWindowViewModel
             _livePollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
             _livePollTimer.Tick += (_, _) => _ = RefreshLiveTelemetryAsync(queryLdPlayer: true);
             _livePollTimer.Start();
+            _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _countdownTimer.Tick += (_, _) => TickAllUpgradeCountdowns();
+            _countdownTimer.Start();
             _ = RefreshLiveTelemetryAsync(queryLdPlayer: true);
             StartLiveVideoLoop();
         }
@@ -331,7 +366,57 @@ public sealed partial class MainWindowViewModel
                 tile.StreamMeta = "VM offline — click Launch VM";
             else if (acc.VmRunning && !tile.HasLiveFrame)
                 tile.StreamMeta = "VM online — click Start Live Video";
+
+            // Sync active upgrade countdown rows only when export timestamp or count changed (preserves zero-flicker ticking).
+            var exportAge = acc.ExportUtc is { } eu
+                ? (DateTimeOffset.UtcNow - eu).TotalHours switch
+                {
+                    < 1.0 => $"Synced {(DateTimeOffset.UtcNow - eu).TotalMinutes:0}m ago",
+                    var hrs => $"Synced {hrs:0.0}h ago"
+                }
+                : "No village.json";
+            tile.ExportAgeLine = exportAge;
+
+            var needsRebuild = tile.ActiveUpgradeRows.Count != acc.ActiveUpgrades.Count;
+            if (!needsRebuild)
+            {
+                for (var i = 0; i < acc.ActiveUpgrades.Count; i++)
+                {
+                    if (tile.ActiveUpgradeRows[i].EndUtc != acc.ActiveUpgrades[i].EndUtc ||
+                        tile.ActiveUpgradeRows[i].Name != acc.ActiveUpgrades[i].Name)
+                    {
+                        needsRebuild = true;
+                        break;
+                    }
+                }
+            }
+
+            if (needsRebuild)
+            {
+                tile.ActiveUpgradeRows.Clear();
+                foreach (var up in acc.ActiveUpgrades)
+                {
+                    var row = new ActiveUpgradeRowViewModel
+                    {
+                        AccountName = acc.AccountName,
+                        Name = up.Name,
+                        Category = up.Category,
+                        CurrentLevel = up.CurrentLevel,
+                        TargetLevel = up.TargetLevel,
+                        IsHelperCooldown = up.IsHelperCooldown,
+                        IsGoblinExtra = up.IsGoblinExtra,
+                        ExportUtc = up.ExportUtc,
+                        EndUtc = up.EndUtc,
+                        InitialDurationSeconds = up.TimerSeconds
+                    };
+                    row.Tick(DateTimeOffset.UtcNow);
+                    tile.ActiveUpgradeRows.Add(row);
+                }
+                tile.NotifyUpgradeRowsChanged();
+            }
         }
+
+        TickAllUpgradeCountdowns();
 
         for (var i = LiveAccounts.Count - 1; i >= 0; i--)
         {
@@ -970,8 +1055,58 @@ public sealed partial class MainWindowViewModel
         });
     }
 
+    private void TickAllUpgradeCountdowns()
+    {
+        var nowUtc = DateTimeOffset.UtcNow;
+        var totalActive = 0;
+        var heroActive = 0;
+        var labPetActive = 0;
+        ActiveUpgradeRowViewModel? soonest = null;
+
+        foreach (var tile in LiveAccounts)
+        {
+            tile.TickUpgrades(nowUtc);
+            foreach (var row in tile.ActiveUpgradeRows)
+            {
+                if (row.IsHelperCooldown)
+                    continue;
+                totalActive++;
+                if (row.Category == "Hero")
+                    heroActive++;
+                else if (row.Category is "Lab" or "Pet")
+                    labPetActive++;
+
+                if (!row.IsDone && (soonest is null || row.EndUtc < soonest.EndUtc))
+                    soonest = row;
+            }
+        }
+
+        TotalActiveUpgradesText = totalActive.ToString("N0");
+        HeroesUpgradingCountText = heroActive.ToString("N0");
+        LabPetsUpgradingCountText = labPetActive.ToString("N0");
+        OnPropertyChanged(nameof(UpgradeTimersTabLabel));
+
+        if (soonest is not null)
+        {
+            SoonestUpgradeTitle = $"{soonest.AccountName} • {soonest.Name} {soonest.CurrentLevel}→{soonest.TargetLevel}";
+            SoonestUpgradeCountdown = soonest.RemainingDisplay;
+        }
+        else if (totalActive > 0)
+        {
+            SoonestUpgradeTitle = "All tracked timers complete";
+            SoonestUpgradeCountdown = "DONE!";
+        }
+        else
+        {
+            SoonestUpgradeTitle = "No active upgrades";
+            SoonestUpgradeCountdown = "—";
+        }
+    }
+
     private void DisposeLive()
     {
+        _countdownTimer?.Stop();
+        _countdownTimer = null;
         _livePollTimer?.Stop();
         _livePollTimer = null;
         StopLiveVideoLoop();
