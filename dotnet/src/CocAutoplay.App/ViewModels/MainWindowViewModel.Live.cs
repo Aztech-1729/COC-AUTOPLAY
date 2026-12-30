@@ -40,13 +40,13 @@ public sealed partial class MainWindowViewModel
     private LiveAccountTileViewModel? _selectedAccountTile;
     private readonly Dictionary<int, NativeWindowCapture> _nativeCaptures = [];
 
-    private static readonly (string ShortName, string FullName)[] AllHeroRoster =
+    private static readonly (int DataId, string ShortName, string FullName)[] AllHeroRoster =
     [
-        ("King", "Barbarian King"),
-        ("Queen", "Archer Queen"),
-        ("Warden", "Grand Warden"),
-        ("RC", "Royal Champion"),
-        ("MP", "Minion Prince")
+        (28000000, "King", "Barbarian King"),
+        (28000001, "Queen", "Archer Queen"),
+        (28000002, "Warden", "Grand Warden"),
+        (28000004, "RC", "Royal Champion"),
+        (28000006, "MP", "Minion Prince")
     ];
 
     private string _totalActiveUpgradesText = "0";
@@ -138,6 +138,7 @@ public sealed partial class MainWindowViewModel
     {
         if (!string.IsNullOrWhiteSpace(tile.InstanceDir))
             tile.Extras = LiveTelemetryService.ReadExtrasJson(tile.InstanceDir);
+        RebuildRosterIfNeeded(tile, _dataService.WorkspaceRoot, tile.InstanceDir, tile.AccountName);
         SelectedAccountTile = tile;
         ActivePage = AppPage.AccountDetail;
         UpdateSidebarAccountSelection();
@@ -603,6 +604,7 @@ public sealed partial class MainWindowViewModel
             }
 
             RebuildHeroCardsIfNeeded(tile, acc);
+            RebuildRosterIfNeeded(tile, _dataService.WorkspaceRoot, acc.InstanceDir, acc.AccountName);
             RebuildAccountRecentRaidsIfNeeded(tile, acc);
         }
 
@@ -759,12 +761,16 @@ public sealed partial class MainWindowViewModel
     private static void RebuildHeroCardsIfNeeded(LiveAccountTileViewModel tile, AccountLiveSnapshot acc)
     {
         var nowUtc = DateTimeOffset.UtcNow;
-        var needsRebuild = tile.HeroCards.Count != AllHeroRoster.Length;
+        var heroDefs = AllHeroRoster.ToList();
+        if (FindHeroInfo(acc.Heroes, "Duke", "Dragon Duke") is not null)
+            heroDefs.Add((28000007, "Duke", "Dragon Duke"));
+
+        var needsRebuild = tile.HeroCards.Count != heroDefs.Count;
         if (!needsRebuild)
         {
-            for (var i = 0; i < AllHeroRoster.Length; i++)
+            for (var i = 0; i < heroDefs.Count; i++)
             {
-                var (shortName, fullName) = AllHeroRoster[i];
+                var (dataId, shortName, fullName) = heroDefs[i];
                 var existing = tile.HeroCards[i];
                 var src = FindHeroInfo(acc.Heroes, shortName, fullName);
                 var linked = FindMatchingHeroUpgrade(tile, shortName, fullName);
@@ -772,7 +778,8 @@ public sealed partial class MainWindowViewModel
                 var expectedLevel = src?.Level ?? 0;
                 var expectedLocked = src is null && acc.TownHall > 0 && acc.TownHall < 13 && shortName == "RC";
                 var expectedUpgrading = (src?.TimerSeconds ?? 0) > 0 || (linked is not null && !linked.IsDone);
-                if (existing.IsPresent != expectedPresent ||
+                if (existing.DataId != dataId ||
+                    existing.IsPresent != expectedPresent ||
                     existing.Level != expectedLevel ||
                     existing.IsLocked != expectedLocked ||
                     existing.IsUpgrading != expectedUpgrading ||
@@ -789,7 +796,7 @@ public sealed partial class MainWindowViewModel
 
         tile.HeroCards.Clear();
         var fallbackExportUtc = acc.ExportUtc ?? nowUtc;
-        foreach (var (shortName, fullName) in AllHeroRoster)
+        foreach (var (dataId, shortName, fullName) in heroDefs)
         {
             var src = FindHeroInfo(acc.Heroes, shortName, fullName);
             var linked = FindMatchingHeroUpgrade(tile, shortName, fullName);
@@ -800,12 +807,15 @@ public sealed partial class MainWindowViewModel
 
             var card = new HeroCardViewModel
             {
+                DataId = dataId,
                 ShortName = shortName,
                 FullName = fullName,
                 Level = src?.Level ?? 0,
                 IsPresent = isPresent,
                 IsLocked = isLocked,
                 IsUpgrading = isUpgrading,
+                PortraitImage = CharacterRosterService.TryGetPortraitBitmap("heroes", dataId),
+                Monogram = CharacterRosterService.BuildMonogram(fullName),
                 LinkedUpgrade = linked,
                 FallbackExportUtc = timerSec > 0 ? fallbackExportUtc : null,
                 FallbackEndUtc = timerSec > 0 ? fallbackExportUtc.AddSeconds(timerSec) : null,
@@ -813,6 +823,72 @@ public sealed partial class MainWindowViewModel
             };
             card.SyncTick(nowUtc);
             tile.HeroCards.Add(card);
+        }
+        tile.NotifyRosterChanged();
+    }
+
+    private static void RebuildRosterIfNeeded(
+        LiveAccountTileViewModel tile,
+        string? workspaceRoot,
+        string? instanceDir,
+        string accountName)
+    {
+        var fileSig = CharacterRosterService.BuildCacheSignature(workspaceRoot, instanceDir, accountName);
+        var fullSig = string.Concat(fileSig, "|", tile.ActiveUpgradeRows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (string.Equals(tile.RosterCacheSignature, fullSig, StringComparison.Ordinal))
+            return;
+
+        tile.RosterCacheSignature = fullSig;
+        var roster = CharacterRosterService.LoadFromInstance(workspaceRoot, instanceDir, accountName);
+        var nowUtc = DateTimeOffset.UtcNow;
+        var fallbackExportUtc = roster.ExportUtc ?? nowUtc;
+
+        tile.BuilderHallLevel = roster.BuilderHall;
+        PopulateRosterCollection(tile.HomeTroopTiles, roster.HomeTroops, tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
+        PopulateRosterCollection(tile.SpellTiles, roster.Spells, tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
+        PopulateRosterCollection(tile.SiegeTiles, roster.SiegeMachines, tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
+        PopulateRosterCollection(tile.PetTiles, roster.Pets, tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
+        PopulateRosterCollection(tile.EquipmentTiles, roster.Equipment, tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
+        PopulateRosterCollection(tile.BuilderHeroTiles, roster.BuilderHeroes, tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
+        PopulateRosterCollection(tile.BuilderTroopTiles, roster.BuilderTroops, tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
+        tile.NotifyRosterChanged();
+    }
+
+    private static void PopulateRosterCollection(
+        ObservableCollection<RosterTileViewModel> target,
+        IReadOnlyList<RosterEntry> entries,
+        ObservableCollection<ActiveUpgradeRowViewModel> activeRows,
+        DateTimeOffset fallbackExportUtc,
+        DateTimeOffset nowUtc)
+    {
+        target.Clear();
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var entry = entries[i];
+            var linked = CharacterRosterService.MatchActiveUpgrade(entry, activeRows);
+            var isUpgrading = entry.TimerSeconds > 0 || linked is not null;
+            var vm = new RosterTileViewModel
+            {
+                DataId = entry.DataId,
+                Name = entry.Name,
+                ShortName = CharacterRosterService.CompactDisplayName(entry.Name),
+                Category = entry.Category,
+                SpriteCategory = entry.SpriteCategory,
+                Level = entry.Level,
+                MaxLevel = entry.MaxLevel,
+                IsEpic = entry.IsEpicEquipment,
+                IsUpgrading = isUpgrading,
+                IsGoblinExtra = entry.IsGoblinExtra,
+                Monogram = entry.Monogram,
+                SubGroup = entry.SubGroup,
+                PortraitImage = CharacterRosterService.TryGetPortraitBitmap(entry.SpriteCategory, entry.DataId),
+                LinkedUpgrade = linked,
+                FallbackExportUtc = entry.TimerSeconds > 0 ? fallbackExportUtc : null,
+                FallbackEndUtc = entry.TimerSeconds > 0 ? fallbackExportUtc.AddSeconds(entry.TimerSeconds) : null,
+                FallbackDurationSeconds = entry.TimerSeconds
+            };
+            vm.SyncTick(nowUtc);
+            target.Add(vm);
         }
     }
 
