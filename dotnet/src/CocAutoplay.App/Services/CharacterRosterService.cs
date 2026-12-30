@@ -192,6 +192,42 @@ public static class CharacterRosterService
         [28000007] = "Dragon Duke",
     };
 
+    // Verified against farmbot/coc_caps.py (TH19_MAX_LEVELS). Only verified TH caps are listed;
+    // unknown TH levels return null rather than inventing numbers.
+    private static readonly Dictionary<int, int> Th19HeroMaxLevels = new()
+    {
+        [28000000] = 115, // Barbarian King
+        [28000001] = 115, // Archer Queen
+        [28000002] = 90,  // Grand Warden
+        [28000004] = 60,  // Royal Champion
+        [28000006] = 100, // Minion Prince
+        [28000007] = 30,  // Dragon Duke
+    };
+
+    // Verified against farmbot/tasks/row_names.py (_BY_HERO).
+    private static readonly Dictionary<int, string[]> EquipmentNamesByHeroId = new()
+    {
+        [28000000] = ["Barbarian Puppet", "Rage Vial", "Earthquake Boots", "Vampstache", "Giant Gauntlet", "Spiky Ball", "Snake Bracelet", "Stick Horse"],
+        [28000001] = ["Archer Puppet", "Invisibility Vial", "Giant Arrow", "Healer Puppet", "Frozen Arrow", "Magic Mirror", "Action Figure", "Monolith Arrow"],
+        [28000002] = ["Eternal Tome", "Life Gem", "Rage Gem", "Healing Tome", "Fireball", "Lavaloon Puppet", "Heroic Torch"],
+        [28000004] = ["Royal Gem", "Seeking Shield", "Haste Vial", "Hog Rider Puppet", "Rocket Spear", "Electro Boots", "Frost Flake"],
+        [28000006] = ["Henchmen Puppet", "Dark Orb", "Metal Pants", "Noble Iron", "Dark Crown", "Meteor Staff", "Portal Pendant"],
+        [28000007] = ["Fire Heart", "Flame Blower", "Stun Blaster", "Electro Fangs", "Rocket Backpack", "Revenge Deck"],
+    };
+
+    private static readonly Dictionary<string, int> HeroIdByEquipmentName = BuildHeroIdByEquipmentName();
+
+    private static Dictionary<string, int> BuildHeroIdByEquipmentName()
+    {
+        var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (heroId, names) in EquipmentNamesByHeroId)
+        {
+            foreach (var name in names)
+                map[name] = heroId;
+        }
+        return map;
+    }
+
     private static readonly ConcurrentDictionary<string, (long Length, DateTime LastWriteUtc, VillageRoster Roster)> RosterCache
         = new(StringComparer.OrdinalIgnoreCase);
 
@@ -467,6 +503,85 @@ public static class CharacterRosterService
     {
         var name = resolvedName ?? ResolveName(dataId, RosterCategory.Equipment);
         return EpicEquipmentNames.Contains(name);
+    }
+
+    /// <summary>
+    /// Returns the verified maximum hero level for <paramref name="townHall"/> from
+    /// <c>farmbot/coc_caps.py</c>, or <c>null</c> when that Town Hall's cap is not verified there.
+    /// Never invents caps.
+    /// </summary>
+    public static int? GetHeroMaxLevelForTownHall(int townHall, int heroDataId) =>
+        townHall == 19 && Th19HeroMaxLevels.TryGetValue(heroDataId, out var max) ? max : null;
+
+    /// <summary>
+    /// Returns the canonical hero DataId that owns <paramref name="equipmentName"/> per
+    /// <c>farmbot/tasks/row_names.py</c> (<c>_BY_HERO</c>), or <c>null</c> if ungrouped.
+    /// </summary>
+    public static int? GetEquipmentHeroId(string? equipmentName) =>
+        !string.IsNullOrWhiteSpace(equipmentName) && HeroIdByEquipmentName.TryGetValue(equipmentName.Trim(), out var id)
+            ? id
+            : null;
+
+    /// <summary>
+    /// Selects up to <paramref name="limit"/> highest-level owned equipment pieces belonging to
+    /// <paramref name="heroDataId"/> (Epic pieces at Lv.1 are excluded per <c>farmbot/upgradable.py</c>,
+    /// since the export lists unobtained Epics at Lv.1).
+    /// </summary>
+    public static IReadOnlyList<RosterEntry> GetTopEquipmentForHero(
+        int heroDataId,
+        IReadOnlyList<RosterEntry> equipment,
+        int limit = 2)
+    {
+        if (heroDataId <= 0 || equipment.Count == 0 || limit <= 0)
+            return [];
+
+        return equipment
+            .Where(e => e.Category == RosterCategory.Equipment &&
+                        GetEquipmentHeroId(e.Name) == heroDataId &&
+                        (!e.IsEpicEquipment || e.Level > 1))
+            .OrderByDescending(static e => e.Level)
+            .ThenByDescending(static e => e.IsEpicEquipment)
+            .ThenBy(static e => e.Name, StringComparer.OrdinalIgnoreCase)
+            .Take(limit)
+            .ToList();
+    }
+
+    public static string? ResolveUpgradablePath(string? workspaceRoot, string? instanceDir, string accountName)
+    {
+        if (!string.IsNullOrWhiteSpace(instanceDir))
+        {
+            var primary = Path.Combine(instanceDir, "upgradable.json");
+            if (File.Exists(primary))
+                return primary;
+        }
+
+        if (!string.IsNullOrWhiteSpace(workspaceRoot) && !string.IsNullOrWhiteSpace(accountName))
+        {
+            var fallback = Path.Combine(workspaceRoot, "profiles", $"{accountName}.upgradable.json");
+            if (File.Exists(fallback))
+                return fallback;
+        }
+
+        return null;
+    }
+
+    public static string BuildUpgradableCacheSignature(string? workspaceRoot, string? instanceDir, string accountName)
+    {
+        var path = ResolveUpgradablePath(workspaceRoot, instanceDir, accountName);
+        if (path is null)
+            return string.Empty;
+
+        try
+        {
+            var fi = new FileInfo(path);
+            if (!fi.Exists)
+                return string.Empty;
+            return string.Create(CultureInfo.InvariantCulture, $"{path}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}");
+        }
+        catch
+        {
+            return string.Empty;
+        }
     }
 
     public static string BuildMonogram(string? name)

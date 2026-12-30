@@ -68,11 +68,15 @@ public sealed partial class MainWindowViewModel
 
     public ObservableCollection<LiveAccountTileViewModel> LiveAccounts { get; } = [];
     public ObservableCollection<DiagnosticIssueViewModel> DiagnosticIssues { get; } = [];
+    public ObservableCollection<DiagnosticIssueViewModel> VisibleDiagnosticIssues { get; } = [];
     public ObservableCollection<ConsoleLogRowViewModel> FilteredConsoleLogs { get; } = [];
     public ObservableCollection<RaidBarViewModel> RecentRaidBars { get; } = [];
     public ObservableCollection<ActiveUpgradeRowViewModel> SoonestUpgrades { get; } = [];
     public IReadOnlyList<string> StreamSpeedOptions { get; } = ["60 FPS", "30 FPS", "15 FPS", "5 FPS"];
 
+    private bool _showInfoDiagnostics;
+    private int _diagnosticActionableCount;
+    private int _diagnosticInfoCount;
     private string _diagnosticsBadgeText = "0 issues";
     private string _historyPageSubtitle = "All raids from attacks.csv and history.db";
     private string _recentRaidsCaption = "Last 16 raids";
@@ -110,6 +114,53 @@ public sealed partial class MainWindowViewModel
     public RelayCommand SetUpgradesTabCommand { get; private set; } = null!;
     public RelayCommand ResetBreakersCommand { get; private set; } = null!;
     public RelayCommand BackToOverviewCommand { get; private set; } = null!;
+    public RelayCommand ToggleInfoDiagnosticsCommand { get; private set; } = null!;
+
+    public bool ShowInfoDiagnostics
+    {
+        get => _showInfoDiagnostics;
+        set
+        {
+            if (SetProperty(ref _showInfoDiagnostics, value))
+            {
+                OnPropertyChanged(nameof(InfoDiagnosticsToggleText));
+                RefreshVisibleDiagnostics();
+            }
+        }
+    }
+
+    public int DiagnosticActionableCount { get => _diagnosticActionableCount; private set => SetProperty(ref _diagnosticActionableCount, value); }
+    public int DiagnosticInfoCount
+    {
+        get => _diagnosticInfoCount;
+        private set
+        {
+            if (SetProperty(ref _diagnosticInfoCount, value))
+            {
+                OnPropertyChanged(nameof(HasInfoDiagnostics));
+                OnPropertyChanged(nameof(InfoDiagnosticsToggleText));
+            }
+        }
+    }
+
+    public bool HasInfoDiagnostics => _diagnosticInfoCount > 0;
+    public bool HasVisibleDiagnosticIssues => VisibleDiagnosticIssues.Count > 0;
+    public string InfoDiagnosticsToggleText => _showInfoDiagnostics
+        ? "Hide info"
+        : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"+{_diagnosticInfoCount} info");
+
+    private void RefreshVisibleDiagnostics()
+    {
+        DiagnosticActionableCount = DiagnosticFilterHelper.CountActionable(DiagnosticIssues);
+        DiagnosticInfoCount = DiagnosticFilterHelper.CountInfo(DiagnosticIssues);
+
+        VisibleDiagnosticIssues.Clear();
+        foreach (var item in DiagnosticFilterHelper.Filter(DiagnosticIssues, _showInfoDiagnostics))
+            VisibleDiagnosticIssues.Add(item);
+
+        OnPropertyChanged(nameof(HasDiagnosticIssues));
+        OnPropertyChanged(nameof(HasVisibleDiagnosticIssues));
+    }
 
     public LiveAccountTileViewModel? SelectedAccountTile
     {
@@ -139,6 +190,9 @@ public sealed partial class MainWindowViewModel
         if (!string.IsNullOrWhiteSpace(tile.InstanceDir))
             tile.Extras = LiveTelemetryService.ReadExtrasJson(tile.InstanceDir);
         RebuildRosterIfNeeded(tile, _dataService.WorkspaceRoot, tile.InstanceDir, tile.AccountName);
+        RefreshUpgradeOptimizerIfNeeded(tile, _dataService.WorkspaceRoot, tile.InstanceDir, tile.AccountName);
+        var cfgPath = ProfileConfigEditor.ResolveConfigPath(_dataService.WorkspaceRoot, tile.InstanceDir, tile.AccountName);
+        tile.LoadEditableConfig(_dataService.WorkspaceRoot, cfgPath);
         SelectedAccountTile = tile;
         ActivePage = AppPage.AccountDetail;
         UpdateSidebarAccountSelection();
@@ -346,6 +400,7 @@ public sealed partial class MainWindowViewModel
                 _ = EvaluateAutonomousSchedulerAsync();
         });
         BackToOverviewCommand = new RelayCommand(() => ActivePage = AppPage.Dashboard);
+        ToggleInfoDiagnosticsCommand = new RelayCommand(() => ShowInfoDiagnostics = !ShowInfoDiagnostics);
         UpdateMemoryReadout();
 
         _workerManager.LogLineReceived += OnWorkerLogLine;
@@ -603,8 +658,11 @@ public sealed partial class MainWindowViewModel
                 tile.NotifyUpgradeRowsChanged();
             }
 
-            RebuildHeroCardsIfNeeded(tile, acc);
             RebuildRosterIfNeeded(tile, _dataService.WorkspaceRoot, acc.InstanceDir, acc.AccountName);
+            RebuildHeroCardsIfNeeded(tile, acc);
+            RefreshUpgradeOptimizerIfNeeded(tile, _dataService.WorkspaceRoot, acc.InstanceDir, acc.AccountName);
+            var cfgPath = ProfileConfigEditor.ResolveConfigPath(_dataService.WorkspaceRoot, acc.InstanceDir, acc.AccountName);
+            tile.LoadEditableConfig(_dataService.WorkspaceRoot, cfgPath);
             RebuildAccountRecentRaidsIfNeeded(tile, acc);
         }
 
@@ -672,7 +730,7 @@ public sealed partial class MainWindowViewModel
                 })
             });
         }
-        OnPropertyChanged(nameof(HasDiagnosticIssues));
+        RefreshVisibleDiagnostics();
 
         var runningBots = _workerManager.RunningWorkerCount;
         TotalAccountsText = snap.TotalAccounts.ToString("N0");
@@ -687,9 +745,8 @@ public sealed partial class MainWindowViewModel
             : "Avg damage: —";
 
         var issueCount = snap.Issues.Count(i => i.Severity is "ERROR" or "WARN");
-        var infoCount = snap.Issues.Count - issueCount;
         OpenIssuesCountText = issueCount.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
-        DiagnosticsBadgeText = infoCount > 0 ? $"{issueCount} issues · {infoCount} info" : $"{issueCount} issues";
+        DiagnosticsBadgeText = issueCount == 1 ? "1 issue" : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{issueCount} issues");
         OpenIssuesHintText = issueCount > 0
             ? snap.Issues.First(i => i.Severity is "ERROR" or "WARN").AccountName + " needs review"
             : snap.Issues.Count > 0 ? $"{snap.Issues.Count} info note(s)" : "All systems healthy";
@@ -765,6 +822,12 @@ public sealed partial class MainWindowViewModel
         if (FindHeroInfo(acc.Heroes, "Duke", "Dragon Duke") is not null)
             heroDefs.Add((28000007, "Duke", "Dragon Duke"));
 
+        var equipmentEntries = tile.EquipmentTiles
+            .Select(static e => new RosterEntry(
+                e.DataId, e.Name, e.Category, e.SpriteCategory, e.Level, e.MaxLevel,
+                0, e.IsGoblinExtra, e.IsEpic, e.Monogram, e.SubGroup))
+            .ToList();
+
         var needsRebuild = tile.HeroCards.Count != heroDefs.Count;
         if (!needsRebuild)
         {
@@ -776,11 +839,28 @@ public sealed partial class MainWindowViewModel
                 var linked = FindMatchingHeroUpgrade(tile, shortName, fullName);
                 var expectedPresent = src is not null;
                 var expectedLevel = src?.Level ?? 0;
+                var expectedMax = CharacterRosterService.GetHeroMaxLevelForTownHall(acc.TownHall, dataId);
+                var expectedGear = CharacterRosterService.GetTopEquipmentForHero(dataId, equipmentEntries, limit: 2);
                 var expectedLocked = src is null && acc.TownHall > 0 && acc.TownHall < 13 && shortName == "RC";
                 var expectedUpgrading = (src?.TimerSeconds ?? 0) > 0 || (linked is not null && !linked.IsDone);
+                var gearChanged = existing.TopGear.Count != expectedGear.Count;
+                if (!gearChanged)
+                {
+                    for (var g = 0; g < expectedGear.Count; g++)
+                    {
+                        if (existing.TopGear[g].DataId != expectedGear[g].DataId ||
+                            existing.TopGear[g].Level != expectedGear[g].Level)
+                        {
+                            gearChanged = true;
+                            break;
+                        }
+                    }
+                }
                 if (existing.DataId != dataId ||
                     existing.IsPresent != expectedPresent ||
                     existing.Level != expectedLevel ||
+                    existing.MaxLevelForTh != expectedMax ||
+                    gearChanged ||
                     existing.IsLocked != expectedLocked ||
                     existing.IsUpgrading != expectedUpgrading ||
                     !ReferenceEquals(existing.LinkedUpgrade, linked))
@@ -804,6 +884,18 @@ public sealed partial class MainWindowViewModel
             var isLocked = !isPresent && acc.TownHall > 0 && acc.TownHall < 13 && shortName == "RC";
             var timerSec = src?.TimerSeconds ?? 0;
             var isUpgrading = timerSec > 0 || linked is not null;
+            var topGear = CharacterRosterService.GetTopEquipmentForHero(dataId, equipmentEntries, limit: 2)
+                .Select(static eq => new HeroGearChipViewModel
+                {
+                    DataId = eq.DataId,
+                    Name = eq.Name,
+                    Level = eq.Level,
+                    MaxLevel = eq.MaxLevel,
+                    IsEpic = eq.IsEpicEquipment,
+                    Monogram = eq.Monogram,
+                    PortraitImage = CharacterRosterService.TryGetPortraitBitmap("equipment", eq.DataId)
+                })
+                .ToList();
 
             var card = new HeroCardViewModel
             {
@@ -811,11 +903,13 @@ public sealed partial class MainWindowViewModel
                 ShortName = shortName,
                 FullName = fullName,
                 Level = src?.Level ?? 0,
+                MaxLevelForTh = CharacterRosterService.GetHeroMaxLevelForTownHall(acc.TownHall, dataId),
                 IsPresent = isPresent,
                 IsLocked = isLocked,
                 IsUpgrading = isUpgrading,
                 PortraitImage = CharacterRosterService.TryGetPortraitBitmap("heroes", dataId),
                 Monogram = CharacterRosterService.BuildMonogram(fullName),
+                TopGear = topGear,
                 LinkedUpgrade = linked,
                 FallbackExportUtc = timerSec > 0 ? fallbackExportUtc : null,
                 FallbackEndUtc = timerSec > 0 ? fallbackExportUtc.AddSeconds(timerSec) : null,
@@ -825,6 +919,44 @@ public sealed partial class MainWindowViewModel
             tile.HeroCards.Add(card);
         }
         tile.NotifyRosterChanged();
+    }
+
+    private static void RefreshUpgradeOptimizerIfNeeded(
+        LiveAccountTileViewModel tile,
+        string? workspaceRoot,
+        string? instanceDir,
+        string accountName)
+    {
+        var upSig = CharacterRosterService.BuildUpgradableCacheSignature(workspaceRoot, instanceDir, accountName);
+        var vilSig = CharacterRosterService.BuildCacheSignature(workspaceRoot, instanceDir, accountName);
+        var sig = string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"{upSig}|{vilSig}|{tile.GoldBefore}|{tile.GoldCap}|{tile.ElixirBefore}|{tile.ElixirCap}|{tile.DarkBefore}|{tile.ActiveUpgradeRows.Count}");
+
+        if (string.Equals(tile.OptimizerCacheSignature, sig, StringComparison.Ordinal))
+            return;
+
+        tile.OptimizerCacheSignature = sig;
+        var roster = CharacterRosterService.LoadFromInstance(workspaceRoot, instanceDir, accountName);
+        var candidates = UpgradeOptimizer.LoadCandidatesFromFiles(
+            workspaceRoot, instanceDir, accountName, roster, tile.ActiveUpgradeRows);
+        var result = UpgradeOptimizer.Compute(
+            candidates,
+            tile.GoldBefore,
+            tile.GoldCap,
+            tile.ElixirBefore,
+            tile.ElixirCap,
+            tile.DarkBefore,
+            limit: 5);
+
+        tile.TopUpgrades.Clear();
+        foreach (var item in result.Items)
+            tile.TopUpgrades.Add(item);
+
+        tile.ShowWallDumpBadge = result.ShowWallDumpBadge;
+        tile.WallDumpBadgeText = result.WallDumpBadgeText;
+        tile.OptimizerSummaryText = result.SummaryText;
+        tile.NotifyUpgradeOptimizerChanged();
     }
 
     private static void RebuildRosterIfNeeded(
