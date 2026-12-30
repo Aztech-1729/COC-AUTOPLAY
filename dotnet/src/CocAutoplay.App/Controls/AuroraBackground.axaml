@@ -3,54 +3,54 @@
              x:Class="CocAutoplay.App.Controls.AuroraBackground"
              IsHitTestVisible="False">
   <Panel>
-    <!-- Base Deep Midnight-Navy -> Teal Vertical Gradient -->
+    <!-- Base Deep Forged Obsidian-Espresso Gradient -->
     <Rectangle>
       <Rectangle.Fill>
         <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-          <GradientStop Color="#07131D" Offset="0" />
-          <GradientStop Color="#091928" Offset="0.45" />
-          <GradientStop Color="#0B1F30" Offset="1" />
+          <GradientStop Color="#120D09" Offset="0" />
+          <GradientStop Color="#1B130C" Offset="0.48" />
+          <GradientStop Color="#120C14" Offset="1" />
         </LinearGradientBrush>
       </Rectangle.Fill>
     </Rectangle>
 
-    <!-- Aurora Blob Top-Left (Cyan/Teal) -->
+    <!-- Torchlight Molten Gold Glow (Top-Left) -->
     <Rectangle>
       <Rectangle.Fill>
         <RadialGradientBrush Center="12%,14%" GradientOrigin="12%,14%" RadiusX="55%" RadiusY="55%">
-          <GradientStop Color="#580E7490" Offset="0" />
-          <GradientStop Color="#000E7490" Offset="1" />
+          <GradientStop Color="#52D97706" Offset="0" />
+          <GradientStop Color="#00D97706" Offset="1" />
         </RadialGradientBrush>
       </Rectangle.Fill>
     </Rectangle>
 
-    <!-- Aurora Blob Top-Right (Violet/Indigo) -->
+    <!-- Elixir Magenta Glow (Top-Right) -->
     <Rectangle>
       <Rectangle.Fill>
-        <RadialGradientBrush Center="88%,18%" GradientOrigin="88%,18%" RadiusX="52%" RadiusY="52%">
-          <GradientStop Color="#444F46E5" Offset="0" />
-          <GradientStop Color="#004F46E5" Offset="1" />
+        <RadialGradientBrush Center="88%,16%" GradientOrigin="88%,16%" RadiusX="48%" RadiusY="48%">
+          <GradientStop Color="#36C026D3" Offset="0" />
+          <GradientStop Color="#00C026D3" Offset="1" />
         </RadialGradientBrush>
       </Rectangle.Fill>
     </Rectangle>
 
-    <!-- Aurora Blob Bottom-Center (Emerald/Teal) -->
+    <!-- Dark Elixir Royal Amethyst Glow (Bottom-Center) -->
     <Rectangle>
       <Rectangle.Fill>
-        <RadialGradientBrush Center="52%,92%" GradientOrigin="52%,92%" RadiusX="54%" RadiusY="46%">
-          <GradientStop Color="#3C0F766E" Offset="0" />
-          <GradientStop Color="#000F766E" Offset="1" />
+        <RadialGradientBrush Center="50%,96%" GradientOrigin="50%,96%" RadiusX="58%" RadiusY="46%">
+          <GradientStop Color="#447C3AED" Offset="0" />
+          <GradientStop Color="#007C3AED" Offset="1" />
         </RadialGradientBrush>
       </Rectangle.Fill>
     </Rectangle>
 
-    <!-- Subtle Atmospheric Specular Grid -->
-    <Rectangle Opacity="0.18">
+    <!-- Subtle Golden Forged Spark Grid -->
+    <Rectangle Opacity="0.14">
       <Rectangle.Fill>
-        <VisualBrush TileMode="Tile" SourceRect="0,0,28,28" DestinationRect="0,0,28,28">
+        <VisualBrush TileMode="Tile" SourceRect="0,0,30,30" DestinationRect="0,0,30,30">
           <VisualBrush.Visual>
-            <Canvas Width="28" Height="28">
-              <Ellipse Width="1.5" Height="1.5" Fill="#67E8F9" Canvas.Left="13" Canvas.Top="13" />
+            <Canvas Width="30" Height="30">
+              <Ellipse Width="1.6" Height="1.6" Fill="#F5B935" Canvas.Left="14" Canvas.Top="14" />
             </Canvas>
           </VisualBrush.Visual>
         </VisualBrush>

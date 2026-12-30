@@ -815,6 +815,18 @@ public sealed partial class ScrcpyFrameStream : IFrameStream
         }
 
         List<string> searchDirs = [AppContext.BaseDirectory];
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!string.IsNullOrWhiteSpace(localAppData))
+        {
+            searchDirs.Add(Path.Combine(localAppData, "scrcpy"));
+        }
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(userProfile))
+        {
+            searchDirs.Add(Path.Combine(userProfile, "scoop", "shims"));
+        }
+        searchDirs.Add(@"C:\ProgramData\chocolatey\bin");
+        searchDirs.Add(@"C:\ffmpeg\bin");
         if (!string.IsNullOrWhiteSpace(resolvedFfmpegPath))
         {
             var ffmpegDir = Path.GetDirectoryName(resolvedFfmpegPath);

@@ -7,23 +7,23 @@ using CocAutoplay.Engine;
 
 namespace CocAutoplay.App.ViewModels;
 
-public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisposable
+public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisposable
 {
-    private static readonly IBrush EmeraldSoft = new SolidColorBrush(Color.Parse("#2434D399"));
-    private static readonly IBrush EmeraldBorder = new SolidColorBrush(Color.Parse("#5534D399"));
-    private static readonly IBrush EmeraldFg = new SolidColorBrush(Color.Parse("#6EE7B7"));
-    private static readonly IBrush CyanSoft = new SolidColorBrush(Color.Parse("#2438BDF8"));
-    private static readonly IBrush CyanBorder = new SolidColorBrush(Color.Parse("#5538BDF8"));
-    private static readonly IBrush CyanFg = new SolidColorBrush(Color.Parse("#7DD3FC"));
-    private static readonly IBrush GoldSoft = new SolidColorBrush(Color.Parse("#24FBBF24"));
-    private static readonly IBrush GoldBorder = new SolidColorBrush(Color.Parse("#55FBBF24"));
-    private static readonly IBrush GoldFg = new SolidColorBrush(Color.Parse("#FCD34D"));
-    private static readonly IBrush RoseSoft = new SolidColorBrush(Color.Parse("#24FB7185"));
+    private static readonly IBrush EmeraldSoft = new SolidColorBrush(Color.Parse("#244ADE80"));
+    private static readonly IBrush EmeraldBorder = new SolidColorBrush(Color.Parse("#554ADE80"));
+    private static readonly IBrush EmeraldFg = new SolidColorBrush(Color.Parse("#4ADE80"));
+    private static readonly IBrush CyanSoft = new SolidColorBrush(Color.Parse("#29FACC15"));
+    private static readonly IBrush CyanBorder = new SolidColorBrush(Color.Parse("#66FACC15"));
+    private static readonly IBrush CyanFg = new SolidColorBrush(Color.Parse("#FDE047"));
+    private static readonly IBrush GoldSoft = new SolidColorBrush(Color.Parse("#26F59E0B"));
+    private static readonly IBrush GoldBorder = new SolidColorBrush(Color.Parse("#66F59E0B"));
+    private static readonly IBrush GoldFg = new SolidColorBrush(Color.Parse("#FDE047"));
+    private static readonly IBrush RoseSoft = new SolidColorBrush(Color.Parse("#29FB7185"));
     private static readonly IBrush RoseBorder = new SolidColorBrush(Color.Parse("#66FB7185"));
-    private static readonly IBrush RoseFg = new SolidColorBrush(Color.Parse("#FDA4AF"));
-    private static readonly IBrush SlateSoft = new SolidColorBrush(Color.Parse("#2464748B"));
-    private static readonly IBrush SlateBorder = new SolidColorBrush(Color.Parse("#4494A3B8"));
-    private static readonly IBrush SlateFg = new SolidColorBrush(Color.Parse("#CBD5E1"));
+    private static readonly IBrush RoseFg = new SolidColorBrush(Color.Parse("#FECDD3"));
+    private static readonly IBrush SlateSoft = new SolidColorBrush(Color.Parse("#24D4A359"));
+    private static readonly IBrush SlateBorder = new SolidColorBrush(Color.Parse("#44D4A359"));
+    private static readonly IBrush SlateFg = new SolidColorBrush(Color.Parse("#E7D8C5"));
 
     private readonly WorkspaceDataService _dataService;
     private readonly List<BattleRowViewModel> _allBattles = [];
@@ -38,7 +38,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
     private string _heroDescription = "Local profiles, multi-DB history.db recall, read-only LDPlayer discovery, DirectML benchmark, and FrameWatcher telemetry.";
     private string _selectedPresetTitle = "Hero-Only Dark Push";
     private string _historySearchText = string.Empty;
-    private bool _showHistoryEvents;
+    private bool _showHistoryEvents; // synced with _historyMode
     private bool _historyModeInitialized;
     private bool _suppressHistorySourceReload;
     private string _selectedHistorySourceKey = "all";
@@ -139,11 +139,15 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
     public RelayCommand TestWatcherSignalCommand { get; }
     public RelayCommand ClearWatcherInterruptCommand { get; }
 
-    public MainWindowViewModel() : this(new WorkspaceDataService())
+    public MainWindowViewModel() : this(new WorkspaceDataService(), enableLivePolling: true)
     {
     }
 
-    public MainWindowViewModel(WorkspaceDataService dataService)
+    public MainWindowViewModel(bool enableLivePolling) : this(new WorkspaceDataService(), enableLivePolling)
+    {
+    }
+
+    public MainWindowViewModel(WorkspaceDataService dataService, bool enableLivePolling = true)
     {
         _dataService = dataService;
         _dataService.FrameWatcherInterrupt += OnFrameWatcherInterrupt;
@@ -179,7 +183,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
         SetHistoryModeCommand = new RelayCommand(param =>
         {
             if (param is string mode)
-                ShowHistoryEvents = string.Equals(mode, "events", StringComparison.OrdinalIgnoreCase);
+                SetHistoryMode(mode);
         });
         MovePriorityUpCommand = new RelayCommand(param =>
         {
@@ -204,8 +208,9 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
         RefreshStreamProbe(logEvent: false);
         LoadFarms();
         LoadHistory();
+        InitializeLiveCenter(enableLivePolling);
 
-        RecordEvent("ready", "system", "Aurora Glass desktop console initialized (.NET 10 + Avalonia 11).");
+        RecordEvent("ready", "system", "Forged Clash Pro Command Center initialized (.NET 10 + Avalonia 11).");
         if (Farms.Count > 0)
             RecordEvent("info", "profiles", $"Loaded {Farms.Count} farm card(s) ({FarmsSourcePill}).");
         RecordEvent("info", "history", _dbConnectionLine);
@@ -219,6 +224,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
             if (!SetProperty(ref _activePage, value))
                 return;
             OnPropertyChanged(nameof(IsDashboardActive));
+            OnPropertyChanged(nameof(IsLiveActive));
             OnPropertyChanged(nameof(IsFarmsActive));
             OnPropertyChanged(nameof(IsHistoryActive));
             OnPropertyChanged(nameof(IsUpgradesActive));
@@ -227,6 +233,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
     }
 
     public bool IsDashboardActive => ActivePage == AppPage.Dashboard;
+    public bool IsLiveActive => ActivePage == AppPage.Live;
     public bool IsFarmsActive => ActivePage == AppPage.Farms;
     public bool IsHistoryActive => ActivePage == AppPage.History;
     public bool IsUpgradesActive => ActivePage == AppPage.Upgrades;
@@ -255,10 +262,10 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
 
     public string StatusBadgeText => BotState.ToUpperInvariant();
 
-    private static readonly IBrush RunningAccentBrush = new SolidColorBrush(Color.Parse("#38BDF8"));
+    private static readonly IBrush RunningAccentBrush = new SolidColorBrush(Color.Parse("#F5B935"));
     private static readonly IBrush PausedAccentBrush = new SolidColorBrush(Color.Parse("#FBBF24"));
     private static readonly IBrush StoppedAccentBrush = new SolidColorBrush(Color.Parse("#FB7185"));
-    private static readonly IBrush ReadyAccentBrush = new SolidColorBrush(Color.Parse("#34D399"));
+    private static readonly IBrush ReadyAccentBrush = new SolidColorBrush(Color.Parse("#4ADE80"));
 
     public IBrush StatusAccentBrush => BotState switch
     {
@@ -490,20 +497,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
         }
     }
 
-    public bool ShowHistoryEvents
-    {
-        get => _showHistoryEvents;
-        set
-        {
-            if (!SetProperty(ref _showHistoryEvents, value))
-                return;
-            OnPropertyChanged(nameof(ShowHistoryBattles));
-            OnPropertyChanged(nameof(IsHistoryEmpty));
-            OnPropertyChanged(nameof(IsEventsEmpty));
-        }
-    }
+    public bool ShowHistoryEvents => _historyMode == "events";
 
-    public bool ShowHistoryBattles => !_showHistoryEvents;
     public string BattlesTabLabel => $"Battles ({_allBattles.Count})";
     public string EventsTabLabel => $"Events ({_allEvents.Count})";
 
@@ -1370,17 +1365,28 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
             _suppressHistorySourceReload = false;
         }
 
-        _allBattles.Clear();
-        _allBattles.AddRange(snapshot.Battles);
+        if (_liveTelemetryLoaded)
+        {
+            ApplyLiveBattleAggregation();
+        }
+        else
+        {
+            _allBattles.Clear();
+            _allBattles.AddRange(snapshot.Battles);
+        }
         _allEvents.Clear();
         _allEvents.AddRange(snapshot.Events);
 
         if (!_historyModeInitialized)
         {
             _historyModeInitialized = true;
-            _showHistoryEvents = snapshot.TotalBattles == 0 && snapshot.TotalEvents > 0;
+            _historyMode = (snapshot.TotalBattles == 0 && _csvBattles.Count == 0 && snapshot.TotalEvents > 0)
+                ? "events"
+                : "battles";
+            _showHistoryEvents = _historyMode == "events";
             OnPropertyChanged(nameof(ShowHistoryEvents));
             OnPropertyChanged(nameof(ShowHistoryBattles));
+            OnPropertyChanged(nameof(ShowHistoryConsole));
         }
 
         HistorySourceCaption = snapshot.SourceLabel;
@@ -1467,19 +1473,24 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
         FilteredBattles.Clear();
         foreach (var row in _allBattles)
         {
-            if (string.IsNullOrEmpty(query) || row.SearchBlob.Contains(query, StringComparison.Ordinal))
-                FilteredBattles.Add(row);
+            if (!MatchesBattleFilters(row, query))
+                continue;
+            FilteredBattles.Add(row);
         }
 
         FilteredEvents.Clear();
         foreach (var ev in _allEvents)
         {
-            if (string.IsNullOrEmpty(query) || ev.SearchBlob.Contains(query, StringComparison.Ordinal))
-                FilteredEvents.Add(ev);
+            if (!MatchesEventFilters(ev, query))
+                continue;
+            FilteredEvents.Add(ev);
         }
+
+        FilterConsoleLogsCore(query);
 
         OnPropertyChanged(nameof(IsHistoryEmpty));
         OnPropertyChanged(nameof(IsEventsEmpty));
+        OnPropertyChanged(nameof(IsConsoleEmpty));
     }
 
     private void LoadEnvironmentStatus()
@@ -1584,6 +1595,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
         _benchmarkCts?.Dispose();
         _benchmarkCts = null;
 
+        DisposeLive();
         _dataService.Dispose();
     }
 
@@ -1593,6 +1605,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisp
             return;
         _disposed = true;
 
+        DisposeLive();
         _dataService.FrameWatcherInterrupt -= OnFrameWatcherInterrupt;
         _dataService.FarmStatusChanged -= OnFarmStatusChanged;
 

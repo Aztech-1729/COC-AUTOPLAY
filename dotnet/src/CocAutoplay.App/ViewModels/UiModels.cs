@@ -5,6 +5,7 @@ namespace CocAutoplay.App.ViewModels;
 public enum AppPage
 {
     Dashboard,
+    Live,
     Farms,
     History,
     Upgrades,
@@ -136,10 +137,10 @@ public sealed class EventLogItemViewModel
     public IBrush KindColor => Kind.ToLowerInvariant() switch
     {
         "error" or "problem" or "warn" => ErrorColor,
-        "upgrade" or "hero" => HeroColor,
-        "loot" or "battle" or "attack" => LootColor,
-        "ok" or "ready" or "preset" => OkColor,
-        _ => InfoColor
+        "upgrade" or "hero" => new SolidColorBrush(Color.Parse("#C084FC")),
+        "loot" or "battle" or "attack" or "attack_done" => new SolidColorBrush(Color.Parse("#FACC15")),
+        "ok" or "ready" or "preset" => new SolidColorBrush(Color.Parse("#4ADE80")),
+        _ => new SolidColorBrush(Color.Parse("#F5B935"))
     };
 }
 
@@ -212,6 +213,10 @@ public sealed class EventRowViewModel
 
 public sealed class BattleRowViewModel
 {
+    private static readonly IBrush WarnFg = new SolidColorBrush(Color.Parse("#FDA4AF"));
+    private static readonly IBrush OkFg = new SolidColorBrush(Color.Parse("#4ADE80"));
+    private static readonly IBrush GoldFg = new SolidColorBrush(Color.Parse("#FDE047"));
+
     public required string TimeDisplay { get; init; }
     public required string Farm { get; init; }
     public required string Account { get; init; }
@@ -223,10 +228,14 @@ public sealed class BattleRowViewModel
     public required string DurationDisplay { get; init; }
     public required string Result { get; init; }
     public required string Notes { get; init; }
+    public bool HasAnomaly { get; init; }
+    public int StarsValue { get; init; }
 
-    public string GoldDisplay => Gold.ToString("N0");
-    public string ElixirDisplay => Elixir.ToString("N0");
-    public string DarkDisplay => Dark.ToString("N0");
+    public string GoldDisplay => Gold.ToString("+#,##0;-#,##0;0");
+    public string ElixirDisplay => Elixir.ToString("+#,##0;-#,##0;0");
+    public string DarkDisplay => Dark.ToString("+#,##0;-#,##0;0");
+    public IBrush GoldBrush => Gold < 0 ? WarnFg : GoldFg;
+    public IBrush ResultBrush => HasAnomaly ? WarnFg : StarsValue >= 3 ? OkFg : new SolidColorBrush(Color.Parse("#E7D8C5"));
     public string SearchBlob => $"{Farm} {Account} {Result} {Notes}".ToLowerInvariant();
 }
 

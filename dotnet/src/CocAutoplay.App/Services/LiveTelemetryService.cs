@@ -1,0 +1,777 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using Avalonia.Media.Imaging;
+using CocAutoplay.Adb;
+using CocAutoplay.App.ViewModels;
+using CocAutoplay.Core;
+
+namespace CocAutoplay.App.Services;
+
+public sealed record CsvBattleEntry(
+    DateTimeOffset Timestamp,
+    string Account,
+    string SourceLabel,
+    int FarmNumber,
+    long GoldGained,
+    long ElixirGained,
+    long DarkGained,
+    long GoldBefore,
+    long ElixirBefore,
+    long DarkBefore,
+    int Searches,
+    int Stars,
+    double Damage,
+    bool HasNegativeAnomaly);
+
+public sealed record HeroStatusInfo(string Name, int Level, int TimerSeconds);
+
+public sealed record AccountLiveSnapshot(
+    int FarmNumber,
+    int LdPlayerIndex,
+    string AccountName,
+    string InstanceDir,
+    string Serial,
+    bool VmRunning,
+    int VmPid,
+    string Resolution,
+    int TownHall,
+    string PlayerTag,
+    int ActiveUpgradesCount,
+    IReadOnlyList<HeroStatusInfo> Heroes,
+    IReadOnlyList<string> UpgradableNames,
+    string UpgradableDate,
+    int TotalAttacks,
+    int AttacksToday,
+    int ThreeStarLast20,
+    int Last20Count,
+    double AvgDamageLast20,
+    int NegativeAnomalyCount,
+    int ZeroStarLast10,
+    long GoldBefore,
+    long ElixirBefore,
+    long DarkBefore,
+    long TotalGoldGained,
+    long TotalElixirGained,
+    long TotalDarkGained,
+    long TodayGoldGained,
+    long TodayElixirGained,
+    long TodayDarkGained,
+    int TotalStars,
+    CsvBattleEntry? LatestBattle);
+
+public sealed record DiagnosticIssueInfo(
+    string Severity,
+    string AccountName,
+    int FarmNumber,
+    string Title,
+    string Detail,
+    string ActionHint);
+
+public sealed record FullLiveTelemetry(
+    DateTimeOffset CapturedAt,
+    int TotalAccounts,
+    int OnlineVms,
+    int TotalAttacksAllTime,
+    int TotalAttacksToday,
+    int TotalThreeStarLast20,
+    int TotalLast20Sample,
+    double OverallAvgDamageLast20,
+    long AllTimeGold,
+    long AllTimeElixir,
+    long AllTimeDark,
+    long TodayGold,
+    long TodayElixir,
+    long TodayDark,
+    string? AdbPath,
+    string? ConsolePath,
+    string? PythonVenvPath,
+    IReadOnlyList<AccountLiveSnapshot> Accounts,
+    IReadOnlyList<CsvBattleEntry> AllBattles,
+    IReadOnlyList<DiagnosticIssueInfo> Issues);
+
+/// <summary>
+/// Read-only real-time telemetry aggregator across <c>profiles/*.toml</c>,
+/// <c>instances/*/attacks.csv</c>, <c>village.json</c>, <c>upgradable.json</c>,
+/// and <c>ldconsole.exe list2</c>. Never mutates emulators or profile files.
+/// </summary>
+public static class LiveTelemetryService
+{
+    private static readonly Dictionary<int, string> HeroNames = new()
+    {
+        [28000000] = "Barbarian King",
+        [28000001] = "Archer Queen",
+        [28000002] = "Grand Warden",
+        [28000004] = "Royal Champion",
+        [28000006] = "Minion Prince",
+    };
+
+    private static readonly Dictionary<int, string> HeroShortNames = new()
+    {
+        [28000000] = "King",
+        [28000001] = "Queen",
+        [28000002] = "Warden",
+        [28000004] = "RC",
+        [28000006] = "MP",
+    };
+
+    private static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
+    private static readonly HashSet<string> ExactHeroNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Barbarian King",
+        "Archer Queen",
+        "Grand Warden",
+        "Royal Champion",
+        "Minion Prince",
+    };
+
+    public static bool IsHeroName(string? name) =>
+        !string.IsNullOrWhiteSpace(name) && ExactHeroNames.Contains(name.Trim());
+
+    public static string ShortHeroLabel(string fullName) => fullName switch
+    {
+        "Barbarian King" => "King",
+        "Archer Queen" => "Queen",
+        "Grand Warden" => "Warden",
+        "Royal Champion" => "RC",
+        "Minion Prince" => "MP",
+        _ => fullName
+    };
+
+    public static string? FindBestAdbPath(string? consolePath = null)
+    {
+        var candidates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(consolePath))
+        {
+            var dir = Path.GetDirectoryName(consolePath);
+            if (!string.IsNullOrWhiteSpace(dir))
+                candidates.Add(Path.Combine(dir, "adb.exe"));
+        }
+
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!string.IsNullOrWhiteSpace(localAppData))
+            candidates.Add(Path.Combine(localAppData, "scrcpy", "adb.exe"));
+
+        candidates.Add(@"C:\LDPlayer\LDPlayer14\adb.exe");
+        candidates.Add(@"C:\LDPlayer\LDPlayer9\adb.exe");
+
+        foreach (var path in candidates)
+        {
+            if (File.Exists(path))
+                return path;
+        }
+
+        var pathEnv = Environment.GetEnvironmentVariable("PATH");
+        if (!string.IsNullOrWhiteSpace(pathEnv))
+        {
+            foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var p = Path.Combine(dir, "adb.exe");
+                if (File.Exists(p))
+                    return p;
+            }
+        }
+
+        return null;
+    }
+
+    public static string? FindPythonVenv(string? workspaceRoot)
+    {
+        if (string.IsNullOrWhiteSpace(workspaceRoot))
+            return null;
+
+        var candidate = Path.Combine(workspaceRoot, ".venv", "Scripts", "python.exe");
+        return File.Exists(candidate) ? candidate : null;
+    }
+
+    public static async Task<FullLiveTelemetry> CollectAsync(
+        string? workspaceRoot,
+        IReadOnlyList<FarmCardViewModel> farmCards,
+        bool queryLdPlayer = true,
+        CancellationToken ct = default)
+    {
+        string? consolePath = null;
+        IReadOnlyList<EmulatorInstance> instances = [];
+
+        if (queryLdPlayer)
+        {
+            try
+            {
+                consolePath = LdPlayerManager.FindDefaultConsolePath();
+                if (!string.IsNullOrWhiteSpace(consolePath))
+                {
+                    var mgr = new LdPlayerManager(consolePath);
+                    instances = await mgr.ListInstancesAsync(ct).ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+                instances = [];
+            }
+        }
+        else
+        {
+            consolePath = LdPlayerManager.FindDefaultConsolePath();
+        }
+
+        var adbPath = FindBestAdbPath(consolePath);
+        var pythonVenv = FindPythonVenv(workspaceRoot);
+        var nowLocal = DateTimeOffset.Now;
+        var todayDate = nowLocal.Date;
+
+        var profileIndexMap = LoadProfileIndices(workspaceRoot);
+        var allBattles = new List<CsvBattleEntry>();
+        var accountSnapshots = new List<AccountLiveSnapshot>();
+
+        // Order accounts cleanly by LDPlayer index (0, 1, 2, 3) -> Farm 1..4.
+        var orderedCards = farmCards
+            .Select(card =>
+            {
+                var idx = profileIndexMap.TryGetValue(card.Name, out var foundIdx)
+                    ? foundIdx
+                    : ParseIndexFromLabel(card.EmulatorLabel);
+                return (Card: card, Index: idx);
+            })
+            .OrderBy(static x => x.Index)
+            .ToList();
+
+        foreach (var (card, ldIdx) in orderedCards)
+        {
+            var farmNum = ldIdx >= 0 ? ldIdx + 1 : 1;
+            var instDir = ResolveInstanceDir(workspaceRoot, farmNum);
+            var emu = instances.FirstOrDefault(i => i.Index == ldIdx);
+            var serial = emu?.Serial ?? LdPlayerManager.SerialForIndex(Math.Max(0, ldIdx));
+
+            var csvPath = Path.Combine(instDir, "attacks.csv");
+            var battles = ReadAttacksCsv(csvPath, farmNum, card.Name);
+            allBattles.AddRange(battles);
+
+            var (th, tag, activeTimers, heroes) = ReadVillageJson(workspaceRoot, instDir, card.Name);
+            var (upTh, upDate, upNames) = ReadUpgradableJson(workspaceRoot, instDir, card.Name);
+            if (th <= 0 && upTh > 0)
+                th = upTh;
+
+            var latest = battles.Count > 0 ? battles[0] : null;
+            var todayBattles = battles.Where(b => b.Timestamp.LocalDateTime.Date == todayDate).ToList();
+            var last20 = battles.Take(20).ToList();
+            var last10 = battles.Take(10).ToList();
+
+            var totalGold = battles.Sum(static b => Math.Max(0L, b.GoldGained));
+            var totalElixir = battles.Sum(static b => Math.Max(0L, b.ElixirGained));
+            var totalDark = battles.Sum(static b => Math.Max(0L, b.DarkGained));
+            var todayGold = todayBattles.Sum(static b => Math.Max(0L, b.GoldGained));
+            var todayElixir = todayBattles.Sum(static b => Math.Max(0L, b.ElixirGained));
+            var todayDark = todayBattles.Sum(static b => Math.Max(0L, b.DarkGained));
+
+            accountSnapshots.Add(new AccountLiveSnapshot(
+                FarmNumber: farmNum,
+                LdPlayerIndex: Math.Max(0, ldIdx),
+                AccountName: card.Name,
+                InstanceDir: instDir,
+                Serial: serial,
+                VmRunning: emu?.IsRunning ?? false,
+                VmPid: emu?.Pid ?? -1,
+                Resolution: emu is { Width: > 0, Height: > 0 } ? $"{emu.Width}×{emu.Height}" : "860×672",
+                TownHall: th,
+                PlayerTag: tag,
+                ActiveUpgradesCount: activeTimers,
+                Heroes: heroes,
+                UpgradableNames: upNames,
+                UpgradableDate: upDate,
+                TotalAttacks: battles.Count,
+                AttacksToday: todayBattles.Count,
+                ThreeStarLast20: last20.Count(static b => b.Stars >= 3),
+                Last20Count: last20.Count,
+                AvgDamageLast20: last20.Count > 0 ? last20.Average(static b => b.Damage) : 0.0,
+                NegativeAnomalyCount: battles.Count(static b => b.HasNegativeAnomaly),
+                ZeroStarLast10: last10.Count(static b => b.Stars == 0),
+                GoldBefore: latest?.GoldBefore ?? 0,
+                ElixirBefore: latest?.ElixirBefore ?? 0,
+                DarkBefore: latest?.DarkBefore ?? 0,
+                TotalGoldGained: totalGold,
+                TotalElixirGained: totalElixir,
+                TotalDarkGained: totalDark,
+                TodayGoldGained: todayGold,
+                TodayElixirGained: todayElixir,
+                TodayDarkGained: todayDark,
+                TotalStars: battles.Sum(static b => b.Stars),
+                LatestBattle: latest));
+        }
+
+        var sortedBattles = allBattles.OrderByDescending(static b => b.Timestamp).ToList();
+        var overallLast20 = sortedBattles.Take(20).ToList();
+        var issues = BuildDiagnostics(accountSnapshots, queryLdPlayer);
+
+        return new FullLiveTelemetry(
+            CapturedAt: nowLocal,
+            TotalAccounts: accountSnapshots.Count,
+            OnlineVms: accountSnapshots.Count(static a => a.VmRunning),
+            TotalAttacksAllTime: sortedBattles.Count,
+            TotalAttacksToday: accountSnapshots.Sum(static a => a.AttacksToday),
+            TotalThreeStarLast20: overallLast20.Count(static b => b.Stars >= 3),
+            TotalLast20Sample: overallLast20.Count,
+            OverallAvgDamageLast20: overallLast20.Count > 0 ? overallLast20.Average(static b => b.Damage) : 0.0,
+            AllTimeGold: accountSnapshots.Sum(static a => a.TotalGoldGained),
+            AllTimeElixir: accountSnapshots.Sum(static a => a.TotalElixirGained),
+            AllTimeDark: accountSnapshots.Sum(static a => a.TotalDarkGained),
+            TodayGold: accountSnapshots.Sum(static a => a.TodayGoldGained),
+            TodayElixir: accountSnapshots.Sum(static a => a.TodayElixirGained),
+            TodayDark: accountSnapshots.Sum(static a => a.TodayDarkGained),
+            AdbPath: adbPath,
+            ConsolePath: consolePath,
+            PythonVenvPath: pythonVenv,
+            Accounts: accountSnapshots,
+            AllBattles: sortedBattles,
+            Issues: issues);
+    }
+
+    private static List<DiagnosticIssueInfo> BuildDiagnostics(
+        IReadOnlyList<AccountLiveSnapshot> accounts,
+        bool checkedVms)
+    {
+        var issues = new List<DiagnosticIssueInfo>();
+
+        foreach (var acc in accounts)
+        {
+            if (acc.LatestBattle is { HasNegativeAnomaly: true } latestNeg)
+            {
+                issues.Add(new DiagnosticIssueInfo(
+                    Severity: "WARN",
+                    AccountName: acc.AccountName,
+                    FarmNumber: acc.FarmNumber,
+                    Title: $"{acc.AccountName}: Negative loot OCR read on latest raid",
+                    Detail: $"G={latestNeg.GoldGained:+#,##0;-#,##0;0} E={latestNeg.ElixirGained:+#,##0;-#,##0;0} D={latestNeg.DarkGained:+#,##0;-#,##0;0} (popup/chest likely hid storage bar).",
+                    ActionHint: "Check popup/event chest dismissal before _settle_attack."));
+            }
+
+            if (acc.Last20Count >= 5 && acc.ZeroStarLast10 >= 6)
+            {
+                issues.Add(new DiagnosticIssueInfo(
+                    Severity: "ERROR",
+                    AccountName: acc.AccountName,
+                    FarmNumber: acc.FarmNumber,
+                    Title: $"{acc.AccountName}: {acc.ZeroStarLast10}/10 recent raids scored 0★",
+                    Detail: $"Avg damage last 20 raids: {acc.AvgDamageLast20:0}%. Likely early surrender (full storage) or weak deploy.",
+                    ActionHint: "Disable end_when_full or inspect troop deployment logs."));
+            }
+
+            if (acc.GoldBefore >= 17_500_000 && acc.ElixirBefore >= 17_500_000 && acc.DarkBefore >= 290_000)
+            {
+                var readyHeroes = acc.UpgradableNames.Where(IsHeroName).ToList();
+
+                issues.Add(new DiagnosticIssueInfo(
+                    Severity: "INFO",
+                    AccountName: acc.AccountName,
+                    FarmNumber: acc.FarmNumber,
+                    Title: $"{acc.AccountName}: Storages near full ({FarmCardViewModel.FormatLootCompact(acc.GoldBefore)} G / {FarmCardViewModel.FormatLootCompact(acc.DarkBefore)} D)",
+                    Detail: readyHeroes.Count > 0
+                        ? $"Upgradable heroes: {string.Join(", ", readyHeroes)} ({acc.ActiveUpgradesCount} active)."
+                        : $"Active upgrades: {acc.ActiveUpgradesCount}.",
+                    ActionHint: "Check Upgrades view to keep builders busy."));
+            }
+        }
+
+        if (checkedVms && accounts.Count > 0)
+        {
+            var offline = accounts.Count(static a => !a.VmRunning);
+            if (offline == accounts.Count)
+            {
+                issues.Add(new DiagnosticIssueInfo(
+                    Severity: "INFO",
+                    AccountName: "System",
+                    FarmNumber: 0,
+                    Title: $"All {accounts.Count} LDPlayer emulators are currently stopped",
+                    Detail: "Click Launch VM on any card in the Live tab to stream video and monitor attacks.",
+                    ActionHint: "Use Live tab → Launch VM."));
+            }
+        }
+
+        return issues;
+    }
+
+    public static async Task<byte[]?> CaptureFramePngAsync(
+        string? adbPath,
+        string serial,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(adbPath) || string.IsNullOrWhiteSpace(serial))
+            return null;
+
+        try
+        {
+            // Ensure local ADB knows about the emulator port (safe, idempotent).
+            using var proc = new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = adbPath,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                }
+            };
+            proc.StartInfo.ArgumentList.Add("-s");
+            proc.StartInfo.ArgumentList.Add(serial);
+            proc.StartInfo.ArgumentList.Add("exec-out");
+            proc.StartInfo.ArgumentList.Add("screencap");
+            proc.StartInfo.ArgumentList.Add("-p");
+
+            if (!proc.Start())
+                return null;
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(4));
+
+            using var ms = new MemoryStream(256 * 1024);
+            var copyTask = proc.StandardOutput.BaseStream.CopyToAsync(ms, timeoutCts.Token);
+            var errTask = proc.StandardError.ReadToEndAsync(timeoutCts.Token);
+
+            await Task.WhenAll(copyTask, errTask).ConfigureAwait(false);
+            await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+
+            if (proc.ExitCode != 0 || ms.Length < 64)
+                return null;
+
+            var bytes = ms.ToArray();
+            if (!bytes.AsSpan().StartsWith(PngSignature))
+                return null;
+
+            return bytes;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static async Task<bool> EnsureAdbConnectedAsync(string? adbPath, string serial, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(adbPath) || string.IsNullOrWhiteSpace(serial))
+            return false;
+
+        try
+        {
+            using var proc = new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = adbPath,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                }
+            };
+            proc.StartInfo.ArgumentList.Add("connect");
+            proc.StartInfo.ArgumentList.Add(serial);
+            if (!proc.Start())
+                return false;
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
+            await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+            return proc.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static async Task<bool> RunLdConsoleActionAsync(
+        string? consolePath,
+        string action,
+        int ldIndex,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(consolePath) || ldIndex < 0)
+            return false;
+        if (action is not ("launch" or "quit"))
+            return false;
+
+        try
+        {
+            using var proc = new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = consolePath,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                }
+            };
+            proc.StartInfo.ArgumentList.Add(action);
+            proc.StartInfo.ArgumentList.Add("--index");
+            proc.StartInfo.ArgumentList.Add(ldIndex.ToString(CultureInfo.InvariantCulture));
+            if (!proc.Start())
+                return false;
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
+            await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+            return proc.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static Bitmap? DecodeBitmap(byte[]? pngBytes)
+    {
+        if (pngBytes is null || pngBytes.Length < 64)
+            return null;
+
+        try
+        {
+            using var ms = new MemoryStream(pngBytes, writable: false);
+            return new Bitmap(ms);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static Dictionary<string, int> LoadProfileIndices(string? workspaceRoot)
+    {
+        var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(workspaceRoot))
+            return map;
+
+        var profilesDir = Path.Combine(workspaceRoot, "profiles");
+        if (!Directory.Exists(profilesDir))
+            return map;
+
+        foreach (var profile in ProfileLoader.LoadDirectory(profilesDir))
+            map[profile.DisplayName] = Math.Max(0, profile.LdPlayerIndex);
+
+        return map;
+    }
+
+    private static int ParseIndexFromLabel(string label)
+    {
+        var marker = "idx ";
+        var pos = label.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (pos < 0)
+            return 0;
+        var start = pos + marker.Length;
+        var end = start;
+        while (end < label.Length && char.IsDigit(label[end]))
+            end++;
+        return int.TryParse(label.AsSpan(start, end - start), NumberStyles.None, CultureInfo.InvariantCulture, out var idx)
+            ? idx
+            : 0;
+    }
+
+    private static string ResolveInstanceDir(string? workspaceRoot, int farmNumber)
+    {
+        if (string.IsNullOrWhiteSpace(workspaceRoot))
+            return string.Empty;
+
+        if (farmNumber <= 1)
+            return workspaceRoot;
+
+        return Path.Combine(workspaceRoot, "instances", farmNumber.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static List<CsvBattleEntry> ReadAttacksCsv(string csvPath, int farmNumber, string fallbackAccount)
+    {
+        var rows = new List<CsvBattleEntry>();
+        if (string.IsNullOrWhiteSpace(csvPath) || !File.Exists(csvPath))
+            return rows;
+
+        try
+        {
+            using var fs = new FileStream(csvPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var sr = new StreamReader(fs);
+            var header = sr.ReadLine();
+            if (header is null)
+                return rows;
+
+            var sourceLabel = farmNumber <= 1 ? "root" : $"Farm {farmNumber}";
+            string? line;
+            while ((line = sr.ReadLine()) is not null)
+            {
+                if (string.IsNullOrWhiteSpace(line))
+                    continue;
+                var parts = line.Split(',');
+                if (parts.Length < 13)
+                    continue;
+
+                if (!DateTimeOffset.TryParse(parts[0], CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var ts))
+                    continue;
+
+                long goldBefore = ParseLong(parts[4]);
+                long elixirBefore = ParseLong(parts[5]);
+                long darkBefore = ParseLong(parts[6]);
+                long gainedGold = ParseLong(parts[7]);
+                long gainedElixir = ParseLong(parts[8]);
+                long gainedDark = ParseLong(parts[9]);
+                int searches = (int)Math.Clamp(ParseLong(parts[10]), 0, 9999);
+                int stars = (int)Math.Clamp(ParseLong(parts[11]), 0, 3);
+                double damage = double.TryParse(parts[12], NumberStyles.Float, CultureInfo.InvariantCulture, out var dmg) ? dmg : 0.0;
+                var rawAcc = parts.Length > 13 ? parts[13].Trim() : string.Empty;
+                var account = string.IsNullOrWhiteSpace(rawAcc)
+                    ? fallbackAccount
+                    : string.Equals(rawAcc, "AbnaR", StringComparison.OrdinalIgnoreCase) ? "Abrar" : rawAcc;
+
+                var hasNeg = gainedGold < 0 || gainedElixir < 0 || gainedDark < 0;
+                rows.Add(new CsvBattleEntry(
+                    Timestamp: ts,
+                    Account: account,
+                    SourceLabel: sourceLabel,
+                    FarmNumber: farmNumber,
+                    GoldGained: gainedGold,
+                    ElixirGained: gainedElixir,
+                    DarkGained: gainedDark,
+                    GoldBefore: goldBefore,
+                    ElixirBefore: elixirBefore,
+                    DarkBefore: darkBefore,
+                    Searches: searches,
+                    Stars: stars,
+                    Damage: damage,
+                    HasNegativeAnomaly: hasNeg));
+            }
+        }
+        catch
+        {
+            // Ignore transient read lock cleanly.
+        }
+
+        rows.Sort(static (a, b) => b.Timestamp.CompareTo(a.Timestamp));
+        return rows;
+    }
+
+    private static (int TownHall, string Tag, int ActiveTimers, List<HeroStatusInfo> Heroes) ReadVillageJson(
+        string? workspaceRoot,
+        string instDir,
+        string accountName)
+    {
+        var candidates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(instDir))
+            candidates.Add(Path.Combine(instDir, "village.json"));
+        if (!string.IsNullOrWhiteSpace(workspaceRoot))
+            candidates.Add(Path.Combine(workspaceRoot, "profiles", $"{accountName}.village.json"));
+
+        foreach (var path in candidates)
+        {
+            if (!File.Exists(path))
+                continue;
+
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var doc = JsonDocument.Parse(fs);
+                if (!doc.RootElement.TryGetProperty("export", out var exp))
+                    continue;
+
+                var tag = exp.TryGetProperty("tag", out var tagEl) ? tagEl.GetString() ?? string.Empty : string.Empty;
+                var th = 0;
+                var activeTimers = 0;
+                var heroes = new List<HeroStatusInfo>();
+
+                if (exp.TryGetProperty("buildings", out var buildings) && buildings.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var b in buildings.EnumerateArray())
+                    {
+                        if (b.TryGetProperty("data", out var dataEl) && dataEl.GetInt32() == 1000001 &&
+                            b.TryGetProperty("lvl", out var lvlEl))
+                        {
+                            th = lvlEl.GetInt32();
+                        }
+                        if (b.TryGetProperty("timer", out var tEl) && tEl.GetInt32() > 0)
+                            activeTimers++;
+                    }
+                }
+
+                foreach (var extraKey in new[] { "traps", "buildings2" })
+                {
+                    if (exp.TryGetProperty(extraKey, out var arr) && arr.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in arr.EnumerateArray())
+                        {
+                            if (item.TryGetProperty("timer", out var tEl) && tEl.GetInt32() > 0)
+                                activeTimers++;
+                        }
+                    }
+                }
+
+                if (exp.TryGetProperty("heroes", out var hArr) && hArr.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var h in hArr.EnumerateArray())
+                    {
+                        var id = h.TryGetProperty("data", out var idEl) ? idEl.GetInt32() : 0;
+                        var lvl = h.TryGetProperty("lvl", out var lEl) ? lEl.GetInt32() : 0;
+                        var timer = h.TryGetProperty("timer", out var tEl) ? tEl.GetInt32() : 0;
+                        if (timer > 0)
+                            activeTimers++;
+                        if (HeroShortNames.TryGetValue(id, out var shortName))
+                            heroes.Add(new HeroStatusInfo(shortName, lvl, timer));
+                    }
+                }
+
+                return (th, tag, activeTimers, heroes);
+            }
+            catch
+            {
+                // Ignore malformed or mid-write JSON.
+            }
+        }
+
+        return (0, string.Empty, 0, []);
+    }
+
+    private static (int TownHall, string OnDate, List<string> Names) ReadUpgradableJson(
+        string? workspaceRoot,
+        string instDir,
+        string accountName)
+    {
+        var candidates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(instDir))
+            candidates.Add(Path.Combine(instDir, "upgradable.json"));
+        if (!string.IsNullOrWhiteSpace(workspaceRoot))
+            candidates.Add(Path.Combine(workspaceRoot, "profiles", $"{accountName}.upgradable.json"));
+
+        foreach (var path in candidates)
+        {
+            if (!File.Exists(path))
+                continue;
+
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var doc = JsonDocument.Parse(fs);
+                if (!doc.RootElement.TryGetProperty("buildings", out var b))
+                    continue;
+
+                var th = b.TryGetProperty("town_hall", out var thEl) ? thEl.GetInt32() : 0;
+                var onDate = b.TryGetProperty("on", out var onEl) ? onEl.GetString() ?? string.Empty : string.Empty;
+                var names = new List<string>();
+                if (b.TryGetProperty("names", out var arr) && arr.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var n in arr.EnumerateArray())
+                    {
+                        var val = n.GetString();
+                        if (!string.IsNullOrWhiteSpace(val))
+                            names.Add(val);
+                    }
+                }
+                return (th, onDate, names);
+            }
+            catch
+            {
+                // Ignore malformed or mid-write JSON.
+            }
+        }
+
+        return (0, string.Empty, []);
+    }
+
+    private static long ParseLong(string raw) =>
+        long.TryParse(raw.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var val) ? val : 0L;
+}

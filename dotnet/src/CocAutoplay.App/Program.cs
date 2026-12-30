@@ -18,10 +18,10 @@ internal static class Program
         if (args.Contains("--smoke-test", StringComparer.OrdinalIgnoreCase))
         {
             BuildAvaloniaApp().SetupWithoutStarting();
-            using var vm = new MainWindowViewModel();
+            using var vm = new MainWindowViewModel(enableLivePolling: false);
             var window = new MainWindow { DataContext = vm };
             Console.WriteLine(
-                $"SMOKE_OK window={window.Width}x{window.Height} farms={vm.Farms.Count} battles={vm.FilteredBattles.Count} presets={vm.StrategyPresets.Count}");
+                $"SMOKE_OK window={window.Width}x{window.Height} farms={vm.Farms.Count} live={vm.LiveAccounts.Count} battles={vm.FilteredBattles.Count} presets={vm.StrategyPresets.Count}");
             window.DataContext = null;
             return 0;
         }
@@ -88,7 +88,9 @@ internal static class Program
         var size = new Size(ShotWidth, ShotHeight);
         var rect = new Rect(size);
 
-        using var vm = new MainWindowViewModel();
+        using var vm = new MainWindowViewModel(enableLivePolling: false);
+        vm.RefreshLiveTelemetryAsync(queryLdPlayer: true).GetAwaiter().GetResult();
+
         var window = new MainWindow
         {
             DataContext = vm,
@@ -105,8 +107,6 @@ internal static class Program
 
             var rootVisual = window.Content as Control ?? throw new InvalidOperationException("MainWindow.Content is null.");
 
-            // Check DPI scaling reported by the platform backend and render at exact 1280x860 logical units
-            // scaled consistently by RenderScaling.
             var scaling = window.RenderScaling > 0 ? window.RenderScaling : 1.0;
             var targetPixelSize = new PixelSize(
                 (int)Math.Round(ShotWidth * scaling),
@@ -116,6 +116,7 @@ internal static class Program
             var pages = new (AppPage Page, string FileName)[]
             {
                 (AppPage.Dashboard, "dashboard.png"),
+                (AppPage.Live, "live.png"),
                 (AppPage.Farms, "farms.png"),
                 (AppPage.History, "history.png"),
                 (AppPage.Upgrades, "upgrades.png"),

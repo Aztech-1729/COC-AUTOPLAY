@@ -77,6 +77,7 @@ public sealed class WorkspaceDataService : IDisposable, IAsyncDisposable
     private static readonly TimeSpan TelemetryCycleDelay = TimeSpan.FromSeconds(1);
 
     private readonly string? _workspaceRoot;
+    public string? WorkspaceRoot => _workspaceRoot;
     private readonly RollingContext _rolling = new(CoreConstants.DefaultRollingLength);
     private readonly FarmRunner _farmRunner = new();
     private readonly Lock _watcherLock = new();

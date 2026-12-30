@@ -5,77 +5,78 @@
         xmlns:views="using:CocAutoplay.App.Views"
         x:Class="CocAutoplay.App.MainWindow"
         x:DataType="vm:MainWindowViewModel"
-        Title="COC-AUTOPLAY — Aurora Glass (.NET 10 + Avalonia)"
+        Icon="avares://CocAutoplay.App/Assets/logo.png"
+        Title="COC-AUTOPLAY — Forged Clash Command Center"
         Width="1280"
         Height="860"
-        MinWidth="1020"
-        MinHeight="680"
+        MinWidth="1060"
+        MinHeight="700"
         WindowStartupLocation="CenterScreen"
-        Background="#07131D">
+        Background="#120E0B">
 
   <Panel>
-    <!-- Ambient Aurora Glass Background -->
+    <!-- Forged Clash Obsidian, Torchlight Gold & Dark Elixir Background -->
     <controls:AuroraBackground />
 
     <!-- Main Chrome Layout -->
     <Grid RowDefinitions="Auto,Auto,*">
-      <!-- Row 0: Clean Glass Header Bar -->
+      <!-- Row 0: Forged Gold Header Bar -->
       <Border Grid.Row="0"
               Background="{StaticResource HeaderBarBrush}"
               BorderBrush="{StaticResource GlassBorderBrush}"
               BorderThickness="0,0,0,1"
-              Padding="22,10">
-        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
-          <!-- Brand Logo + Title + Framework Pill -->
-          <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-            <!-- Vector Shield/Crest Logo (zero external file dependency) -->
-            <Border Width="38" Height="38" CornerRadius="11" BorderBrush="#5538BDF8" BorderThickness="1">
-              <Border.Background>
-                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-                  <GradientStop Color="#CC0E7490" Offset="0" />
-                  <GradientStop Color="#CC1E293B" Offset="1" />
-                </LinearGradientBrush>
-              </Border.Background>
-              <Canvas Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Path Data="M12,2 L21,6 L19,15 C18,19 12,22 12,22 C12,22 6,19 5,15 L3,6 Z"
-                      Fill="#2438BDF8"
-                      Stroke="#38BDF8"
-                      StrokeThickness="1.8" />
-                <Path Data="M12,6.5 L15.5,12 L12,17.5 L8.5,12 Z"
-                      Fill="#FBBF24" />
-                <Ellipse Canvas.Left="10.2" Canvas.Top="10.2" Width="3.6" Height="3.6" Fill="#07131D" />
-              </Canvas>
+              Padding="20,9">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+          <!-- Brand Logo + Title -->
+          <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <Border Width="40" Height="40" CornerRadius="10" BorderBrush="#88FACC15" BorderThickness="1.2" ClipToBounds="True" Background="#120E0B">
+              <Image Source="avares://CocAutoplay.App/Assets/logo.png" Stretch="UniformToFill" />
             </Border>
 
             <StackPanel Spacing="1" VerticalAlignment="Center">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="COC-AUTOPLAY" FontSize="15.5" FontWeight="Bold" Foreground="#F8FAFC" LetterSpacing="0.5" />
-                <Border Classes="pill" Padding="8,2" Background="#20A78BFA" BorderBrush="#55A78BFA">
-                  <TextBlock Text=".NET 10 + Avalonia" FontSize="10.5" FontWeight="SemiBold" Foreground="#DDD6FE" />
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <TextBlock Text="COC-AUTOPLAY" FontSize="15.5" FontWeight="Bold" Foreground="#FFF7ED" LetterSpacing="0.6" />
+                <Border Classes="pill" Padding="7,1" Background="#2BFACC15" BorderBrush="#66FACC15">
+                  <TextBlock Text="CLASH PRO" FontSize="9.5" FontWeight="Bold" Foreground="#FEF08A" />
                 </Border>
               </StackPanel>
-              <TextBlock Text="Aurora Glass Desktop Console" FontSize="11" Foreground="#94A3B8" />
+              <TextBlock Text="Live Multi-Account Command Center" FontSize="10.5" Foreground="#A89580" />
             </StackPanel>
           </StackPanel>
 
-          <!-- Center Status Badge -->
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" VerticalAlignment="Center">
-            <Border Classes="pill" Background="{Binding StatusSoftBrush}" BorderBrush="{Binding StatusBorderBrush}" Padding="12,5">
-              <StackPanel Orientation="Horizontal" Spacing="7">
-                <Ellipse Width="7" Height="7" Fill="{Binding StatusAccentBrush}" VerticalAlignment="Center" />
-                <TextBlock Text="{Binding StatusBadgeText}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding StatusAccentBrush}" />
+          <!-- Center Live Pulse Telemetry Strip -->
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Button Classes="seg-tab"
+                    Classes.active="{Binding LivePollingEnabled}"
+                    Command="{Binding ToggleLivePollingCommand}"
+                    ToolTip.Tip="Toggle 2.5s auto-refresh (Space)"
+                    Padding="10,4">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Ellipse Width="7" Height="7" Fill="{Binding LivePulseDotBrush}" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding LivePollingLabel}" FontSize="10.5" FontWeight="Bold" Foreground="{Binding LivePulseDotBrush}" />
               </StackPanel>
+            </Button>
+
+            <Border Classes="pill" Background="{Binding StatusSoftBrush}" BorderBrush="{Binding StatusBorderBrush}" Padding="10,4">
+              <TextBlock Text="{Binding HeaderSummaryBadgeText}" FontSize="11.5" FontWeight="SemiBold" Foreground="#FFF7ED" />
             </Border>
+
             <TextBlock Text="{Binding HeaderStatusText}"
-                       FontSize="12.5"
-                       Foreground="#CBD5E1"
+                       FontSize="11.5"
+                       Foreground="#E7D8C5"
                        VerticalAlignment="Center"
-                       MaxWidth="420"
+                       MaxWidth="250"
                        TextTrimming="CharacterEllipsis" />
           </StackPanel>
 
-          <!-- Right Start / Pause / Stop Controls -->
-          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <!-- Right Actions -->
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+            <Button Classes="mini-btn"
+                    Content="↻"
+                    FontSize="13.5"
+                    Padding="9,5"
+                    ToolTip.Tip="Refresh all live telemetry (Ctrl+R)"
+                    Command="{Binding RefreshLiveCommand}" />
             <Button Classes="cta-primary"
                     Content="{Binding StartButtonText}"
                     IsEnabled="{Binding CanStartOrResume}"
@@ -92,39 +93,21 @@
         </Grid>
       </Border>
 
-      <!-- Row 1: Top Glass Navigation Dock -->
-      <Border Grid.Row="1" Margin="22,10,22,4" HorizontalAlignment="Center" Classes="glass-dock">
-        <StackPanel Orientation="Horizontal" Spacing="4">
-          <Button Classes="nav-tab"
-                  Classes.active="{Binding IsDashboardActive}"
-                  Content="Dashboard"
-                  ToolTip.Tip="Dashboard (Ctrl+1)"
-                  Command="{Binding NavigateCommand}"
-                  CommandParameter="Dashboard" />
-          <Button Classes="nav-tab"
-                  Classes.active="{Binding IsFarmsActive}"
-                  Content="Farms"
-                  ToolTip.Tip="Farms (Ctrl+2)"
-                  Command="{Binding NavigateCommand}"
-                  CommandParameter="Farms" />
-          <Button Classes="nav-tab"
-                  Classes.active="{Binding IsHistoryActive}"
-                  Content="History"
-                  ToolTip.Tip="History (Ctrl+3)"
-                  Command="{Binding NavigateCommand}"
-                  CommandParameter="History" />
-          <Button Classes="nav-tab"
-                  Classes.active="{Binding IsUpgradesActive}"
-                  Content="Upgrades"
-                  ToolTip.Tip="Upgrades (Ctrl+4)"
-                  Command="{Binding NavigateCommand}"
-                  CommandParameter="Upgrades" />
-          <Button Classes="nav-tab"
-                  Classes.active="{Binding IsSettingsActive}"
-                  Content="Settings"
-                  ToolTip.Tip="Settings (Ctrl+5)"
-                  Command="{Binding NavigateCommand}"
-                  CommandParameter="Settings" />
+      <!-- Row 1: Forged Gold 6-Tab Navigation Dock -->
+      <Border Grid.Row="1" Margin="20,9,20,3" HorizontalAlignment="Center" Classes="glass-dock">
+        <StackPanel Orientation="Horizontal" Spacing="3">
+          <Button Classes="nav-tab" Classes.active="{Binding IsDashboardActive}" Content="Dashboard"
+                  ToolTip.Tip="Dashboard (Ctrl+1)" Command="{Binding NavigateCommand}" CommandParameter="Dashboard" />
+          <Button Classes="nav-tab" Classes.active="{Binding IsLiveActive}" Content="Live Video"
+                  ToolTip.Tip="Live 2x2 Video Wall (Ctrl+2)" Command="{Binding NavigateCommand}" CommandParameter="Live" />
+          <Button Classes="nav-tab" Classes.active="{Binding IsFarmsActive}" Content="Farms"
+                  ToolTip.Tip="Farms &amp; Diagnostics (Ctrl+3)" Command="{Binding NavigateCommand}" CommandParameter="Farms" />
+          <Button Classes="nav-tab" Classes.active="{Binding IsHistoryActive}" Content="History &amp; Logs"
+                  ToolTip.Tip="History, Events &amp; Live Console (Ctrl+4)" Command="{Binding NavigateCommand}" CommandParameter="History" />
+          <Button Classes="nav-tab" Classes.active="{Binding IsUpgradesActive}" Content="Upgrades"
+                  ToolTip.Tip="Upgrades &amp; Hero-Only (Ctrl+5)" Command="{Binding NavigateCommand}" CommandParameter="Upgrades" />
+          <Button Classes="nav-tab" Classes.active="{Binding IsSettingsActive}" Content="Settings"
+                  ToolTip.Tip="Runtime &amp; Stream Settings (Ctrl+6)" Command="{Binding NavigateCommand}" CommandParameter="Settings" />
         </StackPanel>
       </Border>
 
@@ -132,9 +115,10 @@
       <ScrollViewer Grid.Row="2"
                     VerticalScrollBarVisibility="Auto"
                     HorizontalScrollBarVisibility="Disabled"
-                    Padding="24,8,24,14">
-        <Panel MaxWidth="1220" HorizontalAlignment="Stretch">
+                    Padding="22,7,22,12">
+        <Panel MaxWidth="1236" HorizontalAlignment="Stretch">
           <views:DashboardView IsVisible="{Binding IsDashboardActive}" />
+          <views:LiveView IsVisible="{Binding IsLiveActive}" />
           <views:FarmsView IsVisible="{Binding IsFarmsActive}" />
           <views:HistoryView IsVisible="{Binding IsHistoryActive}" />
           <views:UpgradesView IsVisible="{Binding IsUpgradesActive}" />

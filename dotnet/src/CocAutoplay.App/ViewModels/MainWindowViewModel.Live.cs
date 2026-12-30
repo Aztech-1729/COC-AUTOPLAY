@@ -1,0 +1,886 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using Avalonia.Media;
+using Avalonia.Threading;
+using CocAutoplay.App.Services;
+
+namespace CocAutoplay.App.ViewModels;
+
+public sealed partial class MainWindowViewModel
+{
+    private readonly BotWorkerManager _workerManager = new();
+    private readonly List<CsvBattleEntry> _csvBattles = [];
+    private readonly List<ConsoleLogRowViewModel> _allConsoleLogs = [];
+    private DispatcherTimer? _livePollTimer;
+    private CancellationTokenSource? _liveStreamCts;
+    private bool _livePollingEnabled;
+    private bool _isRefreshingLive;
+    private bool _isLiveStreamActive;
+    private bool _liveTelemetryLoaded;
+    private bool _showTodayLoot;
+    private string _historyMode = "battles";
+    private string _severityFilter = "all";
+    private string _selectedStreamSpeed = "1 FPS";
+    private FullLiveTelemetry? _latestTelemetry;
+
+    private string _totalAccountsText = "4";
+    private string _onlineAccountsChipText = "0 ONLINE";
+    private string _activeBotsHintText = "0 bot workers running";
+    private string _todayRaidsBadgeText = "0 today";
+    private string _liveThreeStarRateText = "—";
+    private string _liveAvgDamageHint = "Avg damage: —";
+    private string _openIssuesCountText = "0";
+    private string _openIssuesHintText = "All systems nominal";
+    private string _headerSummaryBadgeText = "4 Accounts • 0 Online";
+    private string _workerRuntimeStatusLine = "Python .venv check pending";
+
+    public ObservableCollection<LiveAccountTileViewModel> LiveAccounts { get; } = [];
+    public ObservableCollection<DiagnosticIssueViewModel> DiagnosticIssues { get; } = [];
+    public ObservableCollection<ConsoleLogRowViewModel> FilteredConsoleLogs { get; } = [];
+    public IReadOnlyList<string> StreamSpeedOptions { get; } = ["0.5 FPS", "1 FPS", "2 FPS", "4 FPS"];
+
+    public RelayCommand RefreshLiveCommand { get; private set; } = null!;
+    public RelayCommand ToggleLivePollingCommand { get; private set; } = null!;
+    public RelayCommand ToggleLiveStreamCommand { get; private set; } = null!;
+    public RelayCommand SnapshotAllVmsCommand { get; private set; } = null!;
+    public RelayCommand StopAllWorkersCommand { get; private set; } = null!;
+    public RelayCommand SetLootScopeCommand { get; private set; } = null!;
+    public RelayCommand SetSeverityFilterCommand { get; private set; } = null!;
+    public RelayCommand ClearConsoleCommand { get; private set; } = null!;
+    public RelayCommand OpenConsoleCommand { get; private set; } = null!;
+
+    public bool LivePollingEnabled
+    {
+        get => _livePollingEnabled;
+        private set
+        {
+            if (SetProperty(ref _livePollingEnabled, value))
+            {
+                OnPropertyChanged(nameof(LivePollingLabel));
+                OnPropertyChanged(nameof(LivePulseDotBrush));
+            }
+        }
+    }
+
+    public string LivePollingLabel => LivePollingEnabled ? "LIVE 2.5s" : "PAUSED";
+    public IBrush LivePulseDotBrush => LivePollingEnabled ? EmeraldFg : GoldFg;
+
+    public bool IsLiveStreamActive
+    {
+        get => _isLiveStreamActive;
+        private set
+        {
+            if (SetProperty(ref _isLiveStreamActive, value))
+            {
+                OnPropertyChanged(nameof(LiveStreamToggleText));
+                OnPropertyChanged(nameof(LiveStreamBadgeText));
+                OnPropertyChanged(nameof(LiveStreamBadgeBg));
+                OnPropertyChanged(nameof(LiveStreamBadgeBorder));
+                OnPropertyChanged(nameof(LiveStreamBadgeFg));
+            }
+        }
+    }
+
+    public string LiveStreamToggleText => IsLiveStreamActive ? "■ Stop Video" : "▶ Start Live Video";
+    public string LiveStreamBadgeText => IsLiveStreamActive ? "STREAMING" : "STANDBY";
+    public IBrush LiveStreamBadgeBg => IsLiveStreamActive ? EmeraldSoft : SlateSoft;
+    public IBrush LiveStreamBadgeBorder => IsLiveStreamActive ? EmeraldBorder : SlateBorder;
+    public IBrush LiveStreamBadgeFg => IsLiveStreamActive ? EmeraldFg : SlateFg;
+
+    public string SelectedStreamSpeed
+    {
+        get => _selectedStreamSpeed;
+        set => SetProperty(ref _selectedStreamSpeed, value);
+    }
+
+    public bool ShowTodayLoot
+    {
+        get => _showTodayLoot;
+        private set
+        {
+            if (SetProperty(ref _showTodayLoot, value))
+            {
+                OnPropertyChanged(nameof(ShowAllTimeLoot));
+                RefreshLootGaugesFromTelemetry();
+            }
+        }
+    }
+
+    public bool ShowAllTimeLoot => !_showTodayLoot;
+
+    public bool ShowHistoryBattles => _historyMode == "battles";
+    public bool ShowHistoryConsole => _historyMode == "console";
+    public bool IsConsoleEmpty => FilteredConsoleLogs.Count == 0;
+    public string ConsoleTabLabel => $"Live Console ({_allConsoleLogs.Count})";
+
+    public bool FilterAllActive => _severityFilter == "all";
+    public bool FilterIssuesActive => _severityFilter == "issues";
+    public bool FilterThreeStarActive => _severityFilter == "3star";
+
+    public string TotalAccountsText { get => _totalAccountsText; private set => SetProperty(ref _totalAccountsText, value); }
+    public string OnlineAccountsChipText { get => _onlineAccountsChipText; private set => SetProperty(ref _onlineAccountsChipText, value); }
+    public string ActiveBotsHintText { get => _activeBotsHintText; private set => SetProperty(ref _activeBotsHintText, value); }
+    public string TodayRaidsBadgeText { get => _todayRaidsBadgeText; private set => SetProperty(ref _todayRaidsBadgeText, value); }
+    public string LiveThreeStarRateText { get => _liveThreeStarRateText; private set => SetProperty(ref _liveThreeStarRateText, value); }
+    public string LiveAvgDamageHint { get => _liveAvgDamageHint; private set => SetProperty(ref _liveAvgDamageHint, value); }
+    public string OpenIssuesCountText { get => _openIssuesCountText; private set => SetProperty(ref _openIssuesCountText, value); }
+    public string OpenIssuesHintText { get => _openIssuesHintText; private set => SetProperty(ref _openIssuesHintText, value); }
+    public string HeaderSummaryBadgeText { get => _headerSummaryBadgeText; private set => SetProperty(ref _headerSummaryBadgeText, value); }
+    public string WorkerRuntimeStatusLine { get => _workerRuntimeStatusLine; private set => SetProperty(ref _workerRuntimeStatusLine, value); }
+    public bool HasDiagnosticIssues => DiagnosticIssues.Count > 0;
+
+    private void InitializeLiveCenter(bool enableLivePolling)
+    {
+        RefreshLiveCommand = new RelayCommand(() => _ = RefreshLiveTelemetryAsync(queryLdPlayer: true));
+        ToggleLivePollingCommand = new RelayCommand(ToggleLivePolling);
+        ToggleLiveStreamCommand = new RelayCommand(ToggleLiveStream);
+        SnapshotAllVmsCommand = new RelayCommand(() => _ = SnapshotAllRunningVmsAsync());
+        StopAllWorkersCommand = new RelayCommand(() =>
+        {
+            _workerManager.StopAll();
+            RefreshWorkerPhasesOnTiles();
+            RecordEvent("info", "workers", "Stopped all live bot workers.");
+        });
+        SetLootScopeCommand = new RelayCommand(param =>
+        {
+            if (param is string scope)
+                ShowTodayLoot = string.Equals(scope, "today", StringComparison.OrdinalIgnoreCase);
+        });
+        SetSeverityFilterCommand = new RelayCommand(param =>
+        {
+            if (param is string filter)
+            {
+                _severityFilter = filter.Trim().ToLowerInvariant();
+                OnPropertyChanged(nameof(FilterAllActive));
+                OnPropertyChanged(nameof(FilterIssuesActive));
+                OnPropertyChanged(nameof(FilterThreeStarActive));
+                ApplyHistoryFilter();
+            }
+        });
+        ClearConsoleCommand = new RelayCommand(() =>
+        {
+            _workerManager.ClearLogs();
+            _allConsoleLogs.Clear();
+            FilteredConsoleLogs.Clear();
+            OnPropertyChanged(nameof(ConsoleTabLabel));
+            OnPropertyChanged(nameof(IsConsoleEmpty));
+        });
+        OpenConsoleCommand = new RelayCommand(() =>
+        {
+            SetHistoryMode("console");
+            ActivePage = AppPage.History;
+        });
+
+        _workerManager.LogLineReceived += OnWorkerLogLine;
+        _workerManager.FarmPhaseChanged += OnWorkerPhaseChanged;
+
+        // Populate immediate account tiles so first frame is never blank.
+        var initialRoot = _dataService.WorkspaceRoot;
+        var initialVenv = LiveTelemetryService.FindPythonVenv(initialRoot);
+        WorkerRuntimeStatusLine = initialVenv is not null
+            ? "Python .venv ready • live bot control enabled"
+            : "Python .venv missing — telemetry read-only";
+
+        if (enableLivePolling)
+        {
+            LivePollingEnabled = true;
+            _livePollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2500) };
+            _livePollTimer.Tick += (_, _) => _ = RefreshLiveTelemetryAsync(queryLdPlayer: true);
+            _livePollTimer.Start();
+            _ = RefreshLiveTelemetryAsync(queryLdPlayer: true);
+        }
+        else
+        {
+            LivePollingEnabled = false;
+            // Fast offline CSV/JSON load with zero subprocesses in smoke tests.
+            _ = RefreshLiveTelemetryAsync(queryLdPlayer: false);
+        }
+    }
+
+    private void SetHistoryMode(string mode)
+    {
+        var normalized = mode.Trim().ToLowerInvariant() switch
+        {
+            "events" => "events",
+            "console" => "console",
+            _ => "battles"
+        };
+        _historyMode = normalized;
+        _showHistoryEvents = normalized == "events";
+        OnPropertyChanged(nameof(ShowHistoryBattles));
+        OnPropertyChanged(nameof(ShowHistoryEvents));
+        OnPropertyChanged(nameof(ShowHistoryConsole));
+        OnPropertyChanged(nameof(IsHistoryEmpty));
+        OnPropertyChanged(nameof(IsEventsEmpty));
+        OnPropertyChanged(nameof(IsConsoleEmpty));
+    }
+
+    public async Task RefreshLiveTelemetryAsync(bool queryLdPlayer = true)
+    {
+        if (_disposed || _isRefreshingLive)
+            return;
+
+        _isRefreshingLive = true;
+        try
+        {
+            var snap = await LiveTelemetryService
+                .CollectAsync(_dataService.WorkspaceRoot, Farms.ToList(), queryLdPlayer)
+                .ConfigureAwait(false);
+
+            if (_disposed)
+                return;
+
+            PostToUi(() => ApplyTelemetrySnapshot(snap));
+        }
+        catch
+        {
+            // Keep prior telemetry visible on transient IO errors.
+        }
+        finally
+        {
+            _isRefreshingLive = false;
+        }
+    }
+
+    private void ApplyTelemetrySnapshot(FullLiveTelemetry snap)
+    {
+        if (_disposed)
+            return;
+
+        _latestTelemetry = snap;
+        _liveTelemetryLoaded = true;
+
+        _csvBattles.Clear();
+        _csvBattles.AddRange(snap.AllBattles);
+
+        // Keep existing LiveAccountTileViewModel instances alive so live Bitmap frames are never flashed away!
+        var seen = new HashSet<int>();
+        foreach (var acc in snap.Accounts)
+        {
+            seen.Add(acc.FarmNumber);
+            var tile = LiveAccounts.FirstOrDefault(t => t.FarmNumber == acc.FarmNumber);
+            if (tile is null)
+            {
+                tile = CreateLiveTile(acc);
+                LiveAccounts.Add(tile);
+            }
+
+            tile.InstanceDir = acc.InstanceDir;
+            tile.VmRunning = acc.VmRunning;
+            tile.VmPid = acc.VmPid;
+            tile.TownHall = acc.TownHall;
+            tile.PlayerTag = acc.PlayerTag;
+            tile.ActiveUpgrades = acc.ActiveUpgradesCount;
+            tile.TotalAttacks = acc.TotalAttacks;
+            tile.AttacksToday = acc.AttacksToday;
+            tile.ThreeStarLast20 = acc.ThreeStarLast20;
+            tile.Last20Count = acc.Last20Count;
+            tile.AvgDamageLast20 = acc.AvgDamageLast20;
+            tile.GoldBefore = acc.GoldBefore;
+            tile.ElixirBefore = acc.ElixirBefore;
+            tile.DarkBefore = acc.DarkBefore;
+            tile.WorkerRunning = _workerManager.IsFarmWorkerRunning(acc.FarmNumber);
+            tile.BotPhase = _workerManager.GetFarmPhase(acc.FarmNumber);
+            tile.IssueCount = snap.Issues.Count(i => i.FarmNumber == acc.FarmNumber);
+
+            if (acc.LatestBattle is { } lb)
+            {
+                tile.LastRaidSummary = $"{lb.Stars}★ {lb.Damage:0}% • {FarmCardViewModel.FormatLootCompact(Math.Max(0, lb.GoldGained))}G / {FarmCardViewModel.FormatLootCompact(Math.Max(0, lb.ElixirGained))}E";
+                tile.LastRaidTime = lb.Timestamp.LocalDateTime.ToString("MM-dd HH:mm");
+            }
+            else
+            {
+                tile.LastRaidSummary = "No raids recorded yet";
+                tile.LastRaidTime = "—";
+            }
+
+            if (acc.Heroes.Count > 0)
+            {
+                tile.HeroesCompact = "Heroes: " + string.Join("  ",
+                    acc.Heroes.Select(h => $"{h.Name} {h.Level}{(h.TimerSeconds > 0 ? "↑" : "")}"));
+            }
+            else
+            {
+                tile.HeroesCompact = "No village.json hero export yet";
+            }
+
+            if (acc.UpgradableNames.Count > 0)
+            {
+                var heroesReady = acc.UpgradableNames
+                    .Where(LiveTelemetryService.IsHeroName)
+                    .Select(LiveTelemetryService.ShortHeroLabel)
+                    .ToList();
+                tile.UpgradableSummary = heroesReady.Count > 0
+                    ? $"Ready heroes: {string.Join(", ", heroesReady)}"
+                    : $"{acc.UpgradableNames.Count} upgradable ({acc.UpgradableDate})";
+            }
+            else
+            {
+                tile.UpgradableSummary = "No upgradable.json yet";
+            }
+
+            if (!acc.VmRunning && !tile.HasLiveFrame)
+                tile.StreamMeta = "VM offline — click Launch VM";
+            else if (acc.VmRunning && !tile.HasLiveFrame)
+                tile.StreamMeta = "VM online — click Start Live Video";
+        }
+
+        for (var i = LiveAccounts.Count - 1; i >= 0; i--)
+        {
+            if (!seen.Contains(LiveAccounts[i].FarmNumber))
+            {
+                var removed = LiveAccounts[i];
+                LiveAccounts.RemoveAt(i);
+                removed.Dispose();
+            }
+        }
+
+        DiagnosticIssues.Clear();
+        foreach (var issue in snap.Issues)
+        {
+            var captured = issue;
+            DiagnosticIssues.Add(new DiagnosticIssueViewModel
+            {
+                Severity = captured.Severity,
+                AccountName = captured.AccountName,
+                FarmNumber = captured.FarmNumber,
+                Title = captured.Title,
+                Detail = captured.Detail,
+                ActionHint = captured.ActionHint,
+                InspectCommand = new RelayCommand(() =>
+                {
+                    if (captured.FarmNumber > 0)
+                    {
+                        _severityFilter = "issues";
+                        OnPropertyChanged(nameof(FilterAllActive));
+                        OnPropertyChanged(nameof(FilterIssuesActive));
+                        OnPropertyChanged(nameof(FilterThreeStarActive));
+                        HistorySearchText = captured.AccountName;
+                        SetHistoryMode("battles");
+                        ActivePage = AppPage.History;
+                    }
+                    else
+                    {
+                        ActivePage = AppPage.Live;
+                    }
+                })
+            });
+        }
+        OnPropertyChanged(nameof(HasDiagnosticIssues));
+
+        var runningBots = _workerManager.RunningWorkerCount;
+        TotalAccountsText = snap.TotalAccounts.ToString("N0");
+        OnlineAccountsChipText = $"{snap.OnlineVms} ONLINE";
+        ActiveBotsHintText = $"{runningBots} active bot worker(s)";
+        TodayRaidsBadgeText = $"{snap.TotalAttacksToday} today";
+        LiveThreeStarRateText = snap.TotalLast20Sample > 0
+            ? $"{Math.Round(100.0 * snap.TotalThreeStarLast20 / snap.TotalLast20Sample):0}%"
+            : "—";
+        LiveAvgDamageHint = snap.TotalLast20Sample > 0
+            ? $"Avg damage: {snap.OverallAvgDamageLast20:0}% ({snap.TotalThreeStarLast20}/{snap.TotalLast20Sample} 3★)"
+            : "Avg damage: —";
+
+        var issueCount = snap.Issues.Count(i => i.Severity is "ERROR" or "WARN");
+        OpenIssuesCountText = issueCount.ToString("N0");
+        OpenIssuesHintText = issueCount > 0
+            ? snap.Issues.First(i => i.Severity is "ERROR" or "WARN").AccountName + " needs review"
+            : snap.Issues.Count > 0 ? $"{snap.Issues.Count} info note(s)" : "All systems healthy";
+
+        HeaderSummaryBadgeText = $"{snap.TotalAccounts} Accounts • {snap.OnlineVms} Online • {snap.TotalAttacksAllTime} Raids";
+        WorkerRuntimeStatusLine = snap.PythonVenvPath is not null
+            ? $"Python .venv ready • ADB: {(snap.AdbPath is not null ? "OK" : "missing")}"
+            : "Python .venv missing — read-only mode";
+
+        ApplyLiveBattleAggregation();
+        RefreshLootGaugesFromTelemetry();
+        ApplyHistoryFilter();
+    }
+
+    private LiveAccountTileViewModel CreateLiveTile(AccountLiveSnapshot acc)
+    {
+        var farmNum = acc.FarmNumber;
+        var ldIdx = acc.LdPlayerIndex;
+        var name = acc.AccountName;
+        var serial = acc.Serial;
+
+        return new LiveAccountTileViewModel
+        {
+            FarmNumber = farmNum,
+            LdPlayerIndex = ldIdx,
+            AccountName = name,
+            Serial = serial,
+            LaunchVmCommand = new RelayCommand(() => _ = LaunchVmForTileAsync(ldIdx, name)),
+            QuitVmCommand = new RelayCommand(() => _ = QuitVmForTileAsync(ldIdx, name)),
+            StartBotCommand = new RelayCommand(
+                () => StartBotForTile(farmNum, name, maxAttacks: null),
+                () => !_workerManager.IsFarmWorkerRunning(farmNum)),
+            RunOneAttackCommand = new RelayCommand(
+                () => StartBotForTile(farmNum, name, maxAttacks: 1),
+                () => !_workerManager.IsFarmWorkerRunning(farmNum)),
+            StopBotCommand = new RelayCommand(
+                () =>
+                {
+                    _workerManager.StopFarmBot(farmNum, name);
+                    RefreshWorkerPhasesOnTiles();
+                },
+                () => _workerManager.IsFarmWorkerRunning(farmNum)),
+            SnapshotCommand = new RelayCommand(() => _ = CaptureSingleFrameAsync(farmNum, serial)),
+            ViewLogsCommand = new RelayCommand(() =>
+            {
+                HistorySearchText = name;
+                SetHistoryMode(_allConsoleLogs.Any(l => string.Equals(l.Account, name, StringComparison.OrdinalIgnoreCase))
+                    ? "console"
+                    : "battles");
+                ActivePage = AppPage.History;
+            }),
+            OpenFolderCommand = new RelayCommand(() => OpenInstanceFolder(farmNum, name))
+        };
+    }
+
+    private void ApplyLiveBattleAggregation()
+    {
+        _allBattles.Clear();
+        foreach (var b in _csvBattles)
+        {
+            var note = b.HasNegativeAnomaly
+                ? "⚠ Negative OCR loot read (popup/chest likely hid bar)"
+                : b.Stars >= 3 ? "Clean 3★ clear" : b.Stars == 0 ? "0★ — inspect deploy/early exit" : "Recorded";
+
+            _allBattles.Add(new BattleRowViewModel
+            {
+                TimeDisplay = b.Timestamp.LocalDateTime.ToString("MM-dd HH:mm:ss"),
+                Farm = b.SourceLabel,
+                Account = b.Account,
+                Gold = b.GoldGained,
+                Elixir = b.ElixirGained,
+                Dark = b.DarkGained,
+                StarsDisplay = $"{b.Stars}★",
+                DamageDisplay = $"{b.Damage:0}%",
+                DurationDisplay = $"{b.Searches}",
+                Result = note,
+                Notes = b.HasNegativeAnomaly ? "anomaly negative ocr" : string.Empty,
+                HasAnomaly = b.HasNegativeAnomaly,
+                StarsValue = b.Stars
+            });
+        }
+
+        TotalBattlesText = _allBattles.Count.ToString("N0");
+        HistoryTotalBattles = _allBattles.Count.ToString("N0");
+        OnPropertyChanged(nameof(BattlesTabLabel));
+        OnPropertyChanged(nameof(EventsTabLabel));
+    }
+
+    private void RefreshLootGaugesFromTelemetry()
+    {
+        if (_latestTelemetry is null)
+            return;
+
+        var snap = _latestTelemetry;
+        long g, e, d;
+        double gTarget, eTarget, dTarget;
+        int raidCount;
+
+        if (_showTodayLoot)
+        {
+            g = snap.TodayGold;
+            e = snap.TodayElixir;
+            d = snap.TodayDark;
+            gTarget = 12_000_000.0;
+            eTarget = 12_000_000.0;
+            dTarget = 180_000.0;
+            raidCount = snap.TotalAttacksToday;
+            LootSourceCaption = $"Today across {snap.TotalAccounts} accounts ({raidCount} raids)";
+        }
+        else
+        {
+            g = snap.AllTimeGold;
+            e = snap.AllTimeElixir;
+            d = snap.AllTimeDark;
+            gTarget = Math.Max(100_000_000.0, g * 1.25);
+            eTarget = Math.Max(100_000_000.0, e * 1.25);
+            dTarget = Math.Max(1_000_000.0, d * 1.25);
+            raidCount = snap.TotalAttacksAllTime;
+            LootSourceCaption = $"All time across {snap.TotalAccounts} accounts ({raidCount} raids)";
+        }
+
+        _sessionGold = g;
+        _sessionElixir = e;
+        _sessionDark = d;
+        _goldFraction = g > 0 ? Math.Clamp(g / gTarget, 0.05, 1.0) : 0.0;
+        _elixirFraction = e > 0 ? Math.Clamp(e / eTarget, 0.05, 1.0) : 0.0;
+        _darkFraction = d > 0 ? Math.Clamp(d / dTarget, 0.05, 1.0) : 0.0;
+
+        HistoryTotalGold = FarmCardViewModel.FormatLootCompact(snap.AllTimeGold);
+        HistoryTotalElixir = FarmCardViewModel.FormatLootCompact(snap.AllTimeElixir);
+        HistoryTotalDark = FarmCardViewModel.FormatLootCompact(snap.AllTimeDark);
+        TotalStarsHint = $"{snap.Accounts.Sum(static a => a.TotalStars):N0} total stars";
+        AvgDarkText = snap.TotalAttacksAllTime > 0
+            ? FarmCardViewModel.FormatLootCompact(snap.AllTimeDark / Math.Max(1, snap.TotalAttacksAllTime))
+            : "0";
+
+        if (snap.AllBattles.Count > 0)
+        {
+            var latest = snap.AllBattles[0];
+            LastAttackLabel = latest.HasNegativeAnomaly ? "LAST RAID ⚠" : "LAST RAID";
+            LastAttackSummary = $"{latest.Account} • {latest.Stars}★ {latest.Damage:0}% • {latest.Timestamp.LocalDateTime:MM-dd HH:mm}";
+            LastAttackLoot = $"{FarmCardViewModel.FormatLootCompact(Math.Max(0, latest.GoldGained))}G / {FarmCardViewModel.FormatLootCompact(Math.Max(0, latest.ElixirGained))}E";
+        }
+
+        OnPropertyChanged(nameof(GoldGaugeText));
+        OnPropertyChanged(nameof(ElixirGaugeText));
+        OnPropertyChanged(nameof(DarkGaugeText));
+        OnPropertyChanged(nameof(GoldGaugeSubtitle));
+        OnPropertyChanged(nameof(ElixirGaugeSubtitle));
+        OnPropertyChanged(nameof(DarkGaugeSubtitle));
+        OnPropertyChanged(nameof(GoldGaugeFraction));
+        OnPropertyChanged(nameof(ElixirGaugeFraction));
+        OnPropertyChanged(nameof(DarkGaugeFraction));
+    }
+
+    private bool MatchesBattleFilters(BattleRowViewModel row, string query)
+    {
+        if (!string.IsNullOrEmpty(query) && !row.SearchBlob.Contains(query, StringComparison.Ordinal))
+            return false;
+        return _severityFilter switch
+        {
+            "issues" => row.HasAnomaly || row.StarsValue == 0,
+            "3star" => row.StarsValue >= 3,
+            _ => true
+        };
+    }
+
+    private bool MatchesEventFilters(EventRowViewModel ev, string query)
+    {
+        if (!string.IsNullOrEmpty(query) && !ev.SearchBlob.Contains(query, StringComparison.Ordinal))
+            return false;
+        return _severityFilter switch
+        {
+            "issues" => ev.Kind.Contains("err", StringComparison.OrdinalIgnoreCase) ||
+                        ev.Kind.Contains("warn", StringComparison.OrdinalIgnoreCase) ||
+                        ev.Kind.Contains("restart", StringComparison.OrdinalIgnoreCase),
+            _ => true
+        };
+    }
+
+    private void FilterConsoleLogsCore(string query)
+    {
+        FilteredConsoleLogs.Clear();
+        for (var i = _allConsoleLogs.Count - 1; i >= 0; i--)
+        {
+            var row = _allConsoleLogs[i];
+            if (!string.IsNullOrEmpty(query) && !row.SearchBlob.Contains(query, StringComparison.Ordinal))
+                continue;
+            if (_severityFilter == "issues" && row.Level is not ("ERROR" or "WARN"))
+                continue;
+            if (_severityFilter == "3star" && !row.Message.Contains("3 star", StringComparison.OrdinalIgnoreCase))
+                continue;
+            FilteredConsoleLogs.Add(row);
+        }
+    }
+
+    private void ToggleLivePolling()
+    {
+        if (_livePollTimer is null)
+            return;
+        if (LivePollingEnabled)
+        {
+            _livePollTimer.Stop();
+            LivePollingEnabled = false;
+            HeaderStatusText = "Live auto-refresh paused";
+        }
+        else
+        {
+            _livePollTimer.Start();
+            LivePollingEnabled = true;
+            HeaderStatusText = "Live auto-refresh active";
+            _ = RefreshLiveTelemetryAsync(queryLdPlayer: true);
+        }
+    }
+
+    private void ToggleLiveStream()
+    {
+        if (IsLiveStreamActive)
+        {
+            StopLiveVideoLoop();
+            HeaderStatusText = "Live video wall paused";
+        }
+        else
+        {
+            StartLiveVideoLoop();
+            HeaderStatusText = "Streaming live frames from online VMs";
+        }
+    }
+
+    private void StartLiveVideoLoop()
+    {
+        StopLiveVideoLoop();
+        var cts = new CancellationTokenSource();
+        _liveStreamCts = cts;
+        IsLiveStreamActive = true;
+
+        _ = Task.Run(async () =>
+        {
+            var token = cts.Token;
+            var connected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            while (!token.IsCancellationRequested && !_disposed)
+            {
+                var adbPath = _latestTelemetry?.AdbPath ?? LiveTelemetryService.FindBestAdbPath(_latestTelemetry?.ConsolePath);
+                var runningTiles = LiveAccounts.Where(static t => t.VmRunning).ToList();
+
+                if (runningTiles.Count == 0)
+                {
+                    await Task.Delay(1000, token).ConfigureAwait(false);
+                    continue;
+                }
+
+                await Task.WhenAll(runningTiles.Select(async tile =>
+                {
+                    try
+                    {
+                        if (connected.Add(tile.Serial))
+                            await LiveTelemetryService.EnsureAdbConnectedAsync(adbPath, tile.Serial, token).ConfigureAwait(false);
+
+                        var sw = Stopwatch.StartNew();
+                        var png = await LiveTelemetryService.CaptureFramePngAsync(adbPath, tile.Serial, token).ConfigureAwait(false);
+                        sw.Stop();
+                        if (png is null || token.IsCancellationRequested)
+                            return;
+
+                        var bmp = LiveTelemetryService.DecodeBitmap(png);
+                        if (bmp is null)
+                            return;
+
+                        var fps = sw.ElapsedMilliseconds > 0 ? Math.Min(30.0, 1000.0 / sw.ElapsedMilliseconds) : 0.0;
+                        PostToUi(() =>
+                        {
+                            if (_disposed)
+                            {
+                                bmp.Dispose();
+                                return;
+                            }
+                            tile.LiveFrame = bmp;
+                            tile.StreamMeta = $"LIVE {fps:0.0} FPS • {sw.ElapsedMilliseconds}ms";
+                        });
+                    }
+                    catch
+                    {
+                        // Keep last good frame visible.
+                    }
+                })).ConfigureAwait(false);
+
+                var delayMs = SelectedStreamSpeed switch
+                {
+                    "4 FPS" => 120,
+                    "2 FPS" => 350,
+                    "0.5 FPS" => 1800,
+                    _ => 750
+                };
+                try
+                {
+                    await Task.Delay(delayMs, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+        }, cts.Token);
+    }
+
+    private void StopLiveVideoLoop()
+    {
+        var cts = _liveStreamCts;
+        _liveStreamCts = null;
+        if (cts is not null)
+        {
+            cts.Cancel();
+            cts.Dispose();
+        }
+        IsLiveStreamActive = false;
+    }
+
+    private async Task SnapshotAllRunningVmsAsync()
+    {
+        var adbPath = _latestTelemetry?.AdbPath ?? LiveTelemetryService.FindBestAdbPath(_latestTelemetry?.ConsolePath);
+        var targets = LiveAccounts.Where(static t => t.VmRunning).ToList();
+        if (targets.Count == 0)
+        {
+            HeaderStatusText = "No VMs online to snapshot";
+            return;
+        }
+
+        await Task.WhenAll(targets.Select(t => CaptureSingleFrameAsync(t.FarmNumber, t.Serial, adbPath))).ConfigureAwait(false);
+    }
+
+    private async Task CaptureSingleFrameAsync(int farmNumber, string serial, string? adbPathOverride = null)
+    {
+        var adbPath = adbPathOverride ?? _latestTelemetry?.AdbPath ?? LiveTelemetryService.FindBestAdbPath(_latestTelemetry?.ConsolePath);
+        await LiveTelemetryService.EnsureAdbConnectedAsync(adbPath, serial).ConfigureAwait(false);
+        var sw = Stopwatch.StartNew();
+        var png = await LiveTelemetryService.CaptureFramePngAsync(adbPath, serial).ConfigureAwait(false);
+        sw.Stop();
+        if (png is null)
+            return;
+
+        var bmp = LiveTelemetryService.DecodeBitmap(png);
+        if (bmp is null)
+            return;
+
+        PostToUi(() =>
+        {
+            var tile = LiveAccounts.FirstOrDefault(t => t.FarmNumber == farmNumber);
+            if (tile is null || _disposed)
+            {
+                bmp.Dispose();
+                return;
+            }
+            tile.LiveFrame = bmp;
+            tile.StreamMeta = $"SNAP • {sw.ElapsedMilliseconds}ms ({DateTime.Now:HH:mm:ss})";
+        });
+    }
+
+    private async Task LaunchVmForTileAsync(int ldIdx, string accountName)
+    {
+        var consolePath = _latestTelemetry?.ConsolePath ?? CocAutoplay.Adb.LdPlayerManager.FindDefaultConsolePath();
+        HeaderStatusText = $"Launching LDPlayer #{ldIdx} ({accountName})...";
+        var ok = await LiveTelemetryService.RunLdConsoleActionAsync(consolePath, "launch", ldIdx).ConfigureAwait(false);
+        RecordEvent(ok ? "ok" : "error", accountName, ok
+            ? $"Launched LDPlayer #{ldIdx}."
+            : $"Failed to launch LDPlayer #{ldIdx}.");
+        await Task.Delay(2000).ConfigureAwait(false);
+        await RefreshLiveTelemetryAsync(queryLdPlayer: true).ConfigureAwait(false);
+    }
+
+    private async Task QuitVmForTileAsync(int ldIdx, string accountName)
+    {
+        var consolePath = _latestTelemetry?.ConsolePath ?? CocAutoplay.Adb.LdPlayerManager.FindDefaultConsolePath();
+        var ok = await LiveTelemetryService.RunLdConsoleActionAsync(consolePath, "quit", ldIdx).ConfigureAwait(false);
+        RecordEvent(ok ? "info" : "error", accountName, ok
+            ? $"Stopped LDPlayer #{ldIdx}."
+            : $"Failed to stop LDPlayer #{ldIdx}.");
+        await Task.Delay(1200).ConfigureAwait(false);
+        await RefreshLiveTelemetryAsync(queryLdPlayer: true).ConfigureAwait(false);
+    }
+
+    private void StartBotForTile(int farmNumber, string accountName, int? maxAttacks)
+    {
+        var root = _dataService.WorkspaceRoot;
+        var py = _latestTelemetry?.PythonVenvPath ?? LiveTelemetryService.FindPythonVenv(root);
+        if (string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(py))
+        {
+            RecordEvent("error", accountName, "Python .venv not found — cannot launch live worker.");
+            return;
+        }
+
+        var started = _workerManager.StartFarmBot(root, py, farmNumber, accountName, maxAttacks);
+        RefreshWorkerPhasesOnTiles();
+        if (started)
+        {
+            HeaderStatusText = maxAttacks is > 0
+                ? $"Running {maxAttacks} attack on {accountName}..."
+                : $"Started live farm loop on {accountName}";
+            RecordEvent("ok", accountName, maxAttacks is > 0
+                ? $"Started {maxAttacks} live attack (streaming logs to Live Console)."
+                : "Started continuous farm loop (streaming logs to Live Console).");
+        }
+    }
+
+    private void OpenInstanceFolder(int farmNumber, string accountName)
+    {
+        var tile = LiveAccounts.FirstOrDefault(t => t.FarmNumber == farmNumber);
+        var dir = tile?.InstanceDir;
+        if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+            return;
+
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = $"\"{dir}\"", UseShellExecute = true });
+            RecordEvent("info", accountName, $"Opened folder: {dir}");
+        }
+        catch (Exception ex)
+        {
+            RecordEvent("error", accountName, $"Open folder failed: {ex.GetType().Name}");
+        }
+    }
+
+    private void RefreshWorkerPhasesOnTiles()
+    {
+        foreach (var tile in LiveAccounts)
+        {
+            tile.WorkerRunning = _workerManager.IsFarmWorkerRunning(tile.FarmNumber);
+            tile.BotPhase = _workerManager.GetFarmPhase(tile.FarmNumber);
+        }
+        ActiveBotsHintText = $"{_workerManager.RunningWorkerCount} active bot worker(s)";
+    }
+
+    private void OnWorkerLogLine(LiveConsoleEntry entry)
+    {
+        if (_disposed)
+            return;
+
+        PostToUi(() =>
+        {
+            if (_disposed)
+                return;
+
+            var row = new ConsoleLogRowViewModel
+            {
+                TimeDisplay = entry.Timestamp.LocalDateTime.ToString("HH:mm:ss"),
+                Account = entry.AccountName,
+                Level = entry.Level,
+                Message = entry.Text
+            };
+
+            _allConsoleLogs.Add(row);
+            while (_allConsoleLogs.Count > 400)
+                _allConsoleLogs.RemoveAt(0);
+
+            OnPropertyChanged(nameof(ConsoleTabLabel));
+            var query = (HistorySearchText ?? string.Empty).Trim().ToLowerInvariant();
+            if ((string.IsNullOrEmpty(query) || row.SearchBlob.Contains(query, StringComparison.Ordinal)) &&
+                (_severityFilter != "issues" || row.Level is "ERROR" or "WARN"))
+            {
+                FilteredConsoleLogs.Insert(0, row);
+                while (FilteredConsoleLogs.Count > 250)
+                    FilteredConsoleLogs.RemoveAt(FilteredConsoleLogs.Count - 1);
+            }
+            OnPropertyChanged(nameof(IsConsoleEmpty));
+
+            if (entry.Level is "ERROR" or "ATTACK")
+                RecordEvent(entry.Level == "ERROR" ? "error" : "attack", entry.AccountName, entry.Text);
+        });
+    }
+
+    private void OnWorkerPhaseChanged(int farmNumber, string phase)
+    {
+        if (_disposed)
+            return;
+
+        PostToUi(() =>
+        {
+            if (_disposed)
+                return;
+            var tile = LiveAccounts.FirstOrDefault(t => t.FarmNumber == farmNumber);
+            if (tile is not null)
+            {
+                tile.WorkerRunning = _workerManager.IsFarmWorkerRunning(farmNumber);
+                tile.BotPhase = phase;
+            }
+            ActiveBotsHintText = $"{_workerManager.RunningWorkerCount} active bot worker(s)";
+        });
+    }
+
+    private void DisposeLive()
+    {
+        _livePollTimer?.Stop();
+        _livePollTimer = null;
+        StopLiveVideoLoop();
+        _workerManager.LogLineReceived -= OnWorkerLogLine;
+        _workerManager.FarmPhaseChanged -= OnWorkerPhaseChanged;
+        _workerManager.Dispose();
+
+        foreach (var tile in LiveAccounts)
+            tile.Dispose();
+    }
+}

@@ -2,76 +2,76 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="CocAutoplay.App.Controls.RadialLootGauge"
              x:Name="Root"
-             Width="118"
-             Height="142">
-  <StackPanel Spacing="6" HorizontalAlignment="Center">
-    <Grid Width="104" Height="104" HorizontalAlignment="Center">
+             Width="112"
+             Height="134">
+  <StackPanel Spacing="5" HorizontalAlignment="Center">
+    <Grid Width="96" Height="96" HorizontalAlignment="Center">
       <!-- Track Arc (270 deg sweep, open at bottom) -->
-      <Arc Width="94"
-           Height="94"
+      <Arc Width="86"
+           Height="86"
            HorizontalAlignment="Center"
            VerticalAlignment="Center"
            StartAngle="135"
            SweepAngle="270"
-           Stroke="#2E94A3B8"
-           StrokeThickness="8.5"
+           Stroke="#33D4A359"
+           StrokeThickness="8"
            StrokeLineCap="Round" />
 
       <!-- Soft Outer Glow Arc -->
       <Arc x:Name="GlowArc"
-           Width="94"
-           Height="94"
+           Width="86"
+           Height="86"
            HorizontalAlignment="Center"
            VerticalAlignment="Center"
            StartAngle="135"
            SweepAngle="0"
-           StrokeThickness="13"
+           StrokeThickness="12.5"
            StrokeLineCap="Round"
-           Opacity="0.24" />
+           Opacity="0.26" />
 
       <!-- Active Value Arc -->
       <Arc x:Name="ValueArc"
-           Width="94"
-           Height="94"
+           Width="86"
+           Height="86"
            HorizontalAlignment="Center"
            VerticalAlignment="Center"
            StartAngle="135"
            SweepAngle="0"
-           StrokeThickness="8.5"
+           StrokeThickness="8"
            StrokeLineCap="Round" />
 
       <!-- Center Readout -->
       <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="1">
         <TextBlock x:Name="ValueText"
                    Text="0"
-                   FontSize="17"
+                   FontSize="15.5"
                    FontWeight="Bold"
-                   Foreground="#F8FAFC"
+                   Foreground="#FFF7ED"
                    HorizontalAlignment="Center" />
         <TextBlock x:Name="PercentText"
                    Text="0%"
-                   FontSize="10.5"
+                   FontSize="10"
                    FontWeight="SemiBold"
-                   Foreground="#94A3B8"
+                   Foreground="#A89580"
                    HorizontalAlignment="Center" />
       </StackPanel>
     </Grid>
 
     <!-- Bottom Resource Dot + Label -->
-    <StackPanel Spacing="2" HorizontalAlignment="Center">
-      <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
-        <Ellipse x:Name="DotIndicator" Width="8" Height="8" VerticalAlignment="Center" />
+    <StackPanel Spacing="1" HorizontalAlignment="Center">
+      <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+        <Ellipse x:Name="DotIndicator" Width="7.5" Height="7.5" VerticalAlignment="Center" />
         <TextBlock x:Name="LabelText"
                    Text="Resource"
-                   FontSize="12.5"
+                   FontSize="12"
                    FontWeight="SemiBold"
-                   Foreground="#E2E8F0"
+                   Foreground="#E7D8C5"
                    VerticalAlignment="Center" />
       </StackPanel>
       <TextBlock x:Name="SubText"
-                 Text="Today 0"
-                 FontSize="11"
-                 Foreground="#94A3B8"
+                 Text="Target 0"
+                 FontSize="10.5"
+                 Foreground="#A89580"
                  HorizontalAlignment="Center" />
     </StackPanel>
   </StackPanel>
