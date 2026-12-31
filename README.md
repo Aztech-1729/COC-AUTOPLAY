@@ -117,7 +117,7 @@ Built on **C# `.NET 10` + `Avalonia 11`** under [`dotnet/`](dotnet/CocAutoplay.s
 | **`HistoryStore.RecordBattle` (`n=500`)** | `4,944 B/op` (`0.102 ms`) | **`3,168 B/op` (`0.099 ms`)** | **`-35.9%` alloc** · prepared WAL `INSERT` |
 | **`HistoryStore.RecallHistory` (`n=100`, 25 hits)** | `0.630 ms` (`16,823 B/op`) | **`0.539 ms` (`12,979 B/op`)** | **`-14.4%` faster** · `-22.8%` alloc |
 | **Runtime / Publish Footprint** | `1,139 MB` (`.venv`) | **`141.7 MB`** *(full publish)* | **`8×` smaller** |
-| **Automated Tests** | **`2,746+ passed, 0 failed`** *(`pytest`, +hardening/wave-2)* | **`441 passed, 0 failed`** *(`xUnit`, `net10.0`)* | **`0` warnings / `0` errors** |
+| **Automated Tests** | **`2,780 passed, 0 failed`** *(`pytest`, `516 skipped`)* | **`447 passed, 0 failed`** *(`xUnit`, `net10.0`)* | **`0` warnings / `0` errors** |
 
 *(FP16 conversion on `1.40 MB` FP32 `v5_640.onnx` offers poor ROI under DirectML because small YOLO models are dispatch-bound rather than VRAM-bandwidth-bound. Use tight `region` ROIs for sub-millisecond `TemplateMatcher.Find` lookups.)*
 
@@ -231,11 +231,11 @@ farmbot mcp                  # Start the local MCP stdio server
 ## Repository Hygiene & Testing
 
 ```powershell
-# C# .NET 10 (441 passed, 0 failed across Core, Adb, Vision, Engine, App)
+# C# .NET 10 (447 passed, 0 failed across Core, Adb, Vision, Engine, App)
 dotnet build dotnet\CocAutoplay.sln -c Release
 dotnet test dotnet\CocAutoplay.sln --no-build -c Release
 
-# Python lint, locale check & full pytest suite (2,682 passed, 516 skipped, 0 failed)
+# Python lint, locale check & full pytest suite (2,780 passed, 516 skipped, 0 failed)
 python -m ruff check .
 python packaging/locales.py --check
 python -m pytest -n 4 --dist worksteal -q
