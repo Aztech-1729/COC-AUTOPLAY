@@ -792,7 +792,7 @@ public static class LootDigitReader
                 continue;
             }
 
-            int n = Math.Max(2, (int)Math.Round(w / (DefaultDigitWidthRatio * h)));
+            int n = Math.Min(w, Math.Max(2, (int)Math.Round(w / (DefaultDigitWidthRatio * h))));
             int[] columns = new int[w];
             byte[] maskBytes = ReadBytes(mask);
             for (int c = 0; c < w; c++)
@@ -810,6 +810,11 @@ public static class LootDigitReader
             int reach = Math.Max(1, (int)(w / (double)n * 0.3));
             for (int k = 1; k < n; k++)
             {
+                if (cuts[^1] >= w - 1)
+                {
+                    break;
+                }
+
                 int guess = (int)Math.Round(k * w / (double)n);
                 int lo = Math.Max(guess - reach, cuts[^1] + 1);
                 int hi = Math.Min(guess + reach, w - 1);

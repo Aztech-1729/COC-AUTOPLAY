@@ -559,7 +559,16 @@ public sealed class FrameWatcher : IDisposable
                         {
                             linkedCts?.Dispose();
                             cachedWatchToken = watchToken;
-                            linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, watchToken);
+                            try
+                            {
+                                linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, watchToken);
+                            }
+                            catch (ObjectDisposedException)
+                            {
+                                // Concurrent ClearInterrupt() or Dispose() replaced the watcher CTS; re-check loop state.
+                                linkedCts = null;
+                                continue;
+                            }
                         }
                         pollToken = linkedCts.Token;
                     }
@@ -570,9 +579,9 @@ public sealed class FrameWatcher : IDisposable
                 {
                     frame = await readFrame(pollToken).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) when (watcher?.ShouldAbort == true)
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
-                    // Handled immediately below.
+                    // Watcher interrupt fired (possibly cleared concurrently); handled below.
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -640,7 +649,7 @@ public sealed class FrameWatcher : IDisposable
                     {
                         await Task.Delay(step, pollToken).ConfigureAwait(false);
                     }
-                    catch (OperationCanceledException) when (watcher?.ShouldAbort == true)
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                     {
                         if (TryGetInterrupt(watcher, out interruptKind, out interruptReason))
                         {
@@ -665,6 +674,7 @@ public sealed class FrameWatcher : IDisposable
     public void Dispose()
     {
         CancellationTokenSource? runCts;
+        Task? loopTask;
         CancellationTokenSource interruptCts;
         lock (_lock)
         {
@@ -674,6 +684,7 @@ public sealed class FrameWatcher : IDisposable
             }
             _disposed = true;
             runCts = _runCts;
+            loopTask = _loopTask;
             _runCts = null;
             _loopTask = null;
             interruptCts = _interruptCts;
@@ -688,7 +699,20 @@ public sealed class FrameWatcher : IDisposable
             catch (ObjectDisposedException)
             {
             }
-            runCts.Dispose();
+
+            if (loopTask is null || loopTask.IsCompleted)
+            {
+                runCts.Dispose();
+            }
+            else
+            {
+                _ = loopTask.ContinueWith(
+                    static (_, state) => ((CancellationTokenSource)state!).Dispose(),
+                    runCts,
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
         }
         interruptCts.Dispose();
     }

@@ -105,10 +105,17 @@ public static class ProfileConfigEditor
         var warnSnow = true;
 
         var section = string.Empty;
+        string? multilineQuote = null;
         var lines = SplitLines(content, out _, out _);
 
         foreach (var raw in lines)
         {
+            if (multilineQuote is not null)
+            {
+                UpdateMultilineState(raw, ref multilineQuote);
+                continue;
+            }
+
             if (TryParseSectionHeader(raw, out var nextSection))
             {
                 section = nextSection;
@@ -116,7 +123,12 @@ public static class ProfileConfigEditor
             }
 
             if (!TryParseKeyValueLine(raw, out var key, out var valueToken, out _, out _))
+            {
+                UpdateMultilineState(raw, ref multilineQuote);
                 continue;
+            }
+
+            UpdateMultilineState(valueToken, ref multilineQuote);
 
             var value = valueToken.Trim();
             switch (section)
@@ -184,16 +196,29 @@ public static class ProfileConfigEditor
 
         // Pass 1: update existing keys strictly in-place, keeping indentation, spacing, and inline comments.
         var currentSection = string.Empty;
+        string? multilineQuote = null;
         for (var i = 0; i < lines.Count; i++)
         {
             var raw = lines[i];
+            if (multilineQuote is not null)
+            {
+                UpdateMultilineState(raw, ref multilineQuote);
+                continue;
+            }
+
             if (TryParseSectionHeader(raw, out var nextSection))
             {
                 currentSection = nextSection;
                 continue;
             }
 
-            if (!TryParseKeyValueLine(raw, out var key, out _, out var valueStart, out var valueEnd))
+            if (!TryParseKeyValueLine(raw, out var key, out var valueToken, out var valueStart, out var valueEnd))
+            {
+                UpdateMultilineState(raw, ref multilineQuote);
+                continue;
+            }
+
+            if (UpdateMultilineState(valueToken, ref multilineQuote))
                 continue;
 
             var id = (currentSection, key);
@@ -276,8 +301,6 @@ public static class ProfileConfigEditor
             var original = File.ReadAllText(path, Encoding.UTF8);
             var updated = ApplyEdits(original, values);
 
-            File.Copy(path, backupPath, overwrite: true);
-
             using (var fs = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             using (var sw = new StreamWriter(fs, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
             {
@@ -286,6 +309,8 @@ public static class ProfileConfigEditor
                 fs.Flush(flushToDisk: true);
             }
 
+            // Create/refresh backup only after the replacement temp file is fully flushed on disk.
+            File.Copy(path, backupPath, overwrite: true);
             File.Move(tempPath, path, overwrite: true);
             return new ProfileConfigSaveResult(true, "Saved (.bak created)", backupPath);
         }
@@ -348,10 +373,22 @@ public static class ProfileConfigEditor
     {
         var ranges = new List<(string Name, int HeaderIdx, int EndIdx)>();
         var headers = new List<(string Name, int Idx)>();
+        string? multilineQuote = null;
         for (var i = 0; i < lines.Count; i++)
         {
+            if (multilineQuote is not null)
+            {
+                UpdateMultilineState(lines[i], ref multilineQuote);
+                continue;
+            }
+
             if (TryParseSectionHeader(lines[i], out var name))
+            {
                 headers.Add((name, i));
+                continue;
+            }
+
+            UpdateMultilineState(lines[i], ref multilineQuote);
         }
 
         for (var i = 0; i < headers.Count; i++)
@@ -361,6 +398,72 @@ public static class ProfileConfigEditor
         }
 
         return ranges;
+    }
+
+    private static bool UpdateMultilineState(string line, ref string? activeDelimiter)
+    {
+        var started = false;
+        var inDouble = false;
+        var inSingle = false;
+
+        for (var i = 0; i < line.Length; i++)
+        {
+            if (activeDelimiter is not null)
+            {
+                if (activeDelimiter == "\"\"\"" && line[i] == '\\' && i + 1 < line.Length)
+                {
+                    i++;
+                    continue;
+                }
+
+                if (line.AsSpan(i).StartsWith(activeDelimiter, StringComparison.Ordinal))
+                {
+                    i += 2;
+                    activeDelimiter = null;
+                }
+                continue;
+            }
+
+            var c = line[i];
+            if (inDouble)
+            {
+                if (c == '\\' && i + 1 < line.Length)
+                    i++;
+                else if (c == '"')
+                    inDouble = false;
+            }
+            else if (inSingle)
+            {
+                if (c == '\'')
+                    inSingle = false;
+            }
+            else if (c == '#')
+            {
+                break;
+            }
+            else if (c == '"' && line.AsSpan(i).StartsWith("\"\"\"", StringComparison.Ordinal))
+            {
+                activeDelimiter = "\"\"\"";
+                started = true;
+                i += 2;
+            }
+            else if (c == '\'' && line.AsSpan(i).StartsWith("'''", StringComparison.Ordinal))
+            {
+                activeDelimiter = "'''";
+                started = true;
+                i += 2;
+            }
+            else if (c == '"')
+            {
+                inDouble = true;
+            }
+            else if (c == '\'')
+            {
+                inSingle = true;
+            }
+        }
+
+        return started;
     }
 
     private static bool TryParseSectionHeader(string raw, out string sectionName)

@@ -188,9 +188,11 @@ public static class LiveTelemetryService
         return $"{fallbackCategory} #{dataId}";
     }
     private static readonly SemaphoreSlim AdbCaptureGate = new(2, 2);
+    private static readonly SemaphoreSlim LdPollGate = new(1, 1);
     private static IReadOnlyList<EmulatorInstance> _cachedInstances = [];
     private static long _lastLdPollTicks;
     private static readonly long LdPollIntervalTicks = Stopwatch.Frequency * 6;
+    private const long MaxUnixSeconds = 253_402_300_799L;
 
     private static readonly HashSet<string> ExactHeroNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -295,22 +297,28 @@ public static class LiveTelemetryService
         if (queryLdPlayer)
         {
             var nowTicks = Stopwatch.GetTimestamp();
-            var shouldPollLd = _lastLdPollTicks == 0 || (nowTicks - _lastLdPollTicks) >= LdPollIntervalTicks;
+            var lastPollTicks = Interlocked.Read(ref _lastLdPollTicks);
+            var shouldPollLd = lastPollTicks == 0 || (nowTicks - lastPollTicks) >= LdPollIntervalTicks;
             consolePath = LdPlayerManager.FindDefaultConsolePath();
-            if (shouldPollLd && !string.IsNullOrWhiteSpace(consolePath))
+            if (shouldPollLd && !string.IsNullOrWhiteSpace(consolePath) && await LdPollGate.WaitAsync(0, ct).ConfigureAwait(false))
             {
                 try
                 {
                     var mgr = new LdPlayerManager(consolePath);
-                    _cachedInstances = await mgr.ListInstancesAsync(ct).ConfigureAwait(false);
-                    _lastLdPollTicks = nowTicks;
+                    var polled = await mgr.ListInstancesAsync(ct).ConfigureAwait(false);
+                    Volatile.Write(ref _cachedInstances, polled);
+                    Interlocked.Exchange(ref _lastLdPollTicks, Stopwatch.GetTimestamp());
                 }
                 catch
                 {
                     // Keep last known VM list on transient timeouts.
                 }
+                finally
+                {
+                    LdPollGate.Release();
+                }
             }
-            instances = _cachedInstances;
+            instances = Volatile.Read(ref _cachedInstances);
         }
         else
         {
@@ -394,7 +402,7 @@ public static class LiveTelemetryService
                 (topHwnd, bindHwnd) = NativeWindowCapture.ResolveEmulatorHandles(
                     emu.Pid, emu.VmPid, emu.Title, emu.TopHwnd, emu.BindHwnd);
                 if (emu.TopHwnd != 0 && topHwnd == 0)
-                    _lastLdPollTicks = 0; // Stale list2 handle; refresh ldconsole on the next poll.
+                    Interlocked.Exchange(ref _lastLdPollTicks, 0); // Stale list2 handle; refresh ldconsole on the next poll.
             }
 
             accountSnapshots.Add(new AccountLiveSnapshot(
@@ -490,7 +498,7 @@ public static class LiveTelemetryService
                     AccountName: acc.AccountName,
                     FarmNumber: acc.FarmNumber,
                     Title: $"{acc.AccountName}: Negative loot OCR read on latest raid",
-                    Detail: $"G={latestNeg.GoldGained:+#,##0;-#,##0;0} E={latestNeg.ElixirGained:+#,##0;-#,##0;0} D={latestNeg.DarkGained:+#,##0;-#,##0;0} (popup/chest likely hid storage bar).",
+                    Detail: string.Create(CultureInfo.InvariantCulture, $"G={latestNeg.GoldGained:+#,##0;-#,##0;0} E={latestNeg.ElixirGained:+#,##0;-#,##0;0} D={latestNeg.DarkGained:+#,##0;-#,##0;0} (popup/chest likely hid storage bar)."),
                     ActionHint: "Check popup/event chest dismissal before _settle_attack."));
             }
 
@@ -501,7 +509,7 @@ public static class LiveTelemetryService
                     AccountName: acc.AccountName,
                     FarmNumber: acc.FarmNumber,
                     Title: $"{acc.AccountName}: {acc.ZeroStarLast10}/10 recent raids scored 0★",
-                    Detail: $"Avg damage last 20 raids: {acc.AvgDamageLast20:0}%. Likely early surrender (full storage) or weak deploy.",
+                    Detail: string.Create(CultureInfo.InvariantCulture, $"Avg damage last 20 raids: {acc.AvgDamageLast20:0}%. Likely early surrender (full storage) or weak deploy."),
                     ActionHint: "Disable end_when_full or inspect troop deployment logs."));
             }
 
@@ -625,8 +633,17 @@ public static class LiveTelemetryService
             var copyTask = proc.StandardOutput.BaseStream.CopyToAsync(ms, timeoutCts.Token);
             var errTask = proc.StandardError.ReadToEndAsync(timeoutCts.Token);
 
-            await Task.WhenAll(copyTask, errTask).ConfigureAwait(false);
-            await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+            try
+            {
+                await Task.WhenAll(copyTask, errTask).ConfigureAwait(false);
+                await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+            }
+            catch
+            {
+                TryKillProcessTree(proc);
+                await ObserveTasksAsync(copyTask, errTask).ConfigureAwait(false);
+                return null;
+            }
 
             if (proc.ExitCode != 0 || ms.Length < 64)
                 return null;
@@ -672,7 +689,18 @@ public static class LiveTelemetryService
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
-            await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+            var outTask = proc.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+            var errTask = proc.StandardError.ReadToEndAsync(timeoutCts.Token);
+            try
+            {
+                await Task.WhenAll(outTask, errTask, proc.WaitForExitAsync(timeoutCts.Token)).ConfigureAwait(false);
+            }
+            catch
+            {
+                TryKillProcessTree(proc);
+                await ObserveTasksAsync(outTask, errTask).ConfigureAwait(false);
+                return false;
+            }
             return proc.ExitCode == 0;
         }
         catch
@@ -713,12 +741,48 @@ public static class LiveTelemetryService
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
-            await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+            var outTask = proc.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+            var errTask = proc.StandardError.ReadToEndAsync(timeoutCts.Token);
+            try
+            {
+                await Task.WhenAll(outTask, errTask, proc.WaitForExitAsync(timeoutCts.Token)).ConfigureAwait(false);
+            }
+            catch
+            {
+                TryKillProcessTree(proc);
+                await ObserveTasksAsync(outTask, errTask).ConfigureAwait(false);
+                return false;
+            }
             return proc.ExitCode == 0;
         }
         catch
         {
             return false;
+        }
+    }
+
+    private static void TryKillProcessTree(Process proc)
+    {
+        try
+        {
+            if (!proc.HasExited)
+                proc.Kill(entireProcessTree: true);
+        }
+        catch
+        {
+            // Process may already have exited.
+        }
+    }
+
+    private static async Task ObserveTasksAsync(params Task[] tasks)
+    {
+        try
+        {
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Expected after killing a timed-out or cancelled child process.
         }
     }
 
@@ -783,8 +847,13 @@ public static class LiveTelemetryService
 
     private static List<CsvBattleEntry> ReadAttacksCsv(string csvPath, int farmNumber, string fallbackAccount)
     {
-        if (string.IsNullOrWhiteSpace(csvPath) || !File.Exists(csvPath))
+        if (string.IsNullOrWhiteSpace(csvPath))
             return [];
+        if (!File.Exists(csvPath))
+        {
+            CsvCache.TryRemove(csvPath, out _);
+            return [];
+        }
 
         try
         {
@@ -823,7 +892,9 @@ public static class LiveTelemetryService
                 long gainedDark = ParseLong(parts[9]);
                 int searches = (int)Math.Clamp(ParseLong(parts[10]), 0, 9999);
                 int stars = (int)Math.Clamp(ParseLong(parts[11]), 0, 3);
-                double damage = double.TryParse(parts[12], NumberStyles.Float, CultureInfo.InvariantCulture, out var dmg) ? dmg : 0.0;
+                double damage = double.TryParse(parts[12], NumberStyles.Float, CultureInfo.InvariantCulture, out var dmg) && double.IsFinite(dmg)
+                    ? dmg
+                    : 0.0;
                 var rawAcc = parts.Length > 13 ? parts[13].Trim() : string.Empty;
                 var account = string.IsNullOrWhiteSpace(rawAcc)
                     ? fallbackAccount
@@ -871,7 +942,10 @@ public static class LiveTelemetryService
         foreach (var path in candidates)
         {
             if (!File.Exists(path))
+            {
+                VillageCache.TryRemove(path, out _);
                 continue;
+            }
 
             try
             {
@@ -888,7 +962,11 @@ public static class LiveTelemetryService
                     continue;
 
                 var tag = exp.TryGetProperty("tag", out var tagEl) ? tagEl.GetString() ?? string.Empty : string.Empty;
-                var exportTs = exp.TryGetProperty("timestamp", out var tsEl) && tsEl.TryGetInt64(out var parsedTs) && parsedTs > 0
+                var exportTs = exp.TryGetProperty("timestamp", out var tsEl) &&
+                               tsEl.ValueKind == JsonValueKind.Number &&
+                               tsEl.TryGetInt64(out var parsedTs) &&
+                               parsedTs > 0 &&
+                               parsedTs <= MaxUnixSeconds
                     ? DateTimeOffset.FromUnixTimeSeconds(parsedTs)
                     : fi.LastWriteTimeUtc;
                 var th = 0;
@@ -902,9 +980,9 @@ public static class LiveTelemetryService
                         return;
                     foreach (var item in arr.EnumerateArray())
                     {
-                        var id = item.TryGetProperty("data", out var idEl) && idEl.TryGetInt32(out var pid) ? pid : 0;
-                        var lvl = item.TryGetProperty("lvl", out var lEl) && lEl.TryGetInt32(out var pl) ? pl : 0;
-                        var timer = item.TryGetProperty("timer", out var tEl) && tEl.TryGetInt32(out var pt) ? pt : 0;
+                        var id = item.TryGetProperty("data", out var idEl) && idEl.ValueKind == JsonValueKind.Number && idEl.TryGetInt32(out var pid) ? pid : 0;
+                        var lvl = item.TryGetProperty("lvl", out var lEl) && lEl.ValueKind == JsonValueKind.Number && lEl.TryGetInt32(out var pl) ? pl : 0;
+                        var timer = item.TryGetProperty("timer", out var tEl) && tEl.ValueKind == JsonValueKind.Number && tEl.TryGetInt32(out var pt) ? pt : 0;
                         var isExtra = item.TryGetProperty("extra", out var exEl) && exEl.ValueKind == JsonValueKind.True;
 
                         if (jsonKey == "buildings" && id == 1000001)
@@ -917,6 +995,8 @@ public static class LiveTelemetryService
                         {
                             if (countsAsBuilderTimer)
                                 activeTimers++;
+                            var maxAddSeconds = (DateTimeOffset.MaxValue - exportTs).TotalSeconds;
+                            var safeEndUtc = timer <= maxAddSeconds ? exportTs.AddSeconds(timer) : DateTimeOffset.MaxValue;
                             upgrades.Add(new ActiveUpgradeInfo(
                                 DataId: id,
                                 Name: ResolveEntityName(id, category),
@@ -925,7 +1005,7 @@ public static class LiveTelemetryService
                                 TargetLevel: lvl + 1,
                                 TimerSeconds: timer,
                                 ExportUtc: exportTs,
-                                EndUtc: exportTs.AddSeconds(timer),
+                                EndUtc: safeEndUtc,
                                 IsHelperCooldown: false,
                                 IsGoblinExtra: isExtra));
                         }
@@ -946,11 +1026,13 @@ public static class LiveTelemetryService
                 {
                     foreach (var h in hArr.EnumerateArray())
                     {
-                        var id = h.TryGetProperty("data", out var idEl) && idEl.TryGetInt32(out var pid) ? pid : 0;
-                        var lvl = h.TryGetProperty("lvl", out var lEl) && lEl.TryGetInt32(out var pl) ? pl : 0;
-                        var cd = h.TryGetProperty("helper_cooldown", out var cdEl) && cdEl.TryGetInt32(out var pcd) ? pcd : 0;
+                        var id = h.TryGetProperty("data", out var idEl) && idEl.ValueKind == JsonValueKind.Number && idEl.TryGetInt32(out var pid) ? pid : 0;
+                        var lvl = h.TryGetProperty("lvl", out var lEl) && lEl.ValueKind == JsonValueKind.Number && lEl.TryGetInt32(out var pl) ? pl : 0;
+                        var cd = h.TryGetProperty("helper_cooldown", out var cdEl) && cdEl.ValueKind == JsonValueKind.Number && cdEl.TryGetInt32(out var pcd) ? pcd : 0;
                         if (cd > 0)
                         {
+                            var maxCdSeconds = (DateTimeOffset.MaxValue - exportTs).TotalSeconds;
+                            var safeCdEndUtc = cd <= maxCdSeconds ? exportTs.AddSeconds(cd) : DateTimeOffset.MaxValue;
                             upgrades.Add(new ActiveUpgradeInfo(
                                 DataId: id,
                                 Name: ResolveEntityName(id, "Helper"),
@@ -959,7 +1041,7 @@ public static class LiveTelemetryService
                                 TargetLevel: lvl,
                                 TimerSeconds: cd,
                                 ExportUtc: exportTs,
-                                EndUtc: exportTs.AddSeconds(cd),
+                                EndUtc: safeCdEndUtc,
                                 IsHelperCooldown: true));
                         }
                     }
@@ -992,7 +1074,10 @@ public static class LiveTelemetryService
         foreach (var path in candidates)
         {
             if (!File.Exists(path))
+            {
+                UpgradableCache.TryRemove(path, out _);
                 continue;
+            }
 
             try
             {
@@ -1008,14 +1093,14 @@ public static class LiveTelemetryService
                 if (!doc.RootElement.TryGetProperty("buildings", out var b))
                     continue;
 
-                var th = b.TryGetProperty("town_hall", out var thEl) ? thEl.GetInt32() : 0;
-                var onDate = b.TryGetProperty("on", out var onEl) ? onEl.GetString() ?? string.Empty : string.Empty;
+                var th = b.TryGetProperty("town_hall", out var thEl) && thEl.ValueKind == JsonValueKind.Number && thEl.TryGetInt32(out var parsedTh) ? parsedTh : 0;
+                var onDate = b.TryGetProperty("on", out var onEl) && onEl.ValueKind == JsonValueKind.String ? onEl.GetString() ?? string.Empty : string.Empty;
                 var names = new List<string>();
                 if (b.TryGetProperty("names", out var arr) && arr.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var n in arr.EnumerateArray())
                     {
-                        var val = n.GetString();
+                        var val = n.ValueKind == JsonValueKind.String ? n.GetString() : null;
                         if (!string.IsNullOrWhiteSpace(val))
                             names.Add(val);
                     }
@@ -1046,7 +1131,10 @@ public static class LiveTelemetryService
         foreach (var path in candidates)
         {
             if (!File.Exists(path))
+            {
+                ConfigCache.TryRemove(path, out _);
                 continue;
+            }
 
             try
             {

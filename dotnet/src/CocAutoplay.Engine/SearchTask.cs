@@ -26,7 +26,7 @@ public readonly record struct LootOffer(int Gold, int Elixir, int Dark)
     /// <summary>
     /// Combined loot score where 1 Dark Elixir counts as 100 Gold/Elixir (matching <c>farmbot/tasks/search.py</c>).
     /// </summary>
-    public long TotalValue => Gold + Elixir + (Dark * (long)DarkWorth);
+    public long TotalValue => (long)Gold + Elixir + ((long)Dark * DarkWorth);
 }
 
 /// <summary>

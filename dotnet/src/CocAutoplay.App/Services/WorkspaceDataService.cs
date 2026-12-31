@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using CocAutoplay.Adb;
 using CocAutoplay.App.ViewModels;
 using CocAutoplay.Core;
@@ -651,9 +652,9 @@ public sealed class WorkspaceDataService : IDisposable, IAsyncDisposable
                                 Gold = gold,
                                 Elixir = elixir,
                                 Dark = dark,
-                                StarsDisplay = stars.HasValue ? $"{stars.Value}★" : "—",
-                                DamageDisplay = dmg.HasValue ? $"{dmg.Value:0}%" : "—",
-                                DurationDisplay = dur.HasValue ? $"{dur.Value:0}s" : "—",
+                                StarsDisplay = stars.HasValue ? $"{stars.Value.ToString(CultureInfo.InvariantCulture)}★" : "—",
+                                DamageDisplay = dmg.HasValue ? $"{dmg.Value.ToString("0", CultureInfo.InvariantCulture)}%" : "—",
+                                DurationDisplay = dur.HasValue ? $"{dur.Value.ToString("0", CultureInfo.InvariantCulture)}s" : "—",
                                 Result = resultText,
                                 Notes = notes
                             }));
@@ -750,7 +751,7 @@ public sealed class WorkspaceDataService : IDisposable, IAsyncDisposable
         {
             var instDirs = Directory.GetDirectories(instancesDir)
                 .Select(d => new { Path = d, Name = Path.GetFileName(d) })
-                .OrderBy(x => int.TryParse(x.Name, out var n) ? n : int.MaxValue)
+                .OrderBy(x => int.TryParse(x.Name, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : int.MaxValue)
                 .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase);
 
             foreach (var dir in instDirs)
@@ -979,7 +980,7 @@ public sealed class WorkspaceDataService : IDisposable, IAsyncDisposable
                 return "--";
             return DateTimeOffset.FromUnixTimeMilliseconds((long)Math.Round(ts * 1000.0))
                 .ToLocalTime()
-                .ToString("MM-dd HH:mm:ss");
+                .ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
         }
         catch
         {
@@ -995,7 +996,7 @@ public sealed class WorkspaceDataService : IDisposable, IAsyncDisposable
                 return "--:--:--";
             return DateTimeOffset.FromUnixTimeMilliseconds((long)Math.Round(ts * 1000.0))
                 .ToLocalTime()
-                .ToString("HH:mm:ss");
+                .ToString("HH:mm:ss", CultureInfo.InvariantCulture);
         }
         catch
         {

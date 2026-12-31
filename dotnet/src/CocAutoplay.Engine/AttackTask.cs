@@ -1,3 +1,4 @@
+using System.Globalization;
 using CocAutoplay.Core;
 using CocAutoplay.Vision;
 
@@ -367,8 +368,8 @@ public static class AttackTask
         var farmName = !string.IsNullOrEmpty(farm) ? farm : (record.Farm.Length > 0 ? record.Farm : session.FarmName);
         var accountName = !string.IsNullOrEmpty(account) ? account : (record.Account.Length > 0 ? record.Account : session.AccountName);
         var ts = record.Ts > 0.0 ? record.Ts : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
-        var summary = $"G={record.Gold:N0} E={record.Elixir:N0} D={record.Dark:N0}"
-            + (record.Stars.HasValue ? $" stars={record.Stars.Value}" : string.Empty)
+        var summary = string.Create(CultureInfo.InvariantCulture, $"G={record.Gold:N0} E={record.Elixir:N0} D={record.Dark:N0}")
+            + (record.Stars.HasValue ? string.Create(CultureInfo.InvariantCulture, $" stars={record.Stars.Value}") : string.Empty)
             + (record.Result.Length > 0 ? $" ({record.Result})" : string.Empty);
 
         long battleId = 0L;
