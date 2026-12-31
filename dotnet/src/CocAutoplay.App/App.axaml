@@ -102,6 +102,44 @@
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
+    <!-- Live Video Fullscreen Icon Overlay Button -->
+    <Style Selector="Button.fs-btn">
+      <Setter Property="Width" Value="26" />
+      <Setter Property="Height" Value="26" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="#CC0E0D0B" />
+      <Setter Property="Foreground" Value="#D4C9BC" />
+      <Setter Property="BorderBrush" Value="#3D362D" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.fs-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#EE1D1A16" />
+      <Setter Property="BorderBrush" Value="#E0AC3A" />
+      <Setter Property="Foreground" Value="#E0AC3A" />
+    </Style>
+
+    <!-- Floating Fullscreen HUD Toggle Button -->
+    <Style Selector="Button.fs-pill-btn">
+      <Setter Property="Background" Value="#1D1A16" />
+      <Setter Property="Foreground" Value="#EDE8E0" />
+      <Setter Property="BorderBrush" Value="#3D362D" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Padding" Value="9,4" />
+      <Setter Property="FontSize" Value="10.5" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.fs-pill-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#2A251F" />
+      <Setter Property="BorderBrush" Value="#E0AC3A" />
+      <Setter Property="Foreground" Value="#E0AC3A" />
+    </Style>
+
     <!-- Sidebar Rail Navigation Button -->
     <Style Selector="Button.rail-nav">
       <Setter Property="Background" Value="Transparent" />

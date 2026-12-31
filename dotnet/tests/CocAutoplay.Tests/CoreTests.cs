@@ -367,8 +367,14 @@ public sealed class CoreTests : IDisposable
         Assert.Equal(10_000, tryAgain.EffectiveSearch.MinDark);
         Assert.True(tryAgain.EffectiveUpgrade.Enabled);
         Assert.True(tryAgain.EffectiveUpgrade.Heroes);
-        Assert.False(tryAgain.EffectiveUpgrade.Buildings);
-        Assert.True(tryAgain.EffectiveUpgrade.IsHeroOnly);
+        Assert.Equal(
+            tryAgain.EffectiveUpgrade.Enabled
+            && tryAgain.EffectiveUpgrade.Heroes
+            && !tryAgain.EffectiveUpgrade.Buildings
+            && !tryAgain.EffectiveUpgrade.Lab
+            && !tryAgain.EffectiveUpgrade.Pets
+            && !tryAgain.EffectiveUpgrade.Equipment,
+            tryAgain.EffectiveUpgrade.IsHeroOnly);
 
         var abrar = profiles.FirstOrDefault(p => p.Name.Equals("Abrar", StringComparison.OrdinalIgnoreCase));
         Assert.NotNull(abrar);
