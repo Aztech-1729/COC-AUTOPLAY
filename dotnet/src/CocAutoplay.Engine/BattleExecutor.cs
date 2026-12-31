@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using CocAutoplay.Core;
 using CocAutoplay.Vision;
 using OpenCvSharp;
@@ -463,7 +464,7 @@ public static class BattleExecutor
 
         session.RecordEvent(
             kind: "battle_start",
-            message: $"Battle started corner={plan.EntryCorner} fullNoSurrender={fullNoSurrender} G={initialOffer.Gold:N0} E={initialOffer.Elixir:N0} D={initialOffer.Dark:N0}",
+            message: string.Create(CultureInfo.InvariantCulture, $"Battle started corner={plan.EntryCorner} fullNoSurrender={fullNoSurrender} G={initialOffer.Gold:N0} E={initialOffer.Elixir:N0} D={initialOffer.Dark:N0}"),
             screen: "battle",
             meta: new Dictionary<string, object?>
             {
@@ -873,40 +874,52 @@ public static class BattleExecutor
             return Task.FromResult(new BattlePollState(false, lastRemaining));
         }
 
-        using var mat = Cv2.ImDecode(frame, ImreadModes.Color);
-        if (mat.Empty())
+        Mat mat;
+        try
+        {
+            mat = Cv2.ImDecode(frame, ImreadModes.Color);
+        }
+        catch (OpenCvSharpException)
         {
             return Task.FromResult(new BattlePollState(false, lastRemaining));
         }
 
-        if (templates is not null)
+        using (mat)
         {
-            var safety = PopupSafetyGuard.EvaluateScreen(templates, mat, allowGenericOkay: false);
-            if (safety.Handled)
+            if (mat.Empty())
             {
                 return Task.FromResult(new BattlePollState(false, lastRemaining));
             }
+
+            if (templates is not null)
+            {
+                var safety = PopupSafetyGuard.EvaluateScreen(templates, mat, allowGenericOkay: false);
+                if (safety.Handled)
+                {
+                    return Task.FromResult(new BattlePollState(false, lastRemaining));
+                }
+            }
+
+            bool ended = FindBestButton(templates, mat, ReturnHomeEndTemplates, threshold: 0.80) is not null;
+            var remaining = lastRemaining;
+
+            if (!ended && lootGlyphs is { Count: > 0 })
+            {
+                var goldRoi = ScaleLootRoi(GoldLootRoi, mat.Cols, mat.Rows);
+                var elixirRoi = ScaleLootRoi(ElixirLootRoi, mat.Cols, mat.Rows);
+                var darkRoi = ScaleLootRoi(DarkLootRoi, mat.Cols, mat.Rows);
+
+                var gold = TryReadLootRoi(mat, goldRoi, lootGlyphs);
+                var elixir = TryReadLootRoi(mat, elixirRoi, lootGlyphs);
+                var dark = TryReadLootRoi(mat, darkRoi, lootGlyphs);
+                remaining = new LootOffer(
+                    Gold: gold.HasValue ? (int)Math.Clamp(gold.Value, 0, int.MaxValue) : lastRemaining.Gold,
+                    Elixir: elixir.HasValue ? (int)Math.Clamp(elixir.Value, 0, int.MaxValue) : lastRemaining.Elixir,
+                    Dark: dark.HasValue ? (int)Math.Clamp(dark.Value, 0, int.MaxValue) : lastRemaining.Dark);
+            }
+
+            return Task.FromResult(new BattlePollState(ended, remaining));
         }
-
-        bool ended = FindBestButton(templates, mat, ReturnHomeEndTemplates, threshold: 0.80) is not null;
-        var remaining = lastRemaining;
-
-        if (!ended && lootGlyphs is { Count: > 0 })
-        {
-            var goldRoi = ScaleLootRoi(GoldLootRoi, mat.Cols, mat.Rows);
-            var elixirRoi = ScaleLootRoi(ElixirLootRoi, mat.Cols, mat.Rows);
-            var darkRoi = ScaleLootRoi(DarkLootRoi, mat.Cols, mat.Rows);
-
-            var gold = TryReadLootRoi(mat, goldRoi, lootGlyphs);
-            var elixir = TryReadLootRoi(mat, elixirRoi, lootGlyphs);
-            var dark = TryReadLootRoi(mat, darkRoi, lootGlyphs);
-            remaining = new LootOffer(
-                Gold: gold.HasValue ? (int)Math.Clamp(gold.Value, 0, int.MaxValue) : lastRemaining.Gold,
-                Elixir: elixir.HasValue ? (int)Math.Clamp(elixir.Value, 0, int.MaxValue) : lastRemaining.Elixir,
-                Dark: dark.HasValue ? (int)Math.Clamp(dark.Value, 0, int.MaxValue) : lastRemaining.Dark);
-        }
-
-        return Task.FromResult(new BattlePollState(ended, remaining));
     }
 
     private static long? TryReadLootRoi(Mat screen, Rect requestedRoi, IReadOnlyList<GlyphTemplate> glyphs)
@@ -963,13 +976,29 @@ public static class BattleExecutor
             using var confirmMat = Cv2.ImDecode(confirmFrame, ImreadModes.Color);
             if (!confirmMat.Empty())
             {
-                // Defense in depth: never tap Okay/Confirm if Confirm Exit or Buy Deal? intercepted the screen.
+                // Defense in depth: never tap Okay/Confirm if Confirm Exit, Buy Deal?, or a gem-cost modal intercepted the screen.
                 var safety = PopupSafetyGuard.EvaluateScreen(templates, confirmMat, allowGenericOkay: false);
                 if (safety.Handled)
                 {
                     if (safety.ShouldTap)
                     {
                         await tap(safety.X, safety.Y, ct).ConfigureAwait(false);
+                    }
+                    return false;
+                }
+
+                // Fail closed for zero-gem policy whenever confirming surrender via Okay/Confirm.
+                if (ResolveExistingTemplates(templates, [PopupSafetyGuard.GemIconTemplate]).Count == 0)
+                {
+                    return false;
+                }
+
+                if (FindBestButton(templates, confirmMat, [PopupSafetyGuard.GemIconTemplate], threshold: PopupSafetyGuard.DefaultThreshold) is not null)
+                {
+                    var closeBtn = FindBestButton(templates, confirmMat, [PopupSafetyGuard.CloseTemplate], threshold: PopupSafetyGuard.DefaultCloseThreshold);
+                    if (closeBtn is not null)
+                    {
+                        await tap(closeBtn.Value.X, closeBtn.Value.Y, ct).ConfigureAwait(false);
                     }
                     return false;
                 }
@@ -1000,6 +1029,7 @@ public static class BattleExecutor
             double startSeconds = clock();
             const int maxAttempts = 8;
             double waitedSeconds = 0.0;
+            bool lastFrameHadSafetyModal = false;
 
             for (int attempt = 0; attempt < maxAttempts; attempt++)
             {
@@ -1019,6 +1049,7 @@ public static class BattleExecutor
                 var safety = PopupSafetyGuard.EvaluateScreen(templates, screen, allowGenericOkay: false);
                 if (safety.Handled)
                 {
+                    lastFrameHadSafetyModal = true;
                     if (safety.ShouldTap)
                     {
                         await tap(safety.X, safety.Y, ct).ConfigureAwait(false);
@@ -1030,6 +1061,7 @@ public static class BattleExecutor
                 }
                 else
                 {
+                    lastFrameHadSafetyModal = false;
                     var btn = FindBestButton(templates, screen, ReturnHomeTemplates, threshold: 0.80);
                     if (btn is not null)
                     {
@@ -1046,6 +1078,11 @@ public static class BattleExecutor
 
                 await delay(ReturnHomePollInterval, ct).ConfigureAwait(false);
                 waitedSeconds += ReturnHomePollInterval.TotalSeconds;
+            }
+
+            if (lastFrameHadSafetyModal)
+            {
+                return false;
             }
         }
 

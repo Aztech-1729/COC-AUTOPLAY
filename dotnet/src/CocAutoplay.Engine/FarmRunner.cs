@@ -315,6 +315,8 @@ public sealed class FarmRunner : IAsyncDisposable
         CancellationTokenSource? cts = null;
         Task? loopTask = null;
 
+        var emittedStopping = false;
+
         lock (_lock)
         {
             if (!_farms.TryGetValue(key, out entry))
@@ -329,12 +331,16 @@ public sealed class FarmRunner : IAsyncDisposable
                 entry.LastUpdateUtc = DateTimeOffset.UtcNow;
                 gateToOpen = entry.PauseGate;
                 entry.PauseGate = null;
+                emittedStopping = true;
             }
             cts = entry.Cts;
             loopTask = entry.LoopTask;
         }
 
-        EmitStatus(key, "Stopping");
+        if (emittedStopping)
+        {
+            EmitStatus(key, "Stopping");
+        }
         gateToOpen?.TrySetResult(true);
 
         if (cts is not null)

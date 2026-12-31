@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace CocAutoplay.Core;
 
 public sealed record SchedulerAccountState(
@@ -55,55 +57,84 @@ public sealed class CircuitBreakerState
 /// </summary>
 public sealed class AutonomousScheduler
 {
+    private const long MaxCooldownMinutes = 365L * 24L * 60L;
+
+    private readonly Lock _lock = new();
     private readonly Dictionary<int, CircuitBreakerState> _breakers = [];
     private readonly Dictionary<int, DateTimeOffset> _lastFinishedUtc = [];
 
-    public IReadOnlyDictionary<int, CircuitBreakerState> Breakers => _breakers;
+    public IReadOnlyDictionary<int, CircuitBreakerState> Breakers
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _breakers.ToDictionary(
+                    static kv => kv.Key,
+                    static kv => new CircuitBreakerState
+                    {
+                        ConsecutiveFailures = kv.Value.ConsecutiveFailures,
+                        CooldownUntilUtc = kv.Value.CooldownUntilUtc,
+                        LastError = kv.Value.LastError
+                    });
+            }
+        }
+    }
 
     public void RecordWorkerOutcome(int farmNumber, bool succeeded, string? reason, DateTimeOffset nowUtc, SchedulerConfig config)
     {
-        if (!_breakers.TryGetValue(farmNumber, out var state))
+        lock (_lock)
         {
-            state = new CircuitBreakerState();
-            _breakers[farmNumber] = state;
-        }
+            if (!_breakers.TryGetValue(farmNumber, out var state))
+            {
+                state = new CircuitBreakerState();
+                _breakers[farmNumber] = state;
+            }
 
-        _lastFinishedUtc[farmNumber] = nowUtc;
+            _lastFinishedUtc[farmNumber] = nowUtc;
 
-        if (succeeded)
-        {
-            state.ConsecutiveFailures = 0;
-            state.CooldownUntilUtc = null;
-            state.LastError = string.Empty;
-            return;
-        }
+            if (succeeded)
+            {
+                state.ConsecutiveFailures = 0;
+                state.CooldownUntilUtc = null;
+                state.LastError = string.Empty;
+                return;
+            }
 
-        state.ConsecutiveFailures++;
-        state.LastError = reason ?? "Worker exited with error";
-        if (state.ConsecutiveFailures >= Math.Max(1, config.MaxConsecutiveFailures))
-        {
-            var exponent = Math.Clamp(state.ConsecutiveFailures - config.MaxConsecutiveFailures, 0, 3);
-            var minutes = Math.Max(1, config.BaseCooldownMinutes) * (1 << exponent);
-            state.CooldownUntilUtc = nowUtc.AddMinutes(minutes);
+            state.ConsecutiveFailures++;
+            state.LastError = reason ?? "Worker exited with error";
+            if (state.ConsecutiveFailures >= Math.Max(1, config.MaxConsecutiveFailures))
+            {
+                var exponent = Math.Clamp(state.ConsecutiveFailures - config.MaxConsecutiveFailures, 0, 3);
+                var minutes = Math.Min((long)Math.Max(1, config.BaseCooldownMinutes) * (1L << exponent), MaxCooldownMinutes);
+                var maxAddMinutes = (DateTimeOffset.MaxValue - nowUtc).TotalMinutes;
+                state.CooldownUntilUtc = minutes <= maxAddMinutes ? nowUtc.AddMinutes(minutes) : DateTimeOffset.MaxValue;
+            }
         }
     }
 
     public void ResetBreaker(int farmNumber)
     {
-        if (_breakers.TryGetValue(farmNumber, out var state))
+        lock (_lock)
         {
-            state.ConsecutiveFailures = 0;
-            state.CooldownUntilUtc = null;
-            state.LastError = string.Empty;
+            if (_breakers.TryGetValue(farmNumber, out var state))
+            {
+                state.ConsecutiveFailures = 0;
+                state.CooldownUntilUtc = null;
+                state.LastError = string.Empty;
+            }
         }
     }
 
     public bool IsInCooldown(int farmNumber, DateTimeOffset nowUtc, out TimeSpan remaining)
     {
-        if (_breakers.TryGetValue(farmNumber, out var state) && state.CooldownUntilUtc is { } until && nowUtc < until)
+        lock (_lock)
         {
-            remaining = until - nowUtc;
-            return true;
+            if (_breakers.TryGetValue(farmNumber, out var state) && state.CooldownUntilUtc is { } until && nowUtc < until)
+            {
+                remaining = until - nowUtc;
+                return true;
+            }
         }
 
         remaining = TimeSpan.Zero;
@@ -129,16 +160,20 @@ public sealed class AutonomousScheduler
         // 1. Reclaim RAM from idle VMs first when AutoQuitVmAfterRun is on and no worker is using them.
         if (config.AutoQuitVmAfterRun)
         {
-            var idleVm = runningVms.FirstOrDefault(a =>
-                !a.WorkerRunning &&
-                (!_lastFinishedUtc.TryGetValue(a.FarmNumber, out var finished) || (nowUtc - finished).TotalSeconds >= 10));
+            SchedulerAccountState? idleVm;
+            lock (_lock)
+            {
+                idleVm = runningVms.FirstOrDefault(a =>
+                    !a.WorkerRunning &&
+                    (!_lastFinishedUtc.TryGetValue(a.FarmNumber, out var finished) || (nowUtc - finished).TotalSeconds >= 10));
+            }
             if (idleVm is not null && (runningVms.Count > maxVms || !memory.HasHeadroom(config.MinFreeRamMb) || runningWorkers.Count == 0))
             {
                 return new SchedulerDecision(
                     SchedulerActionKind.QuitIdleVm,
                     idleVm.FarmNumber,
                     idleVm.AccountName,
-                    $"Closing idle VM for {idleVm.AccountName} to free RAM ({memory.AvailableGb:0.0} GB free)");
+                    string.Create(CultureInfo.InvariantCulture, $"Closing idle VM for {idleVm.AccountName} to free RAM ({memory.AvailableGb:0.0} GB free)"));
             }
         }
 
@@ -150,7 +185,7 @@ public sealed class AutonomousScheduler
                 SchedulerActionKind.WaitForActiveRun,
                 current.FarmNumber,
                 current.AccountName,
-                $"Running {current.AccountName} ({runningWorkers.Count}/{maxVms} slot)");
+                string.Create(CultureInfo.InvariantCulture, $"Running {current.AccountName} ({runningWorkers.Count}/{maxVms} slot)"));
         }
 
         // 3. Enforce RAM headroom before booting a new emulator.
@@ -160,7 +195,7 @@ public sealed class AutonomousScheduler
                 SchedulerActionKind.WaitForRam,
                 0,
                 string.Empty,
-                $"RAM guard paused: {memory.AvailableGb:0.0} GB free < {config.MinFreeRamMb / 1024.0:0.0} GB required");
+                string.Create(CultureInfo.InvariantCulture, $"RAM guard paused: {memory.AvailableGb:0.0} GB free < {config.MinFreeRamMb / 1024.0:0.0} GB required"));
         }
 
         // 4. Filter out accounts currently in circuit-breaker cooldown or already running.
@@ -203,11 +238,15 @@ public sealed class AutonomousScheduler
         if (ready.Count > 0)
         {
             // Prefer finished-timer accounts, then least-recently-run (true round-robin), then lowest farm index.
-            var next = ready
-                .OrderByDescending(static a => a.HasFinishedTimer)
-                .ThenBy(a => _lastFinishedUtc.TryGetValue(a.FarmNumber, out var ts) ? ts : DateTimeOffset.MinValue)
-                .ThenBy(static a => a.FarmNumber)
-                .First();
+            SchedulerAccountState next;
+            lock (_lock)
+            {
+                next = ready
+                    .OrderByDescending(static a => a.HasFinishedTimer)
+                    .ThenBy(a => _lastFinishedUtc.TryGetValue(a.FarmNumber, out var ts) ? ts : DateTimeOffset.MinValue)
+                    .ThenBy(static a => a.FarmNumber)
+                    .First();
+            }
 
             var why = next.HasFinishedTimer
                 ? $"{next.AccountName} has a finished timer — waking now"

@@ -21,7 +21,24 @@ public sealed class BotWorkerManager : IDisposable
 {
     private const int MaxLogLines = 400;
 
-    private readonly ConcurrentDictionary<int, Process> _workers = new();
+    private sealed class WorkerSlot(Process process)
+    {
+        public Process Process { get; } = process;
+        private int _stopRequested;
+        private int _disposed;
+
+        public bool IsStopRequested => Volatile.Read(ref _stopRequested) != 0;
+        public bool MarkStopRequested() => Interlocked.Exchange(ref _stopRequested, 1) == 0;
+
+        public void DisposeOnce()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                Process.Dispose();
+        }
+    }
+
+    private readonly Dictionary<int, WorkerSlot> _workers = new();
+    private readonly Lock _workersLock = new();
     private readonly ConcurrentDictionary<int, string> _phaseByFarm = new();
     private readonly Queue<LiveConsoleEntry> _consoleRing = new();
     private readonly Lock _logLock = new();
@@ -30,13 +47,27 @@ public sealed class BotWorkerManager : IDisposable
     public event Action<LiveConsoleEntry>? LogLineReceived;
     public event Action<int, string>? FarmPhaseChanged;
 
-    public bool IsFarmWorkerRunning(int farmNumber) =>
-        _workers.TryGetValue(farmNumber, out var p) && SafeIsRunning(p);
+    public bool IsFarmWorkerRunning(int farmNumber)
+    {
+        lock (_workersLock)
+        {
+            return _workers.TryGetValue(farmNumber, out var slot) && SafeIsRunning(slot.Process);
+        }
+    }
 
     public string GetFarmPhase(int farmNumber) =>
         _phaseByFarm.TryGetValue(farmNumber, out var phase) ? phase : "IDLE";
 
-    public int RunningWorkerCount => _workers.Values.Count(SafeIsRunning);
+    public int RunningWorkerCount
+    {
+        get
+        {
+            lock (_workersLock)
+            {
+                return _workers.Values.Count(static s => SafeIsRunning(s.Process));
+            }
+        }
+    }
 
     public IReadOnlyList<LiveConsoleEntry> GetRecentLogs()
     {
@@ -91,13 +122,19 @@ public sealed class BotWorkerManager : IDisposable
 
     public bool StopFarmBot(int farmNumber, string accountName)
     {
-        if (!_workers.TryRemove(farmNumber, out var proc))
-            return false;
+        WorkerSlot? slot;
+        lock (_workersLock)
+        {
+            if (!_workers.TryGetValue(farmNumber, out slot))
+                return false;
+            _workers.Remove(farmNumber);
+        }
 
+        slot.MarkStopRequested();
         try
         {
-            if (!proc.HasExited)
-                proc.Kill(entireProcessTree: true);
+            if (!slot.Process.HasExited)
+                slot.Process.Kill(entireProcessTree: true);
         }
         catch
         {
@@ -105,7 +142,7 @@ public sealed class BotWorkerManager : IDisposable
         }
         finally
         {
-            proc.Dispose();
+            slot.DisposeOnce();
         }
 
         SetPhase(farmNumber, "STOPPED");
@@ -115,20 +152,47 @@ public sealed class BotWorkerManager : IDisposable
 
     public void StopAll()
     {
-        foreach (var farmNum in _workers.Keys.ToList())
-            StopFarmBot(farmNum, $"Farm {farmNum}");
+        List<int> farmNumbers;
+        lock (_workersLock)
+        {
+            farmNumbers = [.. _workers.Keys];
+        }
+
+        foreach (var farmNum in farmNumbers)
+            StopFarmBot(farmNum, $"Farm {farmNum.ToString(CultureInfo.InvariantCulture)}");
     }
 
     private bool LaunchWorker(ProcessStartInfo startInfo, int farmNumber, string accountName, string startMsg)
     {
+        var proc = new Process
+        {
+            StartInfo = startInfo,
+            EnableRaisingEvents = true
+        };
+        var slot = new WorkerSlot(proc);
+
+        lock (_workersLock)
+        {
+            if (_disposed)
+            {
+                slot.DisposeOnce();
+                return false;
+            }
+            if (_workers.TryGetValue(farmNumber, out var existing))
+            {
+                if (SafeIsRunning(existing.Process))
+                {
+                    slot.DisposeOnce();
+                    return false;
+                }
+                _workers.Remove(farmNumber);
+                existing.DisposeOnce();
+            }
+            _workers[farmNumber] = slot;
+        }
+
         try
         {
-            var proc = new Process
-            {
-                StartInfo = startInfo,
-                EnableRaisingEvents = true
-            };
-
             proc.OutputDataReceived += (_, e) =>
             {
                 if (!string.IsNullOrWhiteSpace(e.Data))
@@ -141,22 +205,38 @@ public sealed class BotWorkerManager : IDisposable
             };
             proc.Exited += (_, _) =>
             {
-                _workers.TryRemove(farmNumber, out _);
+                var wasCurrent = false;
+                lock (_workersLock)
+                {
+                    if (_workers.TryGetValue(farmNumber, out var current) && ReferenceEquals(current, slot))
+                    {
+                        _workers.Remove(farmNumber);
+                        wasCurrent = true;
+                    }
+                }
+
                 var code = 0;
-                try { code = proc.ExitCode; } catch { }
-                SetPhase(farmNumber, code == 0 ? "IDLE" : "ERROR");
-                EmitLog(farmNumber, accountName, code == 0 ? "INFO" : "WARN",
-                    $"Worker exited (code {code}).");
-                proc.Dispose();
+                if (!slot.IsStopRequested)
+                {
+                    try { code = proc.ExitCode; } catch { }
+                    if (wasCurrent)
+                    {
+                        SetPhase(farmNumber, code == 0 ? "IDLE" : "ERROR");
+                        EmitLog(farmNumber, accountName, code == 0 ? "INFO" : "WARN",
+                            $"Worker exited (code {code.ToString(CultureInfo.InvariantCulture)}).");
+                    }
+                }
+
+                slot.DisposeOnce();
             };
 
             if (!proc.Start())
             {
-                proc.Dispose();
+                RemoveSlotIfCurrent(farmNumber, slot);
+                slot.DisposeOnce();
                 return false;
             }
 
-            _workers[farmNumber] = proc;
             proc.BeginOutputReadLine();
             proc.BeginErrorReadLine();
             SetPhase(farmNumber, "STARTING");
@@ -165,9 +245,20 @@ public sealed class BotWorkerManager : IDisposable
         }
         catch (Exception ex)
         {
+            RemoveSlotIfCurrent(farmNumber, slot);
+            slot.DisposeOnce();
             SetPhase(farmNumber, "ERROR");
             EmitLog(farmNumber, accountName, "ERROR", $"Launch failed: {ex.Message}");
             return false;
+        }
+    }
+
+    private void RemoveSlotIfCurrent(int farmNumber, WorkerSlot slot)
+    {
+        lock (_workersLock)
+        {
+            if (_workers.TryGetValue(farmNumber, out var current) && ReferenceEquals(current, slot))
+                _workers.Remove(farmNumber);
         }
     }
 
@@ -243,9 +334,12 @@ public sealed class BotWorkerManager : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
-            return;
-        _disposed = true;
+        lock (_workersLock)
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+        }
         StopAll();
     }
 }

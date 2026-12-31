@@ -366,8 +366,14 @@ public static class CharacterRosterService
                 : string.Empty;
 
             DateTimeOffset? exportUtc = fallbackUtc;
-            if (exp.TryGetProperty("timestamp", out var tsEl) && tsEl.TryGetInt64(out var unixSec) && unixSec > 0)
+            if (exp.TryGetProperty("timestamp", out var tsEl) &&
+                tsEl.ValueKind == JsonValueKind.Number &&
+                tsEl.TryGetInt64(out var unixSec) &&
+                unixSec > 0 &&
+                unixSec <= 253_402_300_799L)
+            {
                 exportUtc = DateTimeOffset.FromUnixTimeSeconds(unixSec);
+            }
 
             var th = FindBuildingLevel(exp, "buildings", 1000001);
             var bh = FindBuildingLevel(exp, "buildings2", 1000034);
@@ -765,8 +771,8 @@ public static class CharacterRosterService
         var maxLvl = 0;
         foreach (var item in arr.EnumerateArray())
         {
-            if (item.TryGetProperty("data", out var idEl) && idEl.TryGetInt32(out var id) && id == buildingDataId &&
-                item.TryGetProperty("lvl", out var lvlEl) && lvlEl.TryGetInt32(out var lvl) && lvl > maxLvl)
+            if (item.TryGetProperty("data", out var idEl) && idEl.ValueKind == JsonValueKind.Number && idEl.TryGetInt32(out var id) && id == buildingDataId &&
+                item.TryGetProperty("lvl", out var lvlEl) && lvlEl.ValueKind == JsonValueKind.Number && lvlEl.TryGetInt32(out var lvl) && lvl > maxLvl)
             {
                 maxLvl = lvl;
             }
@@ -786,12 +792,12 @@ public static class CharacterRosterService
             if (item.ValueKind != JsonValueKind.Object)
                 continue;
 
-            var id = item.TryGetProperty("data", out var idEl) && idEl.TryGetInt32(out var parsedId) ? parsedId : 0;
+            var id = item.TryGetProperty("data", out var idEl) && idEl.ValueKind == JsonValueKind.Number && idEl.TryGetInt32(out var parsedId) ? parsedId : 0;
             if (id <= 0)
                 continue;
 
-            var lvl = item.TryGetProperty("lvl", out var lvlEl) && lvlEl.TryGetInt32(out var parsedLvl) ? Math.Max(0, parsedLvl) : 0;
-            var timer = item.TryGetProperty("timer", out var tEl) && tEl.TryGetInt32(out var parsedTimer) ? Math.Max(0, parsedTimer) : 0;
+            var lvl = item.TryGetProperty("lvl", out var lvlEl) && lvlEl.ValueKind == JsonValueKind.Number && lvlEl.TryGetInt32(out var parsedLvl) ? Math.Max(0, parsedLvl) : 0;
+            var timer = item.TryGetProperty("timer", out var tEl) && tEl.ValueKind == JsonValueKind.Number && tEl.TryGetInt32(out var parsedTimer) ? Math.Max(0, parsedTimer) : 0;
             var isExtra = item.TryGetProperty("extra", out var exEl) && exEl.ValueKind == JsonValueKind.True;
             yield return (id, lvl, timer, isExtra);
         }

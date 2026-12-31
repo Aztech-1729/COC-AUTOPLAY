@@ -48,6 +48,7 @@ public sealed class NativeWindowCapture : IDisposable
     private const int MinCaptureDimension = 64;
     private const int MaxCaptureDimension = 4096;
 
+    private readonly Lock _sync = new();
     private IntPtr _dcHwnd;
     private IntPtr _windowDc;
     private IntPtr _memDc;
@@ -80,68 +81,78 @@ public sealed class NativeWindowCapture : IDisposable
         if (_disposed || !OperatingSystem.IsWindows() || hwndValue == 0)
             return false;
 
-        var sourceHwnd = new IntPtr(hwndValue);
-        if (!IsWindow(sourceHwnd))
+        lock (_sync)
         {
-            InvalidateActiveStrategy();
-            ConsecutiveFailures++;
-            return false;
-        }
+            if (_disposed)
+                return false;
 
-        var rootHwnd = GetAncestor(sourceHwnd, GaRoot);
-        if (rootHwnd == IntPtr.Zero)
-            rootHwnd = sourceHwnd;
-
-        if (IsIconic(rootHwnd))
-        {
-            InvalidateActiveStrategy();
-            ConsecutiveFailures++;
-            return false;
-        }
-
-        CaptureCandidate? failedCached = null;
-
-        // Fast path: reuse the previously winning candidate with zero child enumeration at 60 FPS.
-        if (_activeSourceHwnd == hwndValue && _activeCandidate is { } cached)
-        {
-            if (IsCandidateStillValid(cached) && TryCaptureCandidate(cached, out frame, out width, out height))
+            var sourceHwnd = new IntPtr(hwndValue);
+            if (!IsWindow(sourceHwnd))
             {
+                InvalidateActiveStrategy();
+                ReleaseNative();
+                _pixelBuffer = [];
+                ConsecutiveFailures++;
+                return false;
+            }
+
+            var rootHwnd = GetAncestor(sourceHwnd, GaRoot);
+            if (rootHwnd == IntPtr.Zero)
+                rootHwnd = sourceHwnd;
+
+            if (IsIconic(rootHwnd))
+            {
+                InvalidateActiveStrategy();
+                ReleaseNative();
+                ConsecutiveFailures++;
+                return false;
+            }
+
+            CaptureCandidate? failedCached = null;
+
+            // Fast path: reuse the previously winning candidate with zero child enumeration at 60 FPS.
+            if (_activeSourceHwnd == hwndValue && _activeCandidate is { } cached)
+            {
+                if (IsCandidateStillValid(cached) && TryCaptureCandidate(cached, out frame, out width, out height))
+                {
+                    ConsecutiveFailures = 0;
+                    return true;
+                }
+
+                failedCached = cached;
+                InvalidateActiveStrategy();
+            }
+
+            var candidates = BuildCandidatesForLiveHwnd(sourceHwnd, rootHwnd);
+            if (failedCached is { } skip)
+                candidates = candidates.Where(c => c != skip).ToList();
+
+            WriteableBitmap? capturedFrame = null;
+            var capturedWidth = 0;
+            var capturedHeight = 0;
+            if (TryExecuteCapturePlan(
+                    hwndValue,
+                    candidates,
+                    ref _activeSourceHwnd,
+                    ref _activeCandidate,
+                    candidate => TryCaptureCandidate(candidate, out capturedFrame, out capturedWidth, out capturedHeight),
+                    out _) &&
+                capturedFrame is not null &&
+                capturedWidth > 0 &&
+                capturedHeight > 0)
+            {
+                frame = capturedFrame;
+                width = capturedWidth;
+                height = capturedHeight;
                 ConsecutiveFailures = 0;
                 return true;
             }
 
-            failedCached = cached;
             InvalidateActiveStrategy();
+            ReleaseNative();
+            ConsecutiveFailures++;
+            return false;
         }
-
-        var candidates = BuildCandidatesForLiveHwnd(sourceHwnd, rootHwnd);
-        if (failedCached is { } skip)
-            candidates = candidates.Where(c => c != skip).ToList();
-
-        WriteableBitmap? capturedFrame = null;
-        var capturedWidth = 0;
-        var capturedHeight = 0;
-        if (TryExecuteCapturePlan(
-                hwndValue,
-                candidates,
-                ref _activeSourceHwnd,
-                ref _activeCandidate,
-                candidate => TryCaptureCandidate(candidate, out capturedFrame, out capturedWidth, out capturedHeight),
-                out _) &&
-            capturedFrame is not null &&
-            capturedWidth > 0 &&
-            capturedHeight > 0)
-        {
-            frame = capturedFrame;
-            width = capturedWidth;
-            height = capturedHeight;
-            ConsecutiveFailures = 0;
-            return true;
-        }
-
-        InvalidateActiveStrategy();
-        ConsecutiveFailures++;
-        return false;
     }
 
     /// <summary>
@@ -691,10 +702,19 @@ public sealed class NativeWindowCapture : IDisposable
             return false;
         }
 
+        // Track _oldObj immediately so ReleaseNative restores it even if buffer allocation throws.
         _oldObj = prevObj;
         _captureWidth = w;
         _captureHeight = h;
-        _pixelBuffer = new byte[w * h * 4];
+        try
+        {
+            _pixelBuffer = new byte[w * h * 4];
+        }
+        catch
+        {
+            ReleaseNative();
+            throw;
+        }
         _bmi = new BitmapInfo
         {
             Header = new BitmapInfoHeader
@@ -766,18 +786,21 @@ public sealed class NativeWindowCapture : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
-            return;
-        _disposed = true;
-        InvalidateActiveStrategy();
-        ReleaseNative();
-        _front?.Dispose();
-        _back?.Dispose();
-        _front = null;
-        _back = null;
-        _outputWidth = 0;
-        _outputHeight = 0;
-        _pixelBuffer = [];
+        lock (_sync)
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            InvalidateActiveStrategy();
+            ReleaseNative();
+            _front?.Dispose();
+            _back?.Dispose();
+            _front = null;
+            _back = null;
+            _outputWidth = 0;
+            _outputHeight = 0;
+            _pixelBuffer = [];
+        }
     }
 
     private static bool IsValidDimension(int width, int height) =>
