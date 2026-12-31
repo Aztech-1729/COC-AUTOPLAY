@@ -6,8 +6,9 @@ Safety invariants:
 - Never taps external Supercell Store, Play Store, or Creator Boost links.
 - Dual Zero-Cost Gate on every candidate card before tapping:
   1. Button region is either a bright green pill (HSV H 35..85, S >= 90, V >= 120,
-     share >= 0.25) OR a dark-teal event bundle banner (HSV H 86..102, S >= 130,
-     V 40..135, share >= 0.45) AND OCR on button reads standalone ``"FREE"``
+     share >= 0.25), a dark-olive ``Free Gift!`` pill (HSV H 40..65, S >= 110,
+     V 75..125, share >= 0.35), OR a dark-teal event bundle banner (HSV H 86..102,
+     S >= 130, V 40..135, share >= 0.45) AND OCR on button reads standalone ``"FREE"``
      (never ``"FREE TRIAL"`` / ``"FREEDOM"`` / discount text).
   2. Card + price region contains ZERO real-money currency symbols/tokens AND
      ZERO ``T.GEM`` (``icons/gem.png``) matches.
@@ -42,6 +43,13 @@ LOOK_EVERY = timedelta(hours=4)
 FREE_HSV_LOW = (35, 90, 120)
 FREE_HSV_HIGH = (85, 255, 255)
 MIN_GREEN_SHARE = 0.25
+
+# Dark-olive "Free Gift!" footer/pill thresholds (live 860x672 median HSV ~[49, 148, 105]).
+# Narrower hue/saturation/value band than FREE_HSV so paid dark-grey/brown/gold/blue
+# buttons can never match, while catching shaded olive-green FREE gift pills.
+OLIVE_FREE_HSV_LOW = (40, 110, 75)
+OLIVE_FREE_HSV_HIGH = (65, 255, 125)
+MIN_OLIVE_SHARE = 0.35
 
 # Dark-teal event bundle "FREE" banner thresholds (e.g. Merry Clashmas! Offers card).
 # Separates dark teal (H ~94-96, S ~200-215, V ~60-95) from bright blue paid Monthly
@@ -125,14 +133,23 @@ def is_green_pill(screen: np.ndarray, rect: Rect) -> bool:
     return _hsv_share(screen, rect, FREE_HSV_LOW, FREE_HSV_HIGH) >= MIN_GREEN_SHARE
 
 
+def is_olive_free_pill(screen: np.ndarray, rect: Rect) -> bool:
+    """Verify ``rect`` has a predominantly dark-olive ``Free Gift!`` pill backdrop."""
+    return _hsv_share(screen, rect, OLIVE_FREE_HSV_LOW, OLIVE_FREE_HSV_HIGH) >= MIN_OLIVE_SHARE
+
+
 def is_teal_free_backdrop(screen: np.ndarray, rect: Rect) -> bool:
     """Verify ``rect`` has a predominantly dark-teal event bundle FREE backdrop."""
     return _hsv_share(screen, rect, TEAL_FREE_HSV_LOW, TEAL_FREE_HSV_HIGH) >= MIN_TEAL_SHARE
 
 
 def is_free_backdrop(screen: np.ndarray, rect: Rect) -> bool:
-    """Verify ``rect`` has either a bright green FREE pill or dark-teal FREE event backdrop."""
-    return is_green_pill(screen, rect) or is_teal_free_backdrop(screen, rect)
+    """Verify ``rect`` has a bright green, dark-olive, or dark-teal FREE backdrop."""
+    return (
+        is_green_pill(screen, rect)
+        or is_olive_free_pill(screen, rect)
+        or is_teal_free_backdrop(screen, rect)
+    )
 
 
 def _check_in_front(game: Game) -> None:
@@ -175,10 +192,10 @@ def verify_free_offer(
 ) -> bool:
     """Dual zero-cost verification gate for a Shop offer card.
 
-    Requires BOTH green pill or dark-teal event bundle backdrop + standalone
-    OCR ``"FREE"`` on the button (never ``FREE TRIAL`` / ``FREEDOM`` / discount
-    text) AND zero currency symbols / zero ``T.GEM`` / zero external-link text
-    in the card.
+    Requires BOTH a bright green pill, dark-olive ``Free Gift!`` pill, or dark-teal
+    event bundle backdrop + standalone OCR ``"FREE"`` on the button (never
+    ``FREE TRIAL`` / ``FREEDOM`` / discount text) AND zero currency symbols /
+    zero ``T.GEM`` / zero external-link text in the card.
     """
     if not is_free_backdrop(screen, button_rect):
         return False
