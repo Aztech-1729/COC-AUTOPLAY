@@ -472,18 +472,33 @@ public sealed partial class MainWindowViewModel
         try
         {
             var sig = ComputeProfilesSignature(_dataService.WorkspaceRoot);
-            if (!string.IsNullOrEmpty(_lastProfilesSignature) &&
-                !string.Equals(sig, _lastProfilesSignature, StringComparison.Ordinal))
+            List<FarmCardViewModel> cards;
+            if (Dispatcher.UIThread.CheckAccess())
             {
-                await Dispatcher.UIThread.InvokeAsync(() =>
+                if (!string.IsNullOrEmpty(_lastProfilesSignature) &&
+                    !string.Equals(sig, _lastProfilesSignature, StringComparison.Ordinal) &&
+                    !_disposed)
                 {
-                    if (!_disposed)
+                    LoadFarms();
+                }
+                _lastProfilesSignature = sig;
+                cards = _disposed ? [] : Farms.ToList();
+            }
+            else
+            {
+                cards = await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (_disposed)
+                        return new List<FarmCardViewModel>();
+                    if (!string.IsNullOrEmpty(_lastProfilesSignature) &&
+                        !string.Equals(sig, _lastProfilesSignature, StringComparison.Ordinal))
+                    {
                         LoadFarms();
+                    }
+                    _lastProfilesSignature = sig;
+                    return Farms.ToList();
                 });
             }
-            _lastProfilesSignature = sig;
-
-            var cards = await Dispatcher.UIThread.InvokeAsync(() => _disposed ? [] : Farms.ToList());
             if (_disposed)
                 return;
 
