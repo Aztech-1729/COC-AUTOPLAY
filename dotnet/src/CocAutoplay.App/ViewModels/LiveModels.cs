@@ -469,6 +469,7 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     private IReadOnlyList<CsvBattleEntry> _recentBattles = [];
     private AccountExtras? _extras;
     private CocApiPlayerSnapshot? _apiSnapshot;
+    private CocApiWarCache? _warCache;
     private Bitmap? _liveFrame;
     private string _streamMeta = "Standby";
     private string _instanceDir = string.Empty;
@@ -1426,6 +1427,269 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
             OnPropertyChanged(nameof(HasApiTrophies));
             OnPropertyChanged(nameof(ApiTrophiesBadgeText));
         }
+    }
+
+    public CocApiWarCache? WarCache
+    {
+        get => _warCache;
+        set
+        {
+            if (ReferenceEquals(_warCache, value))
+                return;
+            _warCache = value;
+            RaiseWarRaidProperties();
+        }
+    }
+
+    public bool HasWarOrRaidData => _warCache?.HasAnyWarOrRaid == true;
+    public bool HasCurrentWar => _warCache?.CurrentWar is not null;
+    public bool HasNoCurrentWar => !HasCurrentWar;
+    public bool HasCapitalRaid => _warCache?.CapitalRaid is not null;
+    public bool HasNoCapitalRaid => !HasCapitalRaid;
+    public bool HasClashKingStats => _warCache?.ClashKingWarStats is { WarsTracked: > 0 };
+
+    public string WarStateBadgeText
+    {
+        get
+        {
+            if (_warCache?.CurrentWar is not { } war)
+                return "—";
+            if (war.WarLogPrivate || string.Equals(war.State, "privateWarLog", StringComparison.OrdinalIgnoreCase))
+                return "PRIVATE";
+            return war.State.ToLowerInvariant() switch
+            {
+                "notinwar" => "NOT IN WAR",
+                "preparation" => "PREP",
+                "inwar" => "IN WAR",
+                "warended" => GetWarEndedBadge(war),
+                _ => war.State.ToUpperInvariant()
+            };
+        }
+    }
+
+    public IBrush WarBadgeBg => WarStateBadgeText switch
+    {
+        "IN WAR" or "WIN" => OnlineBg,
+        "PREP" or "DRAW" => AttackBg,
+        "PRIVATE" => WarnBg,
+        "LOSS" => ErrBg,
+        _ => OfflineBg
+    };
+
+    public IBrush WarBadgeBorder => WarStateBadgeText switch
+    {
+        "IN WAR" or "WIN" => OnlineBorder,
+        "PREP" or "DRAW" => AttackBorder,
+        "PRIVATE" => WarnBorder,
+        "LOSS" => ErrBorder,
+        _ => OfflineBorder
+    };
+
+    public IBrush WarBadgeFg => WarStateBadgeText switch
+    {
+        "IN WAR" or "WIN" => OnlineFg,
+        "PREP" or "DRAW" => AttackFg,
+        "PRIVATE" => WarnFg,
+        "LOSS" => ErrFg,
+        _ => OfflineFg
+    };
+
+    public string WarSummaryText
+    {
+        get
+        {
+            if (_warCache?.CurrentWar is not { } war)
+                return "No war data cached";
+            if (war.WarLogPrivate || string.Equals(war.State, "privateWarLog", StringComparison.OrdinalIgnoreCase))
+                return string.IsNullOrWhiteSpace(war.StatusMessage) ? "War log private" : war.StatusMessage;
+
+            var nowUtc = DateTimeOffset.UtcNow;
+            var opp = string.IsNullOrWhiteSpace(war.Opponent?.Name) ? "Opponent" : war.Opponent!.Name;
+            var sizePrefix = war.TeamSize > 0
+                ? string.Create(CultureInfo.InvariantCulture, $"{war.TeamSize}v{war.TeamSize} ")
+                : string.Empty;
+
+            return war.State.ToLowerInvariant() switch
+            {
+                "notinwar" => string.IsNullOrWhiteSpace(_warCache.ClanName)
+                    ? "Not currently in war"
+                    : $"{_warCache.ClanName} · not in war",
+                "preparation" => FormatWarPrepText(sizePrefix, opp, war.StartTimeUtc, nowUtc),
+                "inwar" => FormatActiveWarText(war, opp, nowUtc),
+                "warended" => FormatEndedWarText(war, opp),
+                _ => $"State: {war.State}"
+            };
+        }
+    }
+
+    public string RaidStateBadgeText
+    {
+        get
+        {
+            if (_warCache?.CapitalRaid is not { } raid)
+                return "—";
+            return raid.State.ToLowerInvariant() switch
+            {
+                "ongoing" => "ONGOING",
+                "ended" => "ENDED",
+                _ => raid.State.ToUpperInvariant()
+            };
+        }
+    }
+
+    public IBrush RaidBadgeBg => RaidStateBadgeText == "ONGOING" ? OnlineBg : OfflineBg;
+    public IBrush RaidBadgeBorder => RaidStateBadgeText == "ONGOING" ? OnlineBorder : OfflineBorder;
+    public IBrush RaidBadgeFg => RaidStateBadgeText == "ONGOING" ? OnlineFg : OfflineFg;
+
+    public string RaidSummaryText
+    {
+        get
+        {
+            if (_warCache?.CapitalRaid is not { } raid)
+                return "No raid season cached";
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"Loot {raid.CapitalTotalLoot:N0} · {raid.RaidsCompleted} raids · {raid.TotalAttacks} atk");
+        }
+    }
+
+    public bool HasRaidPlayerProgress => _warCache?.CapitalRaid?.PlayerProgress is not null;
+
+    public string RaidPlayerSummaryText
+    {
+        get
+        {
+            if (_warCache?.CapitalRaid?.PlayerProgress is not { } p)
+                return string.Empty;
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"You {p.Attacks}/{p.TotalAttackLimit} · {p.CapitalResourcesLooted:N0}");
+        }
+    }
+
+    public string ClashKingBadgeText
+    {
+        get
+        {
+            if (_warCache?.ClashKingWarStats is not { WarsTracked: > 0 } ck)
+                return string.Empty;
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"CK {ck.ThreeStarRate:0}% 3★ · {ck.AvgStars:0.0}★");
+        }
+    }
+
+    public string ClashKingTooltipText
+    {
+        get
+        {
+            if (_warCache?.ClashKingWarStats is not { WarsTracked: > 0 } ck)
+                return string.Empty;
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"ClashKing history ({ck.WarsTracked} wars, {ck.TotalAttacks} atk)\n" +
+                $"3★: {ck.ThreeStars}/{ck.TotalAttacks} ({ck.ThreeStarRate:0.0}%) · Avg {ck.AvgStars:0.00}★ / {ck.AvgDestruction:0.0}%\n" +
+                $"Defenses: {ck.TotalDefenses} (avg {ck.AvgDefenseStars:0.00}★)\n" +
+                $"Source: api.clashk.ing (Creator Code: ClashKing)");
+        }
+    }
+
+    public string WarRaidTooltipText
+    {
+        get
+        {
+            if (_warCache is not { } wc)
+                return string.Empty;
+            var lines = new List<string>(4);
+            if (!string.IsNullOrWhiteSpace(wc.ClanName) || !string.IsNullOrWhiteSpace(wc.ClanTag))
+                lines.Add($"Clan: {wc.ClanName} {wc.ClanTag}".Trim());
+            if (wc.CurrentWar is { } w)
+                lines.Add($"War: {WarSummaryText}");
+            if (wc.CapitalRaid is { } r)
+            {
+                var you = r.PlayerProgress is { } p
+                    ? string.Create(CultureInfo.InvariantCulture, $" · You: {p.Attacks}/{p.TotalAttackLimit} ({p.CapitalResourcesLooted:N0})")
+                    : string.Empty;
+                lines.Add($"Capital Raid ({r.State}): {RaidSummaryText}{you}");
+            }
+            if (wc.ClashKingWarStats is { WarsTracked: > 0 })
+                lines.Add(ClashKingTooltipText);
+            return string.Join("\n", lines);
+        }
+    }
+
+    public void TickWarRaidCountdown()
+    {
+        if (_warCache?.CurrentWar is null)
+            return;
+        OnPropertyChanged(nameof(WarSummaryText));
+        OnPropertyChanged(nameof(WarRaidTooltipText));
+    }
+
+    private void RaiseWarRaidProperties()
+    {
+        OnPropertyChanged(nameof(HasWarOrRaidData));
+        OnPropertyChanged(nameof(HasCurrentWar));
+        OnPropertyChanged(nameof(HasNoCurrentWar));
+        OnPropertyChanged(nameof(HasCapitalRaid));
+        OnPropertyChanged(nameof(HasNoCapitalRaid));
+        OnPropertyChanged(nameof(HasClashKingStats));
+        OnPropertyChanged(nameof(WarStateBadgeText));
+        OnPropertyChanged(nameof(WarBadgeBg));
+        OnPropertyChanged(nameof(WarBadgeBorder));
+        OnPropertyChanged(nameof(WarBadgeFg));
+        OnPropertyChanged(nameof(WarSummaryText));
+        OnPropertyChanged(nameof(RaidStateBadgeText));
+        OnPropertyChanged(nameof(RaidBadgeBg));
+        OnPropertyChanged(nameof(RaidBadgeBorder));
+        OnPropertyChanged(nameof(RaidBadgeFg));
+        OnPropertyChanged(nameof(RaidSummaryText));
+        OnPropertyChanged(nameof(HasRaidPlayerProgress));
+        OnPropertyChanged(nameof(RaidPlayerSummaryText));
+        OnPropertyChanged(nameof(ClashKingBadgeText));
+        OnPropertyChanged(nameof(ClashKingTooltipText));
+        OnPropertyChanged(nameof(WarRaidTooltipText));
+    }
+
+    private static string GetWarEndedBadge(CocApiCurrentWarSnapshot war)
+    {
+        if (war.Clan is null || war.Opponent is null)
+            return "ENDED";
+        if (war.Clan.Stars != war.Opponent.Stars)
+            return war.Clan.Stars > war.Opponent.Stars ? "WIN" : "LOSS";
+        if (Math.Abs(war.Clan.DestructionPercentage - war.Opponent.DestructionPercentage) > 0.001)
+            return war.Clan.DestructionPercentage > war.Opponent.DestructionPercentage ? "WIN" : "LOSS";
+        return "DRAW";
+    }
+
+    private static string FormatWarPrepText(string sizePrefix, string opp, DateTimeOffset? startUtc, DateTimeOffset nowUtc)
+    {
+        if (startUtc is { } st && st > nowUtc)
+            return $"{sizePrefix}vs {opp} · starts {CocApiClient.FormatCountdownShort(st - nowUtc)}";
+        return $"{sizePrefix}vs {opp} · prep";
+    }
+
+    private static string FormatActiveWarText(CocApiCurrentWarSnapshot war, string opp, DateTimeOffset nowUtc)
+    {
+        var score = war.Clan is not null && war.Opponent is not null
+            ? string.Create(
+                CultureInfo.InvariantCulture,
+                $"{war.Clan.Stars}★ ({war.Clan.DestructionPercentage:0.0}%) vs {war.Opponent.Stars}★ ({war.Opponent.DestructionPercentage:0.0}%) · {opp}")
+            : $"vs {opp}";
+        if (war.EndTimeUtc is { } end && end > nowUtc)
+            return $"{score} · {CocApiClient.FormatCountdownShort(end - nowUtc)} left";
+        return score;
+    }
+
+    private static string FormatEndedWarText(CocApiCurrentWarSnapshot war, string opp)
+    {
+        if (war.Clan is not null && war.Opponent is not null)
+        {
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"{war.Clan.Stars}★ ({war.Clan.DestructionPercentage:0.0}%) vs {war.Opponent.Stars}★ ({war.Opponent.DestructionPercentage:0.0}%) · {opp}");
+        }
+        return $"vs {opp} · ended";
     }
 
     public bool HasApiLive => _apiSnapshot is not null;

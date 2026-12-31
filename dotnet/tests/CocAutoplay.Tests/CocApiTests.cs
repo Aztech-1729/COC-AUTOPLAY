@@ -426,11 +426,375 @@ public sealed class CocApiTests : IDisposable
             var now = new DateTimeOffset(2026, 12, 31, 12, 0, 0, TimeSpan.Zero);
             var age = CocApiClient.FormatApiAge(now.AddHours(-2.5), now);
             Assert.Equal("API 2.5h ago", age);
+            Assert.Equal("4m 5s", CocApiClient.FormatCountdownShort(TimeSpan.FromSeconds(245)));
+            Assert.Equal("2h 15m", CocApiClient.FormatCountdownShort(TimeSpan.FromMinutes(135)));
         }
         finally
         {
             CultureInfo.CurrentCulture = prev;
         }
+    }
+
+    [Fact]
+    public void HybridMerge_WhenApiOmitsBothLeagueTierAndLeague_ClearsStaleLeague()
+    {
+        const string unrankedJson = """
+            {
+              "tag": "#ABC12345",
+              "name": "UnrankedPlayer",
+              "townHallLevel": 16,
+              "expLevel": 200,
+              "warStars": 900
+            }
+            """;
+
+        var existingExtras = new AccountExtras(
+            PlayerTag: FakeTag,
+            XpLevel: 190,
+            ClanName: "Old Clan",
+            WarStars: 800,
+            League: "Titan League I",
+            Gems: 1234,
+            ShinyOre: 15000,
+            GlowyOre: 900,
+            StarryOre: 45,
+            RaidMedals: 2500,
+            BuilderBase: new BuilderBaseSnapshot(BhLevel: 9, BuildersFree: 1, BuildersTotal: 2, Gold: 123_456));
+
+        var api = CocApiClient.ParsePlayerJson(unrankedJson);
+        Assert.NotNull(api);
+        Assert.Null(api.League);
+
+        var merged = CocApiClient.MergeOntoExtras(existingExtras, api);
+        Assert.Null(merged.League);
+        Assert.Equal(string.Empty, merged.ClanName);
+        Assert.Equal(200, merged.XpLevel);
+        Assert.Equal(900, merged.WarStars);
+        // Preserves Gems, Ores, Medals, BuilderBase strictly untouched.
+        Assert.Equal(1234, merged.Gems);
+        Assert.Equal(15000, merged.ShinyOre);
+        Assert.Equal(900, merged.GlowyOre);
+        Assert.Equal(45, merged.StarryOre);
+        Assert.Equal(2500, merged.RaidMedals);
+        Assert.Equal(1, merged.BuilderBase?.BuildersFree);
+        Assert.Equal(123_456, merged.BuilderBase?.Gold);
+    }
+
+    [Fact]
+    public async Task GetCurrentWarAsync_InWar_ParsesScoresAndTimestamps()
+    {
+        const string warJson = """
+            {
+              "state": "inWar",
+              "teamSize": 15,
+              "attacksPerMember": 2,
+              "preparationStartTime": "20261230T100000.000Z",
+              "startTime": "20261231T100000.000Z",
+              "endTime": "20270101T100000.000Z",
+              "clan": {
+                "tag": "#CLAN999",
+                "name": "Test Clan",
+                "clanLevel": 22,
+                "attacks": 24,
+                "stars": 38,
+                "destructionPercentage": 89.45
+              },
+              "opponent": {
+                "tag": "#OPP888",
+                "name": "Rival Clan",
+                "clanLevel": 19,
+                "attacks": 22,
+                "stars": 34,
+                "destructionPercentage": 84.10
+              }
+            }
+            """;
+
+        Uri? capturedUri = null;
+        string? capturedAuth = null;
+        using var handler = new StubHttpMessageHandler((req, _) =>
+        {
+            capturedUri = req.RequestUri;
+            capturedAuth = req.Headers.Authorization?.ToString();
+            return Task.FromResult(JsonResponse(HttpStatusCode.OK, warJson));
+        });
+        using var http = new HttpClient(handler);
+        using var client = new CocApiClient(http, FakeToken);
+
+        var res = await client.GetCurrentWarAsync(" clan999 ");
+
+        Assert.True(res.Success);
+        Assert.False(res.IsPrivateWarLog);
+        Assert.Equal("https://api.clashofclans.com/v1/clans/%23CLAN999/currentwar", capturedUri?.AbsoluteUri);
+        Assert.Equal($"Bearer {FakeToken}", capturedAuth);
+
+        var war = Assert.IsType<CocApiCurrentWarSnapshot>(res.War);
+        Assert.Equal("inWar", war.State);
+        Assert.Equal(15, war.TeamSize);
+        Assert.Equal(2, war.AttacksPerMember);
+        Assert.Equal(38, war.Clan?.Stars);
+        Assert.Equal(89.45, war.Clan?.DestructionPercentage ?? 0.0, precision: 2);
+        Assert.Equal("Rival Clan", war.Opponent?.Name);
+        Assert.Equal(34, war.Opponent?.Stars);
+        Assert.Equal(new DateTimeOffset(2027, 1, 1, 10, 0, 0, TimeSpan.Zero), war.EndTimeUtc);
+    }
+
+    [Fact]
+    public async Task GetCurrentWarAsync_403PrivateWarLog_HandledGracefully()
+    {
+        const string privJson = """{"reason":"accessDenied","message":"Access denied"}""";
+        using var handler = new StubHttpMessageHandler((_, _) =>
+            Task.FromResult(JsonResponse(HttpStatusCode.Forbidden, privJson)));
+        using var http = new HttpClient(handler);
+        using var client = new CocApiClient(http, FakeToken);
+
+        var res = await client.GetCurrentWarAsync("#CLAN999");
+
+        Assert.False(res.Success);
+        Assert.True(res.IsPrivateWarLog);
+        Assert.Equal(403, res.StatusCode);
+        Assert.Equal(CocApiErrorKind.PrivateWarLog, res.ErrorKind);
+        Assert.Equal("War log private", res.Message);
+        Assert.NotNull(res.War);
+        Assert.True(res.War.WarLogPrivate);
+        Assert.Equal("War log private", res.War.StatusMessage);
+        Assert.DoesNotContain(FakeToken, res.Message);
+    }
+
+    [Fact]
+    public async Task GetCurrentWarAsync_403InvalidIp_StillReportsInvalidIp()
+    {
+        const string ipJson = """{"reason":"accessDenied.invalidIp","message":"bad IP 203.0.113.99"}""";
+        using var handler = new StubHttpMessageHandler((_, _) =>
+            Task.FromResult(JsonResponse(HttpStatusCode.Forbidden, ipJson)));
+        using var http = new HttpClient(handler);
+        using var client = new CocApiClient(http, FakeToken);
+
+        var res = await client.GetCurrentWarAsync("#CLAN999");
+
+        Assert.False(res.Success);
+        Assert.False(res.IsPrivateWarLog);
+        Assert.Equal(CocApiErrorKind.InvalidIp, res.ErrorKind);
+        Assert.Null(res.War);
+        Assert.Contains("203.0.113.99", res.Message);
+    }
+
+    [Fact]
+    public async Task GetCapitalRaidSeasonsAsync_MatchesNormalizedPlayerTag()
+    {
+        const string raidJson = """
+            {
+              "items": [
+                {
+                  "state": "ongoing",
+                  "startTime": "20261229T070000.000Z",
+                  "endTime": "20270101T070000.000Z",
+                  "capitalTotalLoot": 512340,
+                  "raidsCompleted": 8,
+                  "totalAttacks": 144,
+                  "enemyDistrictsDestroyed": 55,
+                  "offensiveReward": 265,
+                  "defensiveReward": 310,
+                  "members": [
+                    {
+                      "tag": "#OTHER111",
+                      "name": "OtherPlayer",
+                      "attacks": 6,
+                      "attackLimit": 5,
+                      "bonusAttackLimit": 1,
+                      "capitalResourcesLooted": 21000
+                    },
+                    {
+                      "tag": "#ABC12345",
+                      "name": "TestVillage",
+                      "attacks": 5,
+                      "attackLimit": 5,
+                      "bonusAttackLimit": 1,
+                      "capitalResourcesLooted": 24800
+                    }
+                  ]
+                }
+              ]
+            }
+            """;
+
+        Uri? capturedUri = null;
+        using var handler = new StubHttpMessageHandler((req, _) =>
+        {
+            capturedUri = req.RequestUri;
+            return Task.FromResult(JsonResponse(HttpStatusCode.OK, raidJson));
+        });
+        using var http = new HttpClient(handler);
+        using var client = new CocApiClient(http, FakeToken);
+
+        var res = await client.GetCapitalRaidSeasonsAsync("#CLAN999", "  abc12345 ");
+
+        Assert.True(res.Success);
+        Assert.Equal("https://api.clashofclans.com/v1/clans/%23CLAN999/capitalraidseasons?limit=1", capturedUri?.AbsoluteUri);
+
+        var raid = Assert.IsType<CocApiCapitalRaidSeasonSnapshot>(res.RaidSeason);
+        Assert.Equal("ongoing", raid.State);
+        Assert.Equal(512340, raid.CapitalTotalLoot);
+        Assert.Equal(8, raid.RaidsCompleted);
+        Assert.Equal(144, raid.TotalAttacks);
+        Assert.NotNull(raid.PlayerProgress);
+        Assert.Equal(FakeTag, raid.PlayerProgress.Tag);
+        Assert.Equal(5, raid.PlayerProgress.Attacks);
+        Assert.Equal(6, raid.PlayerProgress.TotalAttackLimit);
+        Assert.Equal(24800, raid.PlayerProgress.CapitalResourcesLooted);
+    }
+
+    [Fact]
+    public void WarCache_RoundTripAndCorruptHandling()
+    {
+        var cache = new CocApiWarCache(
+            ClanTag: "#CLAN999",
+            ClanName: "Test Clan",
+            PlayerTag: FakeTag,
+            CurrentWar: new CocApiCurrentWarSnapshot(
+                State: "preparation",
+                TeamSize: 10,
+                Opponent: new CocApiWarClanSummary(Tag: "#OPP888", Name: "Rival Clan")),
+            CapitalRaid: new CocApiCapitalRaidSeasonSnapshot(
+                State: "ended",
+                CapitalTotalLoot: 250000,
+                RaidsCompleted: 4,
+                TotalAttacks: 80,
+                PlayerProgress: new CocApiCapitalMemberProgress(FakeTag, "TestVillage", 6, 5, 1, 19500)),
+            ClashKingWarStats: new ClashKingWarStats(
+                PlayerTag: FakeTag,
+                WarsTracked: 5,
+                TotalAttacks: 10,
+                ThreeStars: 7,
+                TotalStars: 26,
+                AvgStars: 2.6,
+                AvgDestruction: 94.5,
+                ThreeStarRate: 70.0),
+            FetchedAtUtc: new DateTimeOffset(2026, 12, 31, 10, 0, 0, TimeSpan.Zero));
+
+        Assert.True(CocApiClient.SaveWarCache(_tempDir, cache));
+        var loaded = CocApiClient.LoadWarCache(_tempDir);
+        Assert.NotNull(loaded);
+        Assert.Equal("#CLAN999", loaded.ClanTag);
+        Assert.Equal("preparation", loaded.CurrentWar?.State);
+        Assert.Equal(19500, loaded.CapitalRaid?.PlayerProgress?.CapitalResourcesLooted);
+        Assert.Equal(7, loaded.ClashKingWarStats?.ThreeStars);
+
+        File.WriteAllText(Path.Combine(_tempDir, CocApiClient.WarCacheFileName), "{corrupt");
+        Assert.Null(CocApiClient.LoadWarCache(_tempDir));
+    }
+
+    [Fact]
+    public void ComputeNextPollDelay_AppliesExponentialBackoffWithCap()
+    {
+        Assert.Equal(TimeSpan.FromMinutes(5), CocApiClient.ComputeNextPollDelay(5, 0));
+        Assert.Equal(TimeSpan.FromMinutes(10), CocApiClient.ComputeNextPollDelay(5, 1));
+        Assert.Equal(TimeSpan.FromMinutes(20), CocApiClient.ComputeNextPollDelay(5, 2));
+        Assert.Equal(TimeSpan.FromMinutes(40), CocApiClient.ComputeNextPollDelay(5, 3));
+        Assert.Equal(TimeSpan.FromMinutes(60), CocApiClient.ComputeNextPollDelay(5, 4));
+        Assert.Equal(TimeSpan.FromMinutes(60), CocApiClient.ComputeNextPollDelay(5, 10));
+        Assert.Equal(TimeSpan.FromMinutes(1), CocApiClient.ComputeNextPollDelay(0, 0));
+        Assert.Equal(TimeSpan.FromMinutes(60), CocApiClient.ComputeNextPollDelay(999, 0));
+    }
+
+    [Fact]
+    public async Task GetPlayerAsync_HonorsCancellationToken()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        using var handler = new StubHttpMessageHandler((_, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(JsonResponse(HttpStatusCode.OK, SamplePlayerJson));
+        });
+        using var http = new HttpClient(handler);
+        using var client = new CocApiClient(http, FakeToken);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GetPlayerAsync(FakeTag, cts.Token));
+    }
+
+    [Fact]
+    public async Task ClashKingClient_ParsesWarStats_HandlesEffectNaNStrings_AndSendsNoAuthHeader()
+    {
+        const string ckJson = """
+            {
+              "items": [
+                {
+                  "teamSize": 15,
+                  "attacksPerMember": 2,
+                  "preparationStartTime": "20261228T100000.000Z",
+                  "endTime": "20261230T100000.000Z",
+                  "type": "regular",
+                  "clan": { "tag": "#CLAN999", "name": "Test Clan", "clanLevel": 22, "attacks": 28, "stars": 42, "destructionPercentage": 94.5 },
+                  "opponent": { "tag": "#OPP888", "name": "Rival", "clanLevel": 20, "attacks": 25, "stars": 36, "destructionPercentage": 88.2 },
+                  "player": { "tag": "#ABC12345", "name": "TestVillage", "townhallLevel": 17, "mapPosition": 3 },
+                  "attacks": [
+                    { "stars": 3, "destructionPercentage": 100, "order": 4, "duration": 145, "fresh": true },
+                    { "stars": 2, "destructionPercentage": "NaN", "order": 19, "duration": "Infinity", "fresh": false }
+                  ],
+                  "defenses": [
+                    { "stars": 2, "destructionPercentage": 81.5, "order": 8, "duration": 160, "fresh": true },
+                    { "stars": "Infinity", "destructionPercentage": "-Infinity", "order": 21, "duration": 120, "fresh": false }
+                  ]
+                }
+              ]
+            }
+            """;
+
+        Uri? capturedUri = null;
+        string? capturedAuth = "should-be-cleared";
+        using var handler = new StubHttpMessageHandler((req, _) =>
+        {
+            capturedUri = req.RequestUri;
+            capturedAuth = req.Headers.Authorization?.ToString();
+            return Task.FromResult(JsonResponse(HttpStatusCode.OK, ckJson));
+        });
+        using var http = new HttpClient(handler);
+        using var ck = new ClashKingClient(http);
+
+        var res = await ck.GetPlayerWarStatsAsync(" abc12345 ", limit: 10);
+
+        Assert.True(res.Success);
+        Assert.Equal("https://api.clashk.ing/v2/player/%23ABC12345/war/stats?limit=10", capturedUri?.AbsoluteUri);
+        Assert.Null(capturedAuth);
+
+        var stats = Assert.IsType<ClashKingWarStats>(res.Stats);
+        Assert.Equal(FakeTag, stats.PlayerTag);
+        Assert.Equal(1, stats.WarsTracked);
+        Assert.Equal(2, stats.TotalAttacks);
+        Assert.Equal(1, stats.ThreeStars);
+        Assert.Equal(5, stats.TotalStars);
+        Assert.Equal(2.5, stats.AvgStars, precision: 2);
+        Assert.Equal(100.0, stats.AvgDestruction, precision: 2); // NaN string skipped cleanly!
+        Assert.Equal(50.0, stats.ThreeStarRate, precision: 2);
+        Assert.Equal(2, stats.TotalDefenses);
+        Assert.Equal(1.0, stats.AvgDefenseStars, precision: 2); // "Infinity" -> 0 stars, finite!
+    }
+
+    [Fact]
+    public void Config_ClashKingEnabled_TomlRoundTrip()
+    {
+        var cfgPath = Path.Combine(_tempDir, CocApiClient.ConfigFileName);
+        var original = new CocApiConfig(
+            Enabled: true,
+            Token: "tok",
+            PollMinutes: 7,
+            BaseUrl: "https://api.clashofclans.com/v1",
+            ClashKingEnabled: true);
+
+        Assert.True(CocApiClient.SaveConfigFile(cfgPath, original, out var msg), msg);
+        var loaded = CocApiClient.LoadConfigFile(cfgPath);
+
+        Assert.True(loaded.ClashKingEnabled);
+        Assert.Equal(7, loaded.EffectivePollMinutes);
+    }
+
+    [Fact]
+    public void DefaultHandler_DisablesAutoRedirect()
+    {
+        using var handler = CocApiClient.CreateDefaultHandler();
+        Assert.False(handler.AllowAutoRedirect);
     }
 
     private static HttpResponseMessage JsonResponse(HttpStatusCode status, string json) =>

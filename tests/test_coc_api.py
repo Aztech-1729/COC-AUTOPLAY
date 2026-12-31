@@ -200,3 +200,114 @@ def test_sync_account_discovers_tag_and_writes_cache(tmp_path: Path) -> None:
     inst3.mkdir()
     (inst3 / "village.json").write_text(json.dumps({"export": {"tag": "#abc12345"}}), encoding="utf-8")
     assert coc_api.discover_player_tag(inst3) == FAKE_TAG
+
+
+def test_parse_player_missing_both_leagues_is_none() -> None:
+    parsed = coc_api.parse_player_payload({"tag": FAKE_TAG, "name": "Unranked", "townHallLevel": 16})
+    assert parsed is not None
+    assert parsed["league"] is None
+
+
+def test_fetch_current_war_200_and_private_war_log() -> None:
+    war_payload = {
+        "state": "inWar",
+        "teamSize": 15,
+        "attacksPerMember": 2,
+        "endTime": "20270101T100000.000Z",
+        "clan": {"tag": "#CLAN999", "name": "Test Clan", "clanLevel": 22, "stars": 38, "destructionPercentage": 89.45},
+        "opponent": {"tag": "#OPP888", "name": "Rival Clan", "clanLevel": 19, "stars": 34, "destructionPercentage": 84.1},
+    }
+    opener = _StubOpener(_FakeResponse(json.dumps(war_payload).encode("utf-8"), status=200))
+    res = coc_api.fetch_current_war(" clan999 ", token=FAKE_TOKEN, opener=opener)
+    assert res.success is True
+    assert res.is_private_war_log is False
+    assert opener.last_request.full_url == "https://api.clashofclans.com/v1/clans/%23CLAN999/currentwar"
+    assert res.war is not None
+    assert res.war["state"] == "inWar"
+    assert res.war["opponent"]["name"] == "Rival Clan"
+    assert res.war["clan"]["stars"] == 38
+
+    priv_body = json.dumps({"reason": "accessDenied", "message": "Access denied"}).encode("utf-8")
+    priv_err = urllib.error.HTTPError("https://example.invalid", 403, "Forbidden", {}, io.BytesIO(priv_body))  # type: ignore[arg-type]
+    priv_res = coc_api.fetch_current_war("#CLAN999", token=FAKE_TOKEN, opener=_StubOpener(priv_err))
+    assert priv_res.success is False
+    assert priv_res.is_private_war_log is True
+    assert priv_res.error_kind == "private_war_log"
+    assert priv_res.message == "War log private"
+    assert priv_res.war is not None
+    assert priv_res.war["war_log_private"] is True
+
+
+def test_fetch_capital_raid_seasons_matches_player_tag() -> None:
+    raid_payload = {
+        "items": [
+            {
+                "state": "ongoing",
+                "capitalTotalLoot": 512340,
+                "raidsCompleted": 8,
+                "totalAttacks": 144,
+                "members": [
+                    {"tag": "#OTHER111", "name": "Other", "attacks": 6, "attackLimit": 5, "bonusAttackLimit": 1, "capitalResourcesLooted": 10000},
+                    {"tag": "#ABC12345", "name": "TestVillage", "attacks": 5, "attackLimit": 5, "bonusAttackLimit": 1, "capitalResourcesLooted": 24800},
+                ],
+            }
+        ]
+    }
+    opener = _StubOpener(_FakeResponse(json.dumps(raid_payload).encode("utf-8"), status=200))
+    res = coc_api.fetch_capital_raid_seasons("#CLAN999", player_tag="abc12345", token=FAKE_TOKEN, opener=opener)
+    assert res.success is True
+    assert opener.last_request.full_url == "https://api.clashofclans.com/v1/clans/%23CLAN999/capitalraidseasons?limit=1"
+    assert res.raid_season is not None
+    assert res.raid_season["player_progress"]["capital_resources_looted"] == 24800
+    assert res.raid_season["player_progress"]["attacks"] == 5
+
+
+def test_fetch_clashking_war_stats_handles_nan_and_no_auth() -> None:
+    ck_payload = {
+        "items": [
+            {
+                "teamSize": 15,
+                "player": {"tag": FAKE_TAG},
+                "attacks": [
+                    {"stars": 3, "destructionPercentage": 100},
+                    {"stars": 2, "destructionPercentage": "NaN"},
+                ],
+                "defenses": [{"stars": "Infinity"}],
+            }
+        ]
+    }
+    opener = _StubOpener(_FakeResponse(json.dumps(ck_payload).encode("utf-8"), status=200))
+    res = coc_api.fetch_clashking_war_stats("abc12345", limit=10, opener=opener)
+    assert res.success is True
+    assert opener.last_request.full_url == "https://api.clashk.ing/v2/player/%23ABC12345/war/stats?limit=10"
+    assert opener.last_request.get_header("Authorization") is None
+    assert res.stats is not None
+    assert res.stats["wars_tracked"] == 1
+    assert res.stats["total_attacks"] == 2
+    assert res.stats["three_stars"] == 1
+    assert res.stats["avg_destruction"] == 100.0
+    assert res.stats["avg_defense_stars"] == 0.0
+
+
+def test_backoff_and_war_cache_roundtrip(tmp_path: Path) -> None:
+    assert coc_api.compute_next_poll_delay_minutes(5, 0) == 5
+    assert coc_api.compute_next_poll_delay_minutes(5, 1) == 10
+    assert coc_api.compute_next_poll_delay_minutes(5, 4) == 60
+
+    payload = {"clan_tag": "#CLAN999", "current_war": {"state": "notInWar"}, "capital_raid": None}
+    coc_api.write_war_cache(tmp_path, payload)
+    loaded = coc_api.read_war_cache(tmp_path)
+    assert loaded is not None
+    assert loaded["clan_tag"] == "#CLAN999"
+    assert loaded["current_war"]["state"] == "notInWar"
+    (tmp_path / coc_api.WAR_CACHE_FILE).write_text("{bad", encoding="utf-8")
+    assert coc_api.read_war_cache(tmp_path) is None
+
+
+def test_config_clashking_roundtrip(tmp_path: Path) -> None:
+    cfg = coc_api.CocApiConfig(enabled=True, token="tok", poll_minutes=7, clashking_enabled=True)
+    coc_api.save_config(tmp_path, cfg)
+    loaded = coc_api.load_config(tmp_path)
+    assert loaded.clashking_enabled is True
+    assert loaded.effective_poll_minutes == 7
+
