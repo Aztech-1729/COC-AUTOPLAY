@@ -24,9 +24,6 @@ Multi-account Clash of Clans automation for Windows with a native `.NET 10` desk
 
 ![COC-AUTOPLAY Desktop Dashboard](readme/dotnet_dashboard.png)
 
-<details>
-<summary><strong>More screenshots</strong></summary>
-
 | Live Video | Account Profile |
 |---|---|
 | ![Live Video](readme/dotnet_live.png) | ![Account Profile](readme/dotnet_account_detail.png) |
@@ -42,8 +39,6 @@ Multi-account Clash of Clans automation for Windows with a native `.NET 10` desk
 | Free Rewards | Settings |
 |---|---|
 | ![Free Rewards](readme/dotnet_rewards.png) | ![Settings](readme/dotnet_settings.png) |
-
-</details>
 
 ---
 
