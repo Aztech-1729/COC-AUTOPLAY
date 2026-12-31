@@ -377,6 +377,64 @@
               </Grid>
             </Border>
 
+            <!-- ROW 2.5: Live Clan War & Capital Raid Strip (only visible when API war/raid data exists) -->
+            <Border IsVisible="{Binding HasWarOrRaidData}"
+                    Classes="glass-card"
+                    Padding="0"
+                    ToolTip.Tip="{Binding WarRaidTooltipText}"
+                    AutomationProperties.Name="Live Clan War and Capital Raid status">
+              <Grid ColumnDefinitions="1.15*,0.85*">
+                <Border Grid.Column="0" BorderBrush="#26231F" BorderThickness="0,0,1,0" Padding="12,6">
+                  <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="7">
+                    <TextBlock Grid.Column="0" Classes="kpi-label" FontSize="8.5" Text="CLAN WAR" VerticalAlignment="Center" />
+                    <Border Grid.Column="1" Classes="pill" Padding="5,1" Background="{Binding WarBadgeBg}" BorderBrush="{Binding WarBadgeBorder}">
+                      <TextBlock Text="{Binding WarStateBadgeText}" FontSize="8" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="{Binding WarBadgeFg}" />
+                    </Border>
+                    <TextBlock Grid.Column="2"
+                               Text="{Binding WarSummaryText}"
+                               FontSize="10"
+                               FontFamily="Cascadia Mono, Consolas, monospace"
+                               Foreground="#EDE8E0"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+                    <Border Grid.Column="3"
+                            IsVisible="{Binding HasClashKingStats}"
+                            Classes="pill"
+                            Padding="5,1"
+                            Background="#1B1815"
+                            BorderBrush="#36312B"
+                            ToolTip.Tip="{Binding ClashKingTooltipText}">
+                      <TextBlock Text="{Binding ClashKingBadgeText}" FontSize="8" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#D4A34A" />
+                    </Border>
+                  </Grid>
+                </Border>
+
+                <Border Grid.Column="1" Padding="12,6">
+                  <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="7">
+                    <TextBlock Grid.Column="0" Classes="kpi-label" FontSize="8.5" Text="CAPITAL RAID" VerticalAlignment="Center" />
+                    <Border Grid.Column="1" Classes="pill" Padding="5,1" Background="{Binding RaidBadgeBg}" BorderBrush="{Binding RaidBadgeBorder}">
+                      <TextBlock Text="{Binding RaidStateBadgeText}" FontSize="8" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="{Binding RaidBadgeFg}" />
+                    </Border>
+                    <TextBlock Grid.Column="2"
+                               Text="{Binding RaidSummaryText}"
+                               FontSize="10"
+                               FontFamily="Cascadia Mono, Consolas, monospace"
+                               Foreground="#EDE8E0"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+                    <Border Grid.Column="3"
+                            IsVisible="{Binding HasRaidPlayerProgress}"
+                            Classes="pill"
+                            Padding="5,1"
+                            Background="#193FB968"
+                            BorderBrush="#443FB968">
+                      <TextBlock Text="{Binding RaidPlayerSummaryText}" FontSize="8" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="#6ED290" />
+                    </Border>
+                  </Grid>
+                </Border>
+              </Grid>
+            </Border>
+
             <!-- ROW 3: Real Heroes 5-Card Portrait Showcase -->
             <Border Classes="glass-card"
                     Padding="12,8"

@@ -12,8 +12,8 @@ Uses Python's standard library (``urllib`` + ``tomllib`` + ``json``) only.
 from __future__ import annotations
 
 import json
+import math
 import os
-import socket
 import tempfile
 import tomllib
 import urllib.error
@@ -25,10 +25,15 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_BASE_URL = "https://api.clashofclans.com/v1"
+CLASHKING_BASE_URL = "https://api.clashk.ing"
+CLASHKING_SOURCE = "clashking_v2"
+CLASHKING_TIMEOUT_SECONDS = 6.0
 CONFIG_FILE = "coc_api.toml"
 CACHE_FILE = "coc_api_cache.json"
+WAR_CACHE_FILE = "coc_api_war_cache.json"
 TOKEN_ENV_VAR = "COC_API_TOKEN"
 DEFAULT_POLL_MINUTES = 5
+MAX_BACKOFF_MINUTES = 60
 DEFAULT_TIMEOUT_SECONDS = 12.0
 OFFICIAL_SOURCE = "official_api"
 MAX_RESPONSE_BYTES = 2_000_000
@@ -73,6 +78,7 @@ class CocApiConfig:
     token: str = ""
     poll_minutes: int = DEFAULT_POLL_MINUTES
     base_url: str = DEFAULT_BASE_URL
+    clashking_enabled: bool = False
 
     def resolve_effective_token(self, env_token: str | None = None) -> str:
         env_val = os.environ.get(TOKEN_ENV_VAR, "") if env_token is None else env_token
@@ -92,7 +98,7 @@ class CocApiConfig:
         tok = "(set)" if self.token.strip() else "(unset)"
         return (
             f"CocApiConfig(enabled={self.enabled!r}, poll_minutes={self.effective_poll_minutes}, "
-            f"base_url={self.effective_base_url!r}, token={tok})"
+            f"base_url={self.effective_base_url!r}, clashking_enabled={self.clashking_enabled!r}, token={tok})"
         )
 
 
@@ -100,6 +106,34 @@ class CocApiConfig:
 class CocApiResult:
     success: bool
     player: dict[str, Any] | None
+    status_code: int | None
+    error_kind: str
+    message: str
+
+
+@dataclass(frozen=True, slots=True)
+class CocApiWarResult:
+    success: bool
+    war: dict[str, Any] | None
+    status_code: int | None
+    error_kind: str
+    message: str
+    is_private_war_log: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class CocApiCapitalRaidResult:
+    success: bool
+    raid_season: dict[str, Any] | None
+    status_code: int | None
+    error_kind: str
+    message: str
+
+
+@dataclass(frozen=True, slots=True)
+class ClashKingWarStatsResult:
+    success: bool
+    stats: dict[str, Any] | None
     status_code: int | None
     error_kind: str
     message: str
@@ -151,6 +185,37 @@ def build_player_url(base_url: str, raw_tag: str) -> str:
     return f"{normalize_base_url(base_url)}/players/{encode_player_tag(tag)}"
 
 
+def build_current_war_url(base_url: str, raw_clan_tag: str) -> str:
+    tag = normalize_player_tag(raw_clan_tag)
+    if not tag:
+        raise ValueError("Invalid Clash of Clans clan tag.")
+    return f"{normalize_base_url(base_url)}/clans/{encode_player_tag(tag)}/currentwar"
+
+
+def build_capital_raid_seasons_url(base_url: str, raw_clan_tag: str, *, limit: int = 1) -> str:
+    tag = normalize_player_tag(raw_clan_tag)
+    if not tag:
+        raise ValueError("Invalid Clash of Clans clan tag.")
+    clamped = max(1, min(10, int(limit)))
+    return f"{normalize_base_url(base_url)}/clans/{encode_player_tag(tag)}/capitalraidseasons?limit={clamped}"
+
+
+def build_clashking_war_stats_url(raw_player_tag: str, *, limit: int = 10) -> str:
+    tag = normalize_player_tag(raw_player_tag)
+    if not tag:
+        raise ValueError("Invalid Clash of Clans player tag.")
+    clamped = max(1, min(25, int(limit)))
+    return f"{CLASHKING_BASE_URL}/v2/player/{encode_player_tag(tag)}/war/stats?limit={clamped}"
+
+
+def compute_next_poll_delay_minutes(base_poll_minutes: int, consecutive_failures: int) -> int:
+    clamped = max(1, min(60, int(base_poll_minutes)))
+    if consecutive_failures <= 0:
+        return clamped
+    scaled = clamped * (2 ** min(int(consecutive_failures), 6))
+    return min(scaled, MAX_BACKOFF_MINUTES)
+
+
 def _escape_toml_string(value: str) -> str:
     return (
         str(value)
@@ -185,7 +250,14 @@ def load_config_file(path: Path | str) -> CocApiConfig:
     poll = max(1, min(60, int(raw_poll))) if isinstance(raw_poll, (int, float)) and not isinstance(raw_poll, bool) else DEFAULT_POLL_MINUTES
     token = str(src.get("token", "")).strip() if isinstance(src.get("token"), str) else ""
     base_url = normalize_base_url(src.get("base_url")) if isinstance(src.get("base_url"), str) else DEFAULT_BASE_URL
-    return CocApiConfig(enabled=enabled, token=token, poll_minutes=poll, base_url=base_url)
+    ck_enabled = bool(src["clashking_enabled"]) if isinstance(src.get("clashking_enabled"), bool) else False
+    return CocApiConfig(
+        enabled=enabled,
+        token=token,
+        poll_minutes=poll,
+        base_url=base_url,
+        clashking_enabled=ck_enabled,
+    )
 
 
 def save_config(workspace_root: Path | str, config: CocApiConfig) -> Path:
@@ -203,6 +275,7 @@ def save_config_file(path: Path | str, config: CocApiConfig) -> Path:
         f"enabled = {'true' if config.enabled else 'false'}\n"
         f"poll_minutes = {config.effective_poll_minutes}\n"
         f'base_url = "{_escape_toml_string(config.effective_base_url)}"\n'
+        f"clashking_enabled = {'true' if config.clashking_enabled else 'false'}\n"
         f'token = "{_escape_toml_string(clean_tok)}"\n'
     )
     _atomic_write_text(target, content, prefix=".coc_api.")
@@ -428,7 +501,279 @@ def parse_player_payload(data: dict[str, Any], *, fetched_at: str | None = None)
     }
 
 
-def _map_http_error(status_code: int, tag: str, raw_body: bytes, token: str) -> CocApiResult:
+def _as_float(value: Any) -> float:
+    f = _as_finite_float_opt(value)
+    return f if f is not None else 0.0
+
+
+def _as_finite_float_opt(value: Any) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        f = float(value)
+        return f if math.isfinite(f) else None
+    if isinstance(value, str):
+        raw = value.strip()
+        if raw.casefold() in ("", "nan", "infinity", "-infinity", "+infinity"):
+            return None
+        try:
+            f = float(raw)
+        except ValueError:
+            return None
+        return f if math.isfinite(f) else None
+    return None
+
+
+def _as_safe_int(value: Any) -> int:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    f = _as_finite_float_opt(value)
+    return round(f) if f is not None else 0
+
+
+def parse_clashking_war_stats_payload(
+    data: dict[str, Any],
+    *,
+    player_tag: str | None = None,
+    fetched_at: str | None = None,
+) -> dict[str, Any] | None:
+    """Aggregate verified ClashKing v2 ``/war/stats`` payload (handles Effect ``NaN``/``Infinity`` strings)."""
+    if not isinstance(data, dict):
+        return None
+    items = data.get("items")
+    if not isinstance(items, list):
+        return None
+
+    norm_tag = normalize_player_tag(player_tag)
+    wars_tracked = 0
+    total_attacks = 0
+    three_stars = 0
+    total_stars = 0
+    destruction_sum = 0.0
+    destruction_count = 0
+    total_defenses = 0
+    defense_stars_sum = 0
+
+    for war in items:
+        if not isinstance(war, dict):
+            continue
+        wars_tracked += 1
+        if not norm_tag and isinstance(war.get("player"), dict):
+            norm_tag = normalize_player_tag(war["player"].get("tag"))
+
+        attacks = war.get("attacks")
+        if isinstance(attacks, list):
+            for atk in attacks:
+                if not isinstance(atk, dict):
+                    continue
+                stars = max(0, min(3, _as_safe_int(atk.get("stars"))))
+                total_attacks += 1
+                total_stars += stars
+                if stars == 3:
+                    three_stars += 1
+                pct = _as_finite_float_opt(atk.get("destructionPercentage"))
+                if pct is not None:
+                    destruction_sum += max(0.0, min(100.0, pct))
+                    destruction_count += 1
+
+        defenses = war.get("defenses")
+        if isinstance(defenses, list):
+            for df in defenses:
+                if not isinstance(df, dict):
+                    continue
+                total_defenses += 1
+                defense_stars_sum += max(0, min(3, _as_safe_int(df.get("stars"))))
+
+    return {
+        "player_tag": norm_tag,
+        "wars_tracked": wars_tracked,
+        "total_attacks": total_attacks,
+        "three_stars": three_stars,
+        "total_stars": total_stars,
+        "avg_stars": (total_stars / total_attacks) if total_attacks > 0 else 0.0,
+        "avg_destruction": (destruction_sum / destruction_count) if destruction_count > 0 else 0.0,
+        "three_star_rate": (three_stars * 100.0 / total_attacks) if total_attacks > 0 else 0.0,
+        "total_defenses": total_defenses,
+        "avg_defense_stars": (defense_stars_sum / total_defenses) if total_defenses > 0 else 0.0,
+        "fetched_at": fetched_at or datetime.now(UTC).isoformat(),
+        "source": CLASHKING_SOURCE,
+    }
+
+
+def fetch_clashking_war_stats(
+    raw_player_tag: str | None,
+    *,
+    limit: int = 10,
+    timeout: float = CLASHKING_TIMEOUT_SECONDS,
+    opener: Any | None = None,
+) -> ClashKingWarStatsResult:
+    """Read-only public ClashKing war stats lookup (never sends Authorization Bearer headers)."""
+    tag = normalize_player_tag(raw_player_tag)
+    if not tag:
+        return ClashKingWarStatsResult(False, None, None, "invalid_tag", "Player tag is missing or invalid for ClashKing lookup.")
+
+    url = build_clashking_war_stats_url(tag, limit=limit)
+    req = urllib.request.Request(url, headers={"Accept": "application/json"}, method="GET")
+    http = opener if opener is not None else urllib.request.build_opener(_NoRedirectHandler())
+    try:
+        with http.open(req, timeout=timeout) as resp:
+            status = int(getattr(resp, "status", 200))
+            body = resp.read(MAX_RESPONSE_BYTES + 1)
+            if len(body) > MAX_RESPONSE_BYTES:
+                return ClashKingWarStatsResult(False, None, status, "invalid_response", "ClashKing response exceeds limit.")
+            if 300 <= status <= 399:
+                return ClashKingWarStatsResult(False, None, status, "http_error", f"ClashKing HTTP {status} redirect refused.")
+            if status == 404:
+                return ClashKingWarStatsResult(False, None, status, "not_found", f"No ClashKing war history for {tag}.")
+            if status == 429:
+                return ClashKingWarStatsResult(False, None, status, "rate_limited", "ClashKing rate limited (429).")
+            if not (200 <= status < 300):
+                return ClashKingWarStatsResult(False, None, status, "http_error", f"ClashKing HTTP {status}.")
+            try:
+                raw_json = json.loads(body.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError) as exc:
+                return ClashKingWarStatsResult(False, None, status, "invalid_response", f"Malformed ClashKing JSON ({exc}).")
+            stats = parse_clashking_war_stats_payload(raw_json, player_tag=tag)
+            if stats is None:
+                return ClashKingWarStatsResult(False, None, status, "invalid_response", "Invalid ClashKing war stats payload.")
+            return ClashKingWarStatsResult(
+                True,
+                stats,
+                status,
+                "none",
+                f"ClashKing: {stats['wars_tracked']} wars, {stats['total_attacks']} atk",
+            )
+    except urllib.error.HTTPError as exc:
+        code = int(exc.code)
+        if code == 404:
+            return ClashKingWarStatsResult(False, None, code, "not_found", f"No ClashKing war history for {tag}.")
+        if code == 429:
+            return ClashKingWarStatsResult(False, None, code, "rate_limited", "ClashKing rate limited (429).")
+        return ClashKingWarStatsResult(False, None, code, "http_error", f"ClashKing HTTP {code}.")
+    except TimeoutError:
+        return ClashKingWarStatsResult(False, None, None, "timeout", "ClashKing request timed out.")
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, TimeoutError):
+            return ClashKingWarStatsResult(False, None, None, "timeout", "ClashKing request timed out.")
+        return ClashKingWarStatsResult(False, None, None, "network_error", f"ClashKing unavailable ({type(exc.reason).__name__}).")
+    except OSError as exc:
+        return ClashKingWarStatsResult(False, None, None, "network_error", f"ClashKing unavailable ({type(exc).__name__}).")
+
+
+def _parse_coc_timestamp(raw: Any) -> str | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    s = raw.strip()
+    for fmt in ("%Y%m%dT%H%M%S.%fZ", "%Y%m%dT%H%M%SZ"):
+        try:
+            return datetime.strptime(s, fmt).replace(tzinfo=UTC).isoformat()
+        except ValueError:
+            pass
+    try:
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        return dt.astimezone(UTC).isoformat()
+    except ValueError:
+        return None
+
+
+def _parse_war_clan(parent: dict[str, Any], key: str) -> dict[str, Any] | None:
+    el = parent.get(key)
+    if not isinstance(el, dict):
+        return None
+    raw_tag = str(el.get("tag", "")).strip()
+    name = str(el.get("name", "")).strip()
+    if not raw_tag and not name:
+        return None
+    return {
+        "tag": normalize_player_tag(raw_tag) if raw_tag else "",
+        "name": name,
+        "clan_level": _as_int(el.get("clanLevel")),
+        "stars": _as_int(el.get("stars")),
+        "destruction_percentage": _as_float(el.get("destructionPercentage")),
+        "attacks": _as_int(el.get("attacks")),
+    }
+
+
+def parse_current_war_payload(data: dict[str, Any], *, fetched_at: str | None = None) -> dict[str, Any] | None:
+    if not isinstance(data, dict):
+        return None
+    state = str(data.get("state", "")).strip()
+    if not state:
+        return None
+    return {
+        "state": state,
+        "team_size": _as_int(data.get("teamSize")),
+        "attacks_per_member": _as_int(data.get("attacksPerMember")),
+        "preparation_start_time": _parse_coc_timestamp(data.get("preparationStartTime")),
+        "start_time": _parse_coc_timestamp(data.get("startTime")),
+        "end_time": _parse_coc_timestamp(data.get("endTime")),
+        "clan": _parse_war_clan(data, "clan"),
+        "opponent": _parse_war_clan(data, "opponent"),
+        "war_log_private": False,
+        "status_message": None,
+        "fetched_at": fetched_at or datetime.now(UTC).isoformat(),
+    }
+
+
+def parse_capital_raid_season_payload(
+    data: dict[str, Any],
+    *,
+    player_tag: str | None = None,
+    fetched_at: str | None = None,
+) -> dict[str, Any] | None:
+    if not isinstance(data, dict):
+        return None
+    target: Any = data
+    if "items" in data:
+        items = data.get("items")
+        if not isinstance(items, list) or not items:
+            return None
+        target = items[0]
+    if not isinstance(target, dict):
+        return None
+
+    norm_player = normalize_player_tag(player_tag)
+    player_progress: dict[str, Any] | None = None
+    members = target.get("members")
+    if norm_player and isinstance(members, list):
+        for m in members:
+            if not isinstance(m, dict):
+                continue
+            mtag = normalize_player_tag(m.get("tag"))
+            if mtag == norm_player:
+                player_progress = {
+                    "tag": mtag,
+                    "name": str(m.get("name", "")).strip(),
+                    "attacks": _as_int(m.get("attacks")),
+                    "attack_limit": _as_int(m.get("attackLimit")),
+                    "bonus_attack_limit": _as_int(m.get("bonusAttackLimit")),
+                    "capital_resources_looted": _as_int(m.get("capitalResourcesLooted")),
+                }
+                break
+
+    return {
+        "state": str(target.get("state", "unknown")).strip() or "unknown",
+        "start_time": _parse_coc_timestamp(target.get("startTime")),
+        "end_time": _parse_coc_timestamp(target.get("endTime")),
+        "capital_total_loot": _as_int(target.get("capitalTotalLoot")),
+        "raids_completed": _as_int(target.get("raidsCompleted")),
+        "total_attacks": _as_int(target.get("totalAttacks")),
+        "enemy_districts_destroyed": _as_int(target.get("enemyDistrictsDestroyed")),
+        "offensive_reward": _as_int(target.get("offensiveReward")),
+        "defensive_reward": _as_int(target.get("defensiveReward")),
+        "player_progress": player_progress,
+        "fetched_at": fetched_at or datetime.now(UTC).isoformat(),
+    }
+
+
+def _map_http_error(
+    status_code: int,
+    tag: str,
+    raw_body: bytes,
+    token: str,
+    *,
+    is_current_war: bool = False,
+) -> CocApiResult:
     reason = ""
     api_msg = ""
     try:
@@ -449,11 +794,19 @@ def _map_http_error(status_code: int, tag: str, raw_body: bytes, token: str) -> 
             error_kind="invalid_ip",
             message=f"IP mismatch (403): {detail} — update key at developer.clashofclans.com.",
         )
+    if (
+        status_code == 403
+        and is_current_war
+        and reason.casefold() != "accessdenied.invalidauth"
+        and "authorization" not in safe_msg.casefold()
+    ):
+        return CocApiResult(False, None, status_code, "private_war_log", "War log private")
     if status_code in (401, 403):
         detail = safe_msg or "verify Bearer token at developer.clashofclans.com."
         return CocApiResult(False, None, status_code, "unauthorized", f"Unauthorized ({status_code}): {detail}")
     if status_code == 404:
-        return CocApiResult(False, None, status_code, "not_found", f"Player {tag} not found (404).")
+        label = "Clan" if is_current_war else "Player"
+        return CocApiResult(False, None, status_code, "not_found", f"{label} {tag} not found (404).")
     if status_code == 429:
         return CocApiResult(False, None, status_code, "rate_limited", "Rate limited (429): backing off; keeping cached data.")
     if status_code == 503:
@@ -468,6 +821,57 @@ def _map_http_error(status_code: int, tag: str, raw_body: bytes, token: str) -> 
         )
     detail = safe_msg or "request failed."
     return CocApiResult(False, None, status_code, "http_error", f"HTTP {status_code}: {detail}")
+
+
+def _send_get_json(
+    url: str,
+    tag_label: str,
+    *,
+    token: str,
+    timeout: float,
+    opener: Any | None,
+    is_current_war: bool = False,
+) -> tuple[bool, Any, int | None, str, str]:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+        },
+        method="GET",
+    )
+    http = opener if opener is not None else urllib.request.build_opener(_NoRedirectHandler())
+    try:
+        with http.open(req, timeout=timeout) as resp:
+            status = int(getattr(resp, "status", 200))
+            body = resp.read(MAX_RESPONSE_BYTES + 1)
+            if len(body) > MAX_RESPONSE_BYTES:
+                return False, None, status, "invalid_response", "Response exceeds maximum allowed size."
+            if 300 <= status <= 399 or not (200 <= status < 300):
+                err = _map_http_error(status, tag_label, body, token, is_current_war=is_current_war)
+                return False, None, err.status_code, err.error_kind, err.message
+            try:
+                raw_json = json.loads(body.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError) as exc:
+                return False, None, status, "invalid_response", f"Malformed JSON ({exc})."
+            return True, raw_json, status, "none", ""
+    except urllib.error.HTTPError as exc:
+        try:
+            err_body = exc.read(64_000) if exc.fp is not None else b""
+        except OSError:
+            err_body = b""
+        err = _map_http_error(int(exc.code), tag_label, err_body, token, is_current_war=is_current_war)
+        return False, None, err.status_code, err.error_kind, err.message
+    except TimeoutError:
+        return False, None, None, "timeout", "API request timed out; keeping cached data."
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, TimeoutError):
+            return False, None, None, "timeout", "API request timed out; keeping cached data."
+        safe = _sanitize(str(exc.reason), token)
+        return False, None, None, "network_error", f"Network error: {safe}; keeping cached data."
+    except OSError as exc:
+        safe = _sanitize(str(exc), token)
+        return False, None, None, "network_error", f"Network error: {safe}; keeping cached data."
 
 
 def fetch_player(
@@ -501,57 +905,119 @@ def fetch_player(
             "Player tag is missing or invalid (expected format like #ABC12345).",
         )
 
-    url = build_player_url(base_url, tag)
-    req = urllib.request.Request(
-        url,
-        headers={
-            "Authorization": f"Bearer {effective_token}",
-            "Accept": "application/json",
-        },
-        method="GET",
+    ok, raw_json, status, err_kind, err_msg = _send_get_json(
+        build_player_url(base_url, tag),
+        tag,
+        token=effective_token,
+        timeout=timeout,
+        opener=opener,
     )
-    http = opener if opener is not None else urllib.request.build_opener(_NoRedirectHandler())
+    if not ok:
+        return CocApiResult(False, None, status, err_kind, err_msg)
 
-    try:
-        with http.open(req, timeout=timeout) as resp:
-            status = int(getattr(resp, "status", 200))
-            body = resp.read(MAX_RESPONSE_BYTES + 1)
-            if len(body) > MAX_RESPONSE_BYTES:
-                return CocApiResult(False, None, status, "invalid_response", "Response exceeds maximum allowed size.")
-            if 300 <= status <= 399:
-                return _map_http_error(status, tag, body, effective_token)
-            if not (200 <= status < 300):
-                return _map_http_error(status, tag, body, effective_token)
-            try:
-                raw_json = json.loads(body.decode("utf-8"))
-            except (UnicodeDecodeError, ValueError) as exc:
-                return CocApiResult(False, None, status, "invalid_response", f"Malformed player JSON ({exc}).")
-            player = parse_player_payload(raw_json)
-            if player is None:
-                return CocApiResult(False, None, status, "invalid_response", "Invalid player JSON payload from Clash of Clans API.")
-            return CocApiResult(
-                True,
-                player,
-                status,
-                "none",
-                f"Synced {player['tag']} (TH{player['town_hall_level']})",
-            )
-    except urllib.error.HTTPError as exc:
-        try:
-            err_body = exc.read(64_000) if exc.fp is not None else b""
-        except OSError:
-            err_body = b""
-        return _map_http_error(int(exc.code), tag, err_body, effective_token)
-    except (TimeoutError, socket.timeout):
-        return CocApiResult(False, None, None, "timeout", "API request timed out; keeping cached data.")
-    except urllib.error.URLError as exc:
-        if isinstance(exc.reason, (TimeoutError, socket.timeout)):
-            return CocApiResult(False, None, None, "timeout", "API request timed out; keeping cached data.")
-        safe = _sanitize(str(exc.reason), effective_token)
-        return CocApiResult(False, None, None, "network_error", f"Network error: {safe}; keeping cached data.")
-    except OSError as exc:
-        safe = _sanitize(str(exc), effective_token)
-        return CocApiResult(False, None, None, "network_error", f"Network error: {safe}; keeping cached data.")
+    player = parse_player_payload(raw_json)
+    if player is None:
+        return CocApiResult(False, None, status, "invalid_response", "Invalid player JSON payload from Clash of Clans API.")
+    return CocApiResult(
+        True,
+        player,
+        status,
+        "none",
+        f"Synced {player['tag']} (TH{player['town_hall_level']})",
+    )
+
+
+def fetch_current_war(
+    raw_clan_tag: str | None,
+    *,
+    token: str | None = None,
+    base_url: str = DEFAULT_BASE_URL,
+    timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    opener: Any | None = None,
+) -> CocApiWarResult:
+    """Fetch live clan war via ``GET /v1/clans/%23CLANTAG/currentwar``."""
+    effective_token = (token or "").strip()
+    if not effective_token:
+        return CocApiWarResult(
+            False, None, None, "missing_token",
+            "API token not configured. Set COC_API_TOKEN or save a key from developer.clashofclans.com.",
+        )
+    if "\r" in effective_token or "\n" in effective_token:
+        return CocApiWarResult(False, None, None, "unauthorized", "API token contains invalid newline/control characters.")
+
+    clan_tag = normalize_player_tag(raw_clan_tag)
+    if not clan_tag:
+        return CocApiWarResult(
+            False, None, None, "invalid_tag",
+            "Clan tag is missing or invalid (expected format like #CLAN999).",
+        )
+
+    ok, raw_json, status, err_kind, err_msg = _send_get_json(
+        build_current_war_url(base_url, clan_tag),
+        clan_tag,
+        token=effective_token,
+        timeout=timeout,
+        opener=opener,
+        is_current_war=True,
+    )
+    if not ok:
+        if status == 403 and err_kind == "private_war_log":
+            priv = {
+                "state": "privateWarLog",
+                "war_log_private": True,
+                "status_message": "War log private",
+                "fetched_at": datetime.now(UTC).isoformat(),
+            }
+            return CocApiWarResult(False, priv, 403, "private_war_log", "War log private", is_private_war_log=True)
+        return CocApiWarResult(False, None, status, err_kind, err_msg)
+
+    war = parse_current_war_payload(raw_json)
+    if war is None:
+        return CocApiWarResult(False, None, status, "invalid_response", "Invalid currentwar JSON payload from Clash of Clans API.")
+    return CocApiWarResult(True, war, status, "none", f"War state: {war['state']}")
+
+
+def fetch_capital_raid_seasons(
+    raw_clan_tag: str | None,
+    *,
+    player_tag: str | None = None,
+    limit: int = 1,
+    token: str | None = None,
+    base_url: str = DEFAULT_BASE_URL,
+    timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    opener: Any | None = None,
+) -> CocApiCapitalRaidResult:
+    """Fetch latest capital raid season via ``GET /v1/clans/%23CLANTAG/capitalraidseasons?limit=1``."""
+    effective_token = (token or "").strip()
+    if not effective_token:
+        return CocApiCapitalRaidResult(
+            False, None, None, "missing_token",
+            "API token not configured. Set COC_API_TOKEN or save a key from developer.clashofclans.com.",
+        )
+    if "\r" in effective_token or "\n" in effective_token:
+        return CocApiCapitalRaidResult(False, None, None, "unauthorized", "API token contains invalid newline/control characters.")
+
+    clan_tag = normalize_player_tag(raw_clan_tag)
+    if not clan_tag:
+        return CocApiCapitalRaidResult(
+            False, None, None, "invalid_tag",
+            "Clan tag is missing or invalid (expected format like #CLAN999).",
+        )
+
+    ok, raw_json, status, err_kind, err_msg = _send_get_json(
+        build_capital_raid_seasons_url(base_url, clan_tag, limit=limit),
+        clan_tag,
+        token=effective_token,
+        timeout=timeout,
+        opener=opener,
+    )
+    if not ok:
+        return CocApiCapitalRaidResult(False, None, status, err_kind, err_msg)
+
+    raid = parse_capital_raid_season_payload(raw_json, player_tag=player_tag)
+    if raid is None:
+        return CocApiCapitalRaidResult(False, None, status, "invalid_response", "No capital raid season data returned by Clash of Clans API.")
+    return CocApiCapitalRaidResult(True, raid, status, "none", f"Capital raid: {raid['state']}")
 
 
 def write_cache(instance_dir: Path | str, player: dict[str, Any]) -> Path:
@@ -564,6 +1030,25 @@ def write_cache(instance_dir: Path | str, player: dict[str, Any]) -> Path:
 
 def read_cache(instance_dir: Path | str) -> dict[str, Any] | None:
     path = Path(instance_dir) / CACHE_FILE
+    if not path.is_file():
+        return None
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def write_war_cache(instance_dir: Path | str, war_cache: dict[str, Any]) -> Path:
+    folder = Path(instance_dir)
+    target = folder / WAR_CACHE_FILE
+    encoded = json.dumps(war_cache, ensure_ascii=False, indent=2) + "\n"
+    _atomic_write_text(target, encoded, prefix=".coc_api_war_cache.")
+    return target
+
+
+def read_war_cache(instance_dir: Path | str) -> dict[str, Any] | None:
+    path = Path(instance_dir) / WAR_CACHE_FILE
     if not path.is_file():
         return None
     try:
@@ -609,8 +1094,10 @@ def sync_account(
     env_token: str | None = None,
     opener: Any | None = None,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    include_war_and_raids: bool = True,
+    clashking_opener: Any | None = None,
 ) -> CocApiResult:
-    """Fetch and atomically cache live API data for one account instance."""
+    """Fetch and atomically cache live API data (plus optional clan war, capital raid, and opt-in ClashKing stats)."""
     cfg_root = Path(workspace_root) if workspace_root is not None else Path(instance_dir)
     cfg = load_config(cfg_root)
     tok = cfg.resolve_effective_token(env_token)
@@ -618,4 +1105,58 @@ def sync_account(
     result = fetch_player(tag, token=tok, base_url=cfg.effective_base_url, timeout=timeout, opener=opener)
     if result.success and result.player is not None:
         write_cache(instance_dir, result.player)
+        if include_war_and_raids:
+            clan = result.player.get("clan")
+            clan_tag = normalize_player_tag(clan.get("tag")) if isinstance(clan, dict) else ""
+            clan_name = str(clan.get("name", "")).strip() if isinstance(clan, dict) else ""
+            effective_player_tag = str(result.player.get("tag") or tag)
+            prev = read_war_cache(instance_dir)
+            ck_stats = prev.get("clashking_war_stats") if isinstance(prev, dict) else None
+            if cfg.clashking_enabled:
+                ck_res = fetch_clashking_war_stats(effective_player_tag, opener=clashking_opener)
+                if ck_res.success and ck_res.stats is not None:
+                    ck_stats = ck_res.stats
+            if clan_tag:
+                war_res = fetch_current_war(clan_tag, token=tok, base_url=cfg.effective_base_url, timeout=timeout, opener=opener)
+                raid_res = fetch_capital_raid_seasons(
+                    clan_tag,
+                    player_tag=effective_player_tag,
+                    token=tok,
+                    base_url=cfg.effective_base_url,
+                    timeout=timeout,
+                    opener=opener,
+                )
+                cache_payload: dict[str, Any] = {
+                    "clan_tag": clan_tag,
+                    "clan_name": clan_name,
+                    "player_tag": effective_player_tag,
+                    "current_war": (
+                        war_res.war
+                        if (war_res.success or war_res.is_private_war_log) and war_res.war is not None
+                        else (prev.get("current_war") if isinstance(prev, dict) and prev.get("clan_tag") == clan_tag else None)
+                    ),
+                    "capital_raid": (
+                        raid_res.raid_season
+                        if raid_res.success and raid_res.raid_season is not None
+                        else (prev.get("capital_raid") if isinstance(prev, dict) and prev.get("clan_tag") == clan_tag else None)
+                    ),
+                    "clashking_war_stats": ck_stats,
+                    "fetched_at": datetime.now(UTC).isoformat(),
+                    "source": OFFICIAL_SOURCE,
+                }
+                write_war_cache(instance_dir, cache_payload)
+            else:
+                write_war_cache(
+                    instance_dir,
+                    {
+                        "clan_tag": "",
+                        "clan_name": "",
+                        "player_tag": effective_player_tag,
+                        "current_war": None,
+                        "capital_raid": None,
+                        "clashking_war_stats": ck_stats,
+                        "fetched_at": datetime.now(UTC).isoformat(),
+                        "source": OFFICIAL_SOURCE,
+                    },
+                )
     return result
