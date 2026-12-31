@@ -21,10 +21,10 @@ from collections.abc import Callable, Iterator
 import numpy as np
 
 from farmbot import townhall, wordbuttons
-from farmbot.game import Game, T
+from farmbot.game import Game, GameNotInFront, T
 from farmbot.geometry import Rect
 from farmbot.platform import default_clipboard
-from farmbot.platform.base import Clipboard
+from farmbot.platform.base import Clipboard, DeviceError
 from farmbot.tasks.village import close_all_windows
 
 log = logging.getLogger(__name__)
@@ -32,6 +32,28 @@ log = logging.getLogger(__name__)
 PROFILE_AT = (68, 75)  # the player's level badge, top left
 # A swipe up over the list's left half: the settings' names, no buttons.
 LIST_SWIPE = (411, 684, 411, 274)
+
+
+def _list_swipe(game: Game) -> tuple[int, int, int, int]:
+    """``LIST_SWIPE`` clamped clear of the screen edges (unchanged at 1177x920)."""
+    x1, y1, x2, y2 = LIST_SWIPE
+    size = getattr(game, "size", None)
+    if not size or len(size) != 2:
+        return LIST_SWIPE
+    w, h = int(size[0]), int(size[1])
+    if w <= 0 or h <= 0:
+        return LIST_SWIPE
+    margin_x = max(1, round(w * 0.05))
+    margin_y = max(1, round(h * 0.12))
+    max_x = max(margin_x, w - margin_x)
+    max_y = max(margin_y, h - margin_y)
+    min_y = min(max_y, margin_y)
+    return (
+        min(max(x1, margin_x), max_x),
+        min(max(y1, min_y), max_y),
+        min(max(x2, margin_x), max_x),
+        min(max(y2, min_y), max_y),
+    )
 MAX_SWIPES = 10
 COPY_WAIT = 8.0  # seconds for the copy to reach Windows' clipboard
 FRESH = 300  # an export older than this (seconds) is an earlier one
@@ -104,10 +126,24 @@ def extract_player_tag(lines: list[tuple[Rect, str]]) -> str | None:
     return None
 
 
+def _safe_close(game: Game, *, in_front: bool, unwinding: bool) -> None:
+    if not in_front:
+        return
+    if not unwinding:
+        close_all_windows(game)
+        return
+    try:
+        close_all_windows(game)
+    except (GameNotInFront, DeviceError) as exc:
+        log.debug("Couldn't close windows while unwinding export: %s", exc)
+
+
 def read_player_tag(game: Game) -> str | None:
     """Open the player profile header, read ``#TAG`` via OCR, and close."""
     if not game.has(T.SETTINGS_TAB):
         return None
+    in_front = True
+    unwinding = False
     try:
         tab = None
         for _ in range(2):
@@ -121,14 +157,23 @@ def read_player_tag(game: Game) -> str | None:
         w, h = game.size
         header = [(r, t) for r, t in lines if r.x < w * 0.65 and r.y < h * 0.55]
         return extract_player_tag(header) or extract_player_tag(lines)
+    except GameNotInFront:
+        in_front = False
+        unwinding = True
+        raise
+    except BaseException:
+        unwinding = True
+        raise
     finally:
-        close_all_windows(game)
+        _safe_close(game, in_front=in_front, unwinding=unwinding)
 
 
 def check_snow(game: Game) -> bool | None:
     """Open Profile -> Settings -> More Settings and inspect the ``Snow`` toggle."""
     if not all(game.has(n) for n in (T.SETTINGS_TAB, T.MORE_SETTINGS, T.CLOSE)):
         return None
+    in_front = True
+    unwinding = False
     try:
         tab = None
         for _ in range(2):
@@ -151,11 +196,18 @@ def check_snow(game: Game) -> bool | None:
                 game._last_snow_on = snow_on
                 return snow_on
             if i < MAX_SWIPES:
-                game.swipe(*LIST_SWIPE, 600)
+                game.swipe(*_list_swipe(game), 600)
                 game.wait(LIST_SWIPE_WAIT)
         return None
+    except GameNotInFront:
+        in_front = False
+        unwinding = True
+        raise
+    except BaseException:
+        unwinding = True
+        raise
     finally:
-        close_all_windows(game)
+        _safe_close(game, in_front=in_front, unwinding=unwinding)
 
 
 
@@ -204,12 +256,23 @@ def copy_village(game: Game, clipboard: Clipboard | None = None, now: Callable[[
             return None
         before = clipboard.text()
         text = None
+        in_front = True
+        unwinding = False
         try:
             text = _copy(game, clipboard, now)
+        except GameNotInFront:
+            in_front = False
+            unwinding = True
+            raise
+        except BaseException:
+            unwinding = True
+            raise
         finally:
-            close_all_windows(game)
-            if before is not None and clipboard.text() != before:
-                clipboard.set_text(before)  # what was copied on the PC, back
+            try:
+                _safe_close(game, in_front=in_front, unwinding=unwinding)
+            finally:
+                if before is not None and clipboard.text() != before:
+                    clipboard.set_text(before)  # what was copied on the PC, back
         return text
 
 
@@ -241,7 +304,7 @@ def _copy(game: Game, clipboard: Clipboard, now: Callable[[], float]) -> str | N
         row = game.find(T.DATA_EXPORT)
         if row is not None or i == MAX_SWIPES:
             break
-        game.swipe(*LIST_SWIPE, 600)
+        game.swipe(*_list_swipe(game), 600)
         game.wait(LIST_SWIPE_WAIT)
     if row is None:
         log.info("Village data: no Data Export in More Settings")

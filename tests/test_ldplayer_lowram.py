@@ -174,6 +174,7 @@ def test_disable_packages_opt_in_blocks_core_and_invalid(
                 "com.google.ar.core",
                 "com.android.ld.appstore",
                 "com.android.chrome",  # sole WebView provider on LDPlayer 14
+                "com.android.devicelockcontroller",  # Android 14 protected package
                 "app.lawnchair",  # active launcher on LDPlayer 14
                 "com.google.android.gms",
                 "com.google.android.gsf",
@@ -194,6 +195,7 @@ def test_disable_packages_opt_in_blocks_core_and_invalid(
         pkgs = ldplayer.disable_packages()
     assert pkgs == ("com.android.ld.appstore", "com.google.ar.core")
     assert "Refusing to disable protected package com.android.chrome" in caplog.text
+    assert "Refusing to disable protected package com.android.devicelockcontroller" in caplog.text
     assert "Refusing to disable protected package app.lawnchair" in caplog.text
     assert "Refusing to disable protected package com.google.android.gms" in caplog.text
     assert "Refusing to disable protected package com.supercell.clashofclans" in caplog.text
@@ -210,6 +212,7 @@ def test_disable_bloat_flag_includes_verified_safe_packages(
     assert "com.google.android.syncadapters.calendar" in pkgs
     assert "com.android.providers.calendar" in pkgs
     assert "com.android.chrome" not in pkgs
+    assert "com.android.devicelockcontroller" not in pkgs
     assert "com.android.vending" not in pkgs
     assert "app.lawnchair" not in pkgs
 

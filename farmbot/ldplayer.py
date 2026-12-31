@@ -61,7 +61,6 @@ IDENTITY_KEYS = frozenset({
 OPTIONAL_BLOAT_PACKAGES = (
     "com.google.android.syncadapters.calendar",
     "com.android.bluetooth",
-    "com.android.devicelockcontroller",
     "com.android.providers.calendar",
     "com.android.imsserviceentitlement",
     "com.android.dynsystem",
@@ -97,6 +96,7 @@ PROTECTED_PACKAGE_PREFIXES = (
     "com.android.inputdevices",
     "com.android.location.fused",
     "com.android.credentialmanager",
+    "com.android.devicelockcontroller",
     "com.android.intentresolver",
     "com.android.sdksandbox",
     "com.google.android.gms",
