@@ -24,6 +24,27 @@ Multi-account Clash of Clans automation for Windows with a native `.NET 10` desk
 
 ![COC-AUTOPLAY Desktop Dashboard](readme/dotnet_dashboard.png)
 
+<details>
+<summary><strong>More screenshots</strong></summary>
+
+| Live Video | Account Profile |
+|---|---|
+| ![Live Video](readme/dotnet_live.png) | ![Account Profile](readme/dotnet_account_detail.png) |
+
+| Character Roster | Farms & Diagnostics |
+|---|---|
+| ![Character Roster](readme/dotnet_account_roster.png) | ![Farms & Diagnostics](readme/dotnet_farms.png) |
+
+| Upgrades & Timers | History & Logs |
+|---|---|
+| ![Upgrades & Timers](readme/dotnet_upgrades.png) | ![History & Logs](readme/dotnet_history.png) |
+
+| Free Rewards | Settings |
+|---|---|
+| ![Free Rewards](readme/dotnet_rewards.png) | ![Settings](readme/dotnet_settings.png) |
+
+</details>
+
 ---
 
 ## Features
