@@ -3,10 +3,10 @@
              xmlns:vm="using:CocAutoplay.App.ViewModels"
              x:Class="CocAutoplay.App.Views.SettingsView"
              x:DataType="vm:MainWindowViewModel">
-  <StackPanel Spacing="9">
+  <StackPanel Spacing="12">
     <StackPanel Spacing="2">
       <TextBlock Classes="page-title" Text="Settings" />
-      <TextBlock Classes="page-subtitle" Text="ONNX DirectML runtime, VLM advisor, scrcpy backend, FrameWatcher, Official CoC API (0 MB RAM), and MCP server." />
+      <TextBlock Classes="page-subtitle" Text="ONNX DirectML runtime, optional VLM advisor, scrcpy capture backend, FrameWatcher, and MCP stdio server." />
     </StackPanel>
 
     <!-- Row 1 -->
@@ -109,8 +109,8 @@
 
     <!-- Row 2 -->
     <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-      <Border Grid.Column="0" Classes="glass-card" Padding="14,11" ClipToBounds="True">
-        <StackPanel Spacing="8">
+      <Border Grid.Column="0" Classes="glass-card" Padding="15,13" ClipToBounds="True">
+        <StackPanel Spacing="10">
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock Classes="card-title" Text="Frame Stream Backend" VerticalAlignment="Center" />
             <Border Grid.Column="1" Classes="pill" Background="{Binding StreamProbeBadgeBg}" BorderBrush="{Binding StreamProbeBadgeBorder}">
@@ -132,8 +132,8 @@
         </StackPanel>
       </Border>
 
-      <Border Grid.Column="1" Classes="glass-card" Padding="14,11" ClipToBounds="True">
-        <StackPanel Spacing="8">
+      <Border Grid.Column="1" Classes="glass-card" Padding="15,13" ClipToBounds="True">
+        <StackPanel Spacing="10">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <StackPanel Spacing="2">
               <StackPanel Orientation="Horizontal" Spacing="8">
@@ -163,105 +163,8 @@
       </Border>
     </Grid>
 
-    <!-- Row 3: Official CoC API (Zero-RAM Live Data) -->
-    <Border Classes="glass-card" Padding="14,9" ClipToBounds="True">
-      <StackPanel Spacing="7">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-          <StackPanel Spacing="1" VerticalAlignment="Center">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <TextBlock Classes="card-title" Text="Official CoC API (Zero-RAM Live Data)" VerticalAlignment="Center" />
-              <Border Classes="pill" Background="{Binding CocApiBadgeBg}" BorderBrush="{Binding CocApiBadgeBorder}">
-                <TextBlock Text="{Binding CocApiStatusBadgeText}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="{Binding CocApiBadgeFg}" />
-              </Border>
-            </StackPanel>
-            <TextBlock Text="Opt-in live TH, XP, clan, war, capital raids, heroes, gear &amp; troops with 0 MB VM RAM (keeps village.json timers)."
-                       FontSize="10" Foreground="#7D746A" TextTrimming="CharacterEllipsis" />
-          </StackPanel>
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center"
-                        ToolTip.Tip="Auto-poll interval in minutes (clamped 1–60; exponential backoff on 429/503/network errors).">
-              <TextBlock Text="Poll (m)" FontSize="10" Foreground="#7D746A" VerticalAlignment="Center" />
-              <ComboBox ItemsSource="{Binding CocApiPollMinuteOptions}"
-                        SelectedItem="{Binding CocApiPollMinutes, Mode=TwoWay}"
-                        AutomationProperties.Name="CoC API poll minutes"
-                        MinWidth="58"
-                        Height="26"
-                        FontSize="10.5"
-                        FontFamily="Cascadia Mono, Consolas, monospace"
-                        VerticalAlignment="Center" />
-            </StackPanel>
-            <CheckBox Content="ClashKing"
-                      IsChecked="{Binding CocApiClashKingEnabled, Mode=TwoWay}"
-                      AutomationProperties.Name="Opt-in ClashKing war history"
-                      ToolTip.Tip="Opt-in read-only war history from api.clashk.ing (no auth headers sent; Creator Code: ClashKing)."
-                      FontSize="10.5"
-                      Foreground="#B5ABA0"
-                      VerticalAlignment="Center" />
-            <ToggleSwitch AutomationProperties.Name="Official CoC API"
-                          IsChecked="{Binding CocApiEnabled, Mode=TwoWay}"
-                          OnContent="On"
-                          OffContent="Off"
-                          VerticalAlignment="Center" />
-          </StackPanel>
-        </Grid>
-
-        <Grid ColumnDefinitions="*,240,Auto" ColumnSpacing="8">
-          <TextBox Grid.Column="0"
-                   PasswordChar="•"
-                   Text="{Binding CocApiTokenInput, Mode=TwoWay}"
-                   Watermark="Bearer JWT token (saved to gitignored coc_api.toml; COC_API_TOKEN env wins)"
-                   AutomationProperties.Name="CoC API Token"
-                   FontFamily="Cascadia Mono, Consolas, monospace"
-                   FontSize="11"
-                   Padding="9,6"
-                   Background="#110F0D"
-                   BorderBrush="#2E2924"
-                   Foreground="#EDE8E0" />
-          <TextBox Grid.Column="1"
-                   Text="{Binding CocApiBaseUrlInput, Mode=TwoWay}"
-                   Watermark="https://api.clashofclans.com/v1"
-                   AutomationProperties.Name="CoC API Base URL"
-                   ToolTip.Tip="Default official API. Dynamic-IP users may opt into https://cocproxy.royaleapi.dev/v1."
-                   FontFamily="Cascadia Mono, Consolas, monospace"
-                   FontSize="10.5"
-                   Padding="8,6"
-                   Background="#110F0D"
-                   BorderBrush="#2E2924"
-                   Foreground="#B5ABA0" />
-          <Button Grid.Column="2"
-                  Classes="cta-primary"
-                  Padding="12,6"
-                  FontSize="11"
-                  Content="{Binding CocApiSyncButtonText}"
-                  IsEnabled="{Binding CanSyncCocApi}"
-                  Command="{Binding SyncCocApiCommand}" />
-        </Grid>
-
-        <Border Background="#110F0D" BorderBrush="#26231F" BorderThickness="1" CornerRadius="5" Padding="10,6">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-            <TextBlock Grid.Column="0"
-                       Text="{Binding CocApiStatusMessage}"
-                       FontSize="10.5"
-                       Foreground="#B5ABA0"
-                       TextTrimming="CharacterEllipsis"
-                       ToolTip.Tip="{Binding CocApiStatusMessage}"
-                       VerticalAlignment="Center" />
-            <TextBlock Grid.Column="1"
-                       Text="{Binding CocApiLastSyncLine}"
-                       FontSize="10"
-                       FontFamily="Cascadia Mono, Consolas, monospace"
-                       Foreground="#E0AC3A"
-                       TextTrimming="CharacterEllipsis"
-                       MaxWidth="360"
-                       ToolTip.Tip="{Binding CocApiLastSyncLine}"
-                       VerticalAlignment="Center" />
-          </Grid>
-        </Border>
-      </StackPanel>
-    </Border>
-
-    <!-- Row 4: MCP Stdio Command -->
-    <Border Classes="glass-card" Padding="14,9">
+    <!-- Row 3: MCP Stdio Command -->
+    <Border Classes="glass-card" Padding="15,11">
       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
         <StackPanel Spacing="2" VerticalAlignment="Center">
           <TextBlock Classes="card-title" Text="MCP Stdio Server" />

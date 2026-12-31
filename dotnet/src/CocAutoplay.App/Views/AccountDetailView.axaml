@@ -265,9 +265,6 @@
                         <Border IsVisible="{Binding HasLeague}" Classes="pill" Background="#1B1815" BorderBrush="#2E2924" Padding="5,1">
                           <TextBlock Text="{Binding LeagueBadgeText}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#9B9186" MaxWidth="120" TextTrimming="CharacterEllipsis" />
                         </Border>
-                        <Border IsVisible="{Binding HasApiTrophies}" Classes="pill" Background="#1B1815" BorderBrush="#2E2924" Padding="5,1">
-                          <TextBlock Text="{Binding ApiTrophiesBadgeText}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#E0AC3A" />
-                        </Border>
                       </StackPanel>
                       <TextBlock Text="{Binding DetailMeta}"
                                  FontSize="10.5"
@@ -283,12 +280,6 @@
                                  Foreground="#7D746A"
                                  Margin="0,0,4,0"
                                  VerticalAlignment="Center" />
-                      <Border IsVisible="{Binding HasApiLive}" Classes="pill" Background="#193FB968" BorderBrush="#443FB968" ToolTip.Tip="{Binding ApiLiveTooltip}">
-                        <StackPanel Orientation="Horizontal" Spacing="4">
-                          <TextBlock Text="{Binding ApiLiveBadgeText}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="#6ED290" />
-                          <TextBlock Text="{Binding ApiSyncAgeLine}" FontSize="8.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#9BD8AE" />
-                        </StackPanel>
-                      </Border>
                       <Border Classes="pill" Background="{Binding VmBadgeBg}" BorderBrush="{Binding VmBadgeBorder}">
                         <TextBlock Text="{Binding VmBadgeText}"
                                    FontSize="9"
@@ -373,64 +364,6 @@
                     <ProgressBar Minimum="0" Maximum="100" Value="{Binding DarkFillPercent}" Height="4.5" CornerRadius="2" Background="#24201C" Foreground="#8E6EE6" />
                     <TextBlock Text="{Binding DarkRatioText}" FontSize="11" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#EDE8E0" />
                   </StackPanel>
-                </Border>
-              </Grid>
-            </Border>
-
-            <!-- ROW 2.5: Live Clan War & Capital Raid Strip (only visible when API war/raid data exists) -->
-            <Border IsVisible="{Binding HasWarOrRaidData}"
-                    Classes="glass-card"
-                    Padding="0"
-                    ToolTip.Tip="{Binding WarRaidTooltipText}"
-                    AutomationProperties.Name="Live Clan War and Capital Raid status">
-              <Grid ColumnDefinitions="1.15*,0.85*">
-                <Border Grid.Column="0" BorderBrush="#26231F" BorderThickness="0,0,1,0" Padding="12,6">
-                  <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="7">
-                    <TextBlock Grid.Column="0" Classes="kpi-label" FontSize="8.5" Text="CLAN WAR" VerticalAlignment="Center" />
-                    <Border Grid.Column="1" Classes="pill" Padding="5,1" Background="{Binding WarBadgeBg}" BorderBrush="{Binding WarBadgeBorder}">
-                      <TextBlock Text="{Binding WarStateBadgeText}" FontSize="8" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="{Binding WarBadgeFg}" />
-                    </Border>
-                    <TextBlock Grid.Column="2"
-                               Text="{Binding WarSummaryText}"
-                               FontSize="10"
-                               FontFamily="Cascadia Mono, Consolas, monospace"
-                               Foreground="#EDE8E0"
-                               TextTrimming="CharacterEllipsis"
-                               VerticalAlignment="Center" />
-                    <Border Grid.Column="3"
-                            IsVisible="{Binding HasClashKingStats}"
-                            Classes="pill"
-                            Padding="5,1"
-                            Background="#1B1815"
-                            BorderBrush="#36312B"
-                            ToolTip.Tip="{Binding ClashKingTooltipText}">
-                      <TextBlock Text="{Binding ClashKingBadgeText}" FontSize="8" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#D4A34A" />
-                    </Border>
-                  </Grid>
-                </Border>
-
-                <Border Grid.Column="1" Padding="12,6">
-                  <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="7">
-                    <TextBlock Grid.Column="0" Classes="kpi-label" FontSize="8.5" Text="CAPITAL RAID" VerticalAlignment="Center" />
-                    <Border Grid.Column="1" Classes="pill" Padding="5,1" Background="{Binding RaidBadgeBg}" BorderBrush="{Binding RaidBadgeBorder}">
-                      <TextBlock Text="{Binding RaidStateBadgeText}" FontSize="8" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="{Binding RaidBadgeFg}" />
-                    </Border>
-                    <TextBlock Grid.Column="2"
-                               Text="{Binding RaidSummaryText}"
-                               FontSize="10"
-                               FontFamily="Cascadia Mono, Consolas, monospace"
-                               Foreground="#EDE8E0"
-                               TextTrimming="CharacterEllipsis"
-                               VerticalAlignment="Center" />
-                    <Border Grid.Column="3"
-                            IsVisible="{Binding HasRaidPlayerProgress}"
-                            Classes="pill"
-                            Padding="5,1"
-                            Background="#193FB968"
-                            BorderBrush="#443FB968">
-                      <TextBlock Text="{Binding RaidPlayerSummaryText}" FontSize="8" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="#6ED290" />
-                    </Border>
-                  </Grid>
                 </Border>
               </Grid>
             </Border>

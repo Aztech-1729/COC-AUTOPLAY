@@ -98,10 +98,3 @@ gpu-check.json
 history.db*
 upgradable.json
 *.upgradable.json
-
-# Official Clash of Clans API token config and local player/war caches (never commit!)
-coc_api.toml
-coc_api_cache.json
-*.coc_api_cache.json
-coc_api_war_cache.json
-*.coc_api_war_cache.json
