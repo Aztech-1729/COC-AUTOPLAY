@@ -293,7 +293,9 @@ def test_ldplayer_instances_and_needed_setup(tmp_path):
     settings = ldplayer.read_settings(install, 0)
     changes = ldplayer.setup_needed(found[0], settings, DeviceConfig())
     assert changes == {"--resolution": "860,672,240", "--cpu": 2, "--manufacturer": "OnePlus",
-                       "--model": "NE2211", "basicSettings.fps": 60, "basicSettings.adbDebug": 1}
+                       "--model": "NE2211", "basicSettings.fps": 60,
+                       "basicSettings.reduceAudio": True, "basicSettings.minReduceAudio": True,
+                       "basicSettings.adbDebug": 1}
     assert "cpu 3 -> 2" in ldplayer.describe_changes(found[0], settings, changes)
 
     calls = []
@@ -302,6 +304,7 @@ def test_ldplayer_instances_and_needed_setup(tmp_path):
                       "--manufacturer", "OnePlus", "--model", "NE2211"], ["list2"]]  # (then read back)
     after = ldplayer.read_settings(install, 0)
     assert (after["basicSettings.fps"], after["basicSettings.adbDebug"]) == (60, 1)
+    assert (after["basicSettings.reduceAudio"], after["basicSettings.minReduceAudio"]) == (True, True)
     assert after["propertySettings.phoneIMEI"] == "010045025951743"  # its own identifiers are kept
     # Once modify has done its part (a fake here), nothing is left to change.
     after.update({"advancedSettings.cpuCount": 2, "propertySettings.phoneModel": "NE2211",

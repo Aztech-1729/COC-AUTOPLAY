@@ -22,7 +22,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from farmbot import ports
 from farmbot import standard
@@ -37,6 +37,64 @@ ADB_EXE = "adb.exe"
 DEFAULT_ROOTS = (Path("C:/LDPlayer"), Path("D:/LDPlayer"), Path("C:/Program Files/LDPlayer"))
 STOP_WAIT = 60  # seconds for an instance to close before its settings are written
 MEMORY_SIZES = (2048, 4096, 8192)  # MB: what ldconsole modify --memory accepts, from 2048 up
+FPS_RANGE = (15, 60)
+CPU_RANGE = (1, 4)
+ENV_MEMORY = "COCFARM_LD_MEMORY"
+ENV_FPS = "COCFARM_LD_FPS"
+ENV_CPUS = "COCFARM_LD_CPUS"
+ENV_DISABLE_PACKAGES = "COCFARM_LD_DISABLE_PACKAGES"
+ENV_DISABLE_BLOAT = "COCFARM_LD_DISABLE_BLOAT"
+# Safe non-core packages verified on LDPlayer 14 (~457 MB RSS idle via dumpsys meminfo).
+# Opt-in only via COCFARM_LD_DISABLE_BLOAT=1 so default behavior stays strictly AD_PACKAGES.
+OPTIONAL_BLOAT_PACKAGES = (
+    "com.google.android.syncadapters.calendar",
+    "com.android.bluetooth",
+    "com.android.devicelockcontroller",
+    "com.android.providers.calendar",
+    "com.android.imsserviceentitlement",
+    "com.android.dynsystem",
+)
+_PACKAGE_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$")
+PROTECTED_PACKAGE_PREFIXES = (
+    "android",
+    "app.lawnchair",
+    "com.android.chrome",  # sole WebView provider on LDPlayer 14
+    "com.android.coreservice",
+    "com.android.systemui",
+    "com.android.settings",
+    "com.android.shell",
+    "com.android.phone",
+    "com.android.providers.media",
+    "com.android.providers.downloads",
+    "com.android.providers.settings",
+    "com.android.providers.contacts",
+    "com.android.providers.telephony",
+    "com.android.webview",
+    "com.android.vending",
+    "com.android.packageinstaller",
+    "com.android.permissioncontroller",
+    "com.android.keychain",
+    "com.android.externalstorage",
+    "com.android.networkstack",
+    "com.android.tethering",
+    "com.android.wifi",
+    "com.android.certinstaller",
+    "com.android.captiveportallogin",
+    "com.android.proxyhandler",
+    "com.android.vpndialogs",
+    "com.android.inputdevices",
+    "com.android.location.fused",
+    "com.android.credentialmanager",
+    "com.android.intentresolver",
+    "com.android.sdksandbox",
+    "com.google.android.gms",
+    "com.google.android.gsf",
+    "com.google.android.webview",
+    "com.supercell",
+    "com.ldmnq.launcher",
+    "com.android.ld.launcher",
+)
+_PROTECTED_PACKAGE_PARTS = frozenset({"launcher", "inputmethod", "keyboard", "ime"})
 
 Runner = Callable[[list[str]], str]
 
@@ -187,17 +245,135 @@ def _memory(mb: int) -> int:
     return next((m for m in MEMORY_SIZES if m >= mb), MEMORY_SIZES[-1])
 
 
+def _parse_int_env(env: Mapping[str, str], name: str, default: int,
+                   low: int, high: int) -> int:
+    raw = env.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        log.warning("Invalid %s=%r; using %d", name, raw, default)
+        return default
+    if value <= 0:
+        log.warning("Invalid %s=%r; using %d", name, raw, default)
+        return default
+    if value < low or value > high:
+        clamped = max(low, min(high, value))
+        log.warning("Clamping %s=%d to %d (valid range %d-%d)", name, value, clamped, low, high)
+        return clamped
+    return value
+
+
+def desired_memory(env: Mapping[str, str] | None = None) -> int:
+    """Configured LDPlayer RAM in MB (``COCFARM_LD_MEMORY``), snapped to ``MEMORY_SIZES``."""
+    source = os.environ if env is None else env
+    default = _memory(standard.MEMORY)
+    raw = source.get(ENV_MEMORY, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        log.warning("Invalid %s=%r; using %d", ENV_MEMORY, raw, default)
+        return default
+    if value <= 0:
+        log.warning("Invalid %s=%r; using %d", ENV_MEMORY, raw, default)
+        return default
+    chosen = _memory(value)
+    if chosen != value:
+        log.warning("Adjusting %s=%d to %d (accepted: %s)", ENV_MEMORY, value, chosen,
+                    ", ".join(str(m) for m in MEMORY_SIZES))
+    return chosen
+
+
+def desired_fps(env: Mapping[str, str] | None = None) -> int:
+    """Configured LDPlayer FPS cap (``COCFARM_LD_FPS``), clamped to ``FPS_RANGE``."""
+    source = os.environ if env is None else env
+    return _parse_int_env(source, ENV_FPS, standard.FPS, FPS_RANGE[0], FPS_RANGE[1])
+
+
+def desired_cpus(env: Mapping[str, str] | None = None) -> int:
+    """Configured LDPlayer CPU core count (``COCFARM_LD_CPUS``), clamped to ``CPU_RANGE``."""
+    source = os.environ if env is None else env
+    return _parse_int_env(source, ENV_CPUS, standard.CPUS, CPU_RANGE[0], CPU_RANGE[1])
+
+
+def desired_modify(env: Mapping[str, str] | None = None) -> dict[str, tuple[str, object]]:
+    """``ldconsole modify`` targets, honoring ``COCFARM_LD_CPUS`` and ``COCFARM_LD_MEMORY``."""
+    return {
+        "--cpu": ("advancedSettings.cpuCount", desired_cpus(env)),
+        "--memory": ("advancedSettings.memorySize", desired_memory(env)),
+        "--manufacturer": ("propertySettings.phoneManufacturer", standard.MANUFACTURER),
+        "--model": ("propertySettings.phoneModel", standard.MODEL),
+    }
+
+
+def desired_config(env: Mapping[str, str] | None = None) -> dict[str, object]:
+    """Config-file targets, honoring ``COCFARM_LD_FPS`` plus lightweight audio/overlay defaults."""
+    return {
+        "basicSettings.fps": desired_fps(env),
+        "basicSettings.verticalSync": False,
+        "basicSettings.heightFrameRate": False,
+        "basicSettings.reduceAudio": True,
+        "basicSettings.minReduceAudio": True,
+        "basicSettings.displayFps": False,
+    }
+
+
+def _is_protected_package(package: str) -> bool:
+    low = package.lower()
+    if any(low == prefix or low.startswith(prefix + ".") for prefix in PROTECTED_PACKAGE_PREFIXES):
+        return True
+    parts = set(low.split("."))
+    return bool(parts & _PROTECTED_PACKAGE_PARTS) or any(
+        part.startswith(("launcher", "inputmethod")) for part in parts
+    )
+
+
+def disable_packages(env: Mapping[str, str] | None = None) -> tuple[str, ...]:
+    """``AD_PACKAGES`` plus optional LDPlayer 14 bloat (``COCFARM_LD_DISABLE_BLOAT=1``)
+    and any opt-in safe non-core packages from ``COCFARM_LD_DISABLE_PACKAGES``."""
+    source = os.environ if env is None else env
+    chosen = list(AD_PACKAGES)
+    seen = set(chosen)
+    if source.get(ENV_DISABLE_BLOAT, "").strip().lower() in {"1", "true", "yes", "on"}:
+        for pkg in OPTIONAL_BLOAT_PACKAGES:
+            if pkg not in seen and not _is_protected_package(pkg):
+                seen.add(pkg)
+                chosen.append(pkg)
+    raw = source.get(ENV_DISABLE_PACKAGES, "")
+    if not raw.strip():
+        return tuple(chosen)
+    for item in raw.split(","):
+        pkg = item.strip()
+        if not pkg or pkg in seen:
+            continue
+        if not _PACKAGE_RE.match(pkg):
+            log.warning("Ignoring invalid package name %r in %s", pkg, ENV_DISABLE_PACKAGES)
+            continue
+        if _is_protected_package(pkg):
+            log.warning("Refusing to disable protected package %s from %s", pkg, ENV_DISABLE_PACKAGES)
+            continue
+        seen.add(pkg)
+        chosen.append(pkg)
+    return tuple(chosen)
+
+
 # farmbot.standard as ``ldconsole modify`` flags, with the config-file key
-# each one is read back from.
+# each one is read back from. Keep module defaults backwards-compatible;
+# setup_needed() resolves COCFARM_LD_MEMORY / COCFARM_LD_CPUS / COCFARM_LD_FPS.
 MODIFY = {"--cpu": ("advancedSettings.cpuCount", standard.CPUS),
           "--memory": ("advancedSettings.memorySize", _memory(standard.MEMORY)),
           "--manufacturer": ("propertySettings.phoneManufacturer", standard.MANUFACTURER),
           "--model": ("propertySettings.phoneModel", standard.MODEL)}
 # What ldconsole can't set: written into the config file while the instance
-# is stopped (LDPlayer rewrites the file when it closes). Frame rate: 60, no
-# vertical sync, no "high frame rate" mode.
+# is stopped (LDPlayer rewrites the file when it closes). Frame rate default:
+# standard.FPS (overridable via COCFARM_LD_FPS), no vertical sync, no
+# "high frame rate" mode, audio reduced, and FPS overlay off.
 CONFIG = {"basicSettings.fps": standard.FPS, "basicSettings.verticalSync": False,
-          "basicSettings.heightFrameRate": False}
+          "basicSettings.heightFrameRate": False, "basicSettings.reduceAudio": True,
+          "basicSettings.minReduceAudio": True, "basicSettings.displayFps": False}
 ADB_KEY = "basicSettings.adbDebug"
 
 
@@ -210,18 +386,20 @@ def _same(have, want) -> bool:
 
 
 def setup_needed(inst: Instance, settings: dict, cfg: DeviceConfig) -> dict[str, object]:
-    """What has to change for farmbot.standard, as ``modify`` flags and
-    config-file keys -> wanted value (empty: nothing). A config file that
-    can't be read leaves only the display to check."""
+    """What has to change for farmbot.standard (with optional ``COCFARM_LD_*``
+    resource overrides), as ``modify`` flags and config-file keys -> wanted
+    value (empty: nothing). Resolution and DPI stay fixed at
+    ``farmbot.standard`` (860x672 @ 240 DPI). A config file that can't be
+    read leaves only the display to check."""
     changes: dict[str, object] = {}
     if (inst.width, inst.height, inst.dpi) != (standard.WIDTH, standard.HEIGHT, standard.DPI):
         changes["--resolution"] = f"{standard.WIDTH},{standard.HEIGHT},{standard.DPI}"
     if not settings:
         return changes
-    for flag, (key, want) in MODIFY.items():
+    for flag, (key, want) in desired_modify().items():
         if not _same(settings.get(key), want):
             changes[flag] = want
-    for key, want in CONFIG.items():
+    for key, want in desired_config().items():
         if not _same(settings.get(key), want):
             changes[key] = want
     if cfg.enable_adb and not settings.get(ADB_KEY):
@@ -750,7 +928,7 @@ def open_device(cfg: DeviceConfig, run: Runner = _run, sleep: Callable[[float], 
                     # quietly farm in the wrong emulator.
                     raise WrongEmulator(f"{inst.serial} reached BlueStacks instead of {install.name}: both use "
                                         f"port {5555 + 2 * inst.index}. Close BlueStacks, or pick BlueStacks in Advanced → Emulator.")
-                switch_off_ad_apps(device, AD_PACKAGES, install.name)
+                switch_off_ad_apps(device, disable_packages(), install.name)
                 start_ad_watch(installs)
                 log.info("Connected to %s at %s", install.name, inst.serial)
                 return device
