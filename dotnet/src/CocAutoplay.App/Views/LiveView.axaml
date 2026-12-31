@@ -22,16 +22,24 @@
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
         <ComboBox Classes="glass-combo"
                   Width="96"
+                  AutomationProperties.Name="Stream frame rate"
+                  ToolTip.Tip="Target capture frame rate for live emulator mirrors"
                   ItemsSource="{Binding StreamSpeedOptions}"
                   SelectedItem="{Binding SelectedStreamSpeed, Mode=TwoWay}" />
         <Button Classes="cta-primary"
                 Content="{Binding LiveStreamToggleText}"
+                AutomationProperties.Name="{Binding LiveStreamToggleText}"
+                ToolTip.Tip="Start or stop native emulator window capture (F11 opens fullscreen)"
                 Command="{Binding ToggleLiveStreamCommand}" />
         <Button Classes="glass-btn"
                 Content="Snapshot All"
+                AutomationProperties.Name="Snapshot all emulators"
+                ToolTip.Tip="Capture a single frame from every running emulator"
                 Command="{Binding SnapshotAllVmsCommand}" />
         <Button Classes="cta-danger"
                 Content="Stop All"
+                AutomationProperties.Name="Stop all workers"
+                ToolTip.Tip="Stop every running farm worker process"
                 Command="{Binding StopAllWorkersCommand}" />
       </StackPanel>
     </Grid>
@@ -57,7 +65,7 @@
                   <Border Classes="pill" Padding="5,1" Background="#1D1A16" BorderBrush="#332E29">
                     <TextBlock Text="{Binding ThBadge}" FontSize="9.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#E0AC3A" />
                   </Border>
-                  <TextBlock Text="{Binding PlayerTag}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#6E655B" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding PlayerTag}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#6E655B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <Border Grid.Column="1" Classes="pill" Background="{Binding VmBadgeBg}" BorderBrush="{Binding VmBadgeBorder}">
                   <TextBlock Text="{Binding VmBadgeText}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="{Binding VmBadgeFg}" />
@@ -83,28 +91,27 @@
                          HorizontalAlignment="Center"
                          VerticalAlignment="Center" />
 
-                  <!-- Clean Technical Standby Screen (corner ticks + heroes + last raid) -->
+                  <!-- Clean Technical Standby Screen (3 corner ticks; top-right reserved for fullscreen button) -->
                   <Panel IsVisible="{Binding ShowOfflinePlaceholder}">
                     <Border BorderBrush="#35302A" BorderThickness="1,1,0,0" Width="12" Height="12" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" />
-                    <Border BorderBrush="#35302A" BorderThickness="0,1,1,0" Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10" />
                     <Border BorderBrush="#35302A" BorderThickness="1,0,0,1" Width="12" Height="12" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" />
                     <Border BorderBrush="#35302A" BorderThickness="0,0,1,1" Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="10" />
 
-                    <StackPanel Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20,0">
+                    <StackPanel Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24,0">
                       <TextBlock Text="NO SIGNAL" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" LetterSpacing="1.6" Foreground="#5E564E" HorizontalAlignment="Center" />
-                      <TextBlock Text="{Binding LastRaidSummary}" FontSize="12.5" FontWeight="SemiBold" Foreground="#D4C9BC" HorizontalAlignment="Center" />
+                      <TextBlock Text="{Binding LastRaidSummary}" FontSize="12.5" FontWeight="SemiBold" Foreground="#D4C9BC" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
                       <TextBlock Text="{Binding HeroesCompact}" FontSize="10.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#8C8277" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Text="{Binding StreamMeta}" FontSize="10" Foreground="#6E655B" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                      <TextBlock Text="{Binding StreamMeta}" FontSize="10" Foreground="#6E655B" HorizontalAlignment="Center" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                   </Panel>
 
-                  <!-- Fullscreen Toggle Button (always accessible top-right) -->
+                  <!-- Fullscreen Toggle Button (aligned flush with 10px corner-tick inset) -->
                   <Button Classes="fs-btn"
                           HorizontalAlignment="Right"
                           VerticalAlignment="Top"
-                          Margin="7"
-                          AutomationProperties.Name="Fullscreen"
-                          ToolTip.Tip="Open fullscreen (stretched to screen) · or double-click"
+                          Margin="10"
+                          AutomationProperties.Name="Open fullscreen"
+                          ToolTip.Tip="Open fullscreen (stretched · F11 or double-click)"
                           Tag="{Binding}"
                           Click="OnFullscreenClicked">
                     <PathIcon Data="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"
@@ -141,7 +148,7 @@
 
               <!-- Compact Footer Line -->
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBlock Text="{Binding NextUpgradeLine}" FontSize="10.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#B5ABA0" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding NextUpgradeLine}" FontSize="10.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#B5ABA0" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding NextUpgradeLine}" />
                 <TextBlock Grid.Column="1" FontSize="10.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#8C8277">
                   <Run Text="{Binding AttacksCompact}" Foreground="#E0AC3A" />
                   <Run Text=" · " Foreground="#5E564E" />
@@ -151,14 +158,14 @@
 
               <!-- Action Row -->
               <WrapPanel Orientation="Horizontal" ItemHeight="26">
-                <Button Classes="mini-btn" Content="Launch VM" IsVisible="{Binding !VmRunning}" Margin="0,0,5,0" Command="{Binding LaunchVmCommand}" />
-                <Button Classes="mini-btn" Content="Quit VM" IsVisible="{Binding VmRunning}" Margin="0,0,5,0" Command="{Binding QuitVmCommand}" />
-                <Button Classes="mini-btn" Content="Snap" IsEnabled="{Binding VmRunning}" Margin="0,0,5,0" Command="{Binding SnapshotCommand}" />
-                <Button Classes="cta-battle" Content="1 Attack" IsEnabled="{Binding !WorkerRunning}" ToolTip.Tip="{Binding RunOneAttackTooltip}" Margin="0,0,5,0" Command="{Binding RunOneAttackCommand}" />
-                <Button Classes="cta-primary" Padding="10,4" FontSize="11" Content="Start Bot" IsVisible="{Binding !WorkerRunning}" Margin="0,0,5,0" Command="{Binding StartBotCommand}" />
-                <Button Classes="cta-danger" Content="Stop" IsVisible="{Binding WorkerRunning}" Margin="0,0,5,0" Command="{Binding StopBotCommand}" />
-                <Button Classes="mini-btn" Content="Logs" Margin="0,0,5,0" Command="{Binding ViewLogsCommand}" />
-                <Button Classes="mini-btn" Content="Folder" Command="{Binding OpenFolderCommand}" />
+                <Button Classes="mini-btn" Content="Launch VM" AutomationProperties.Name="Launch VM" ToolTip.Tip="Launch LDPlayer instance for this account" IsVisible="{Binding !VmRunning}" Margin="0,0,5,0" Command="{Binding LaunchVmCommand}" />
+                <Button Classes="mini-btn" Content="Quit VM" AutomationProperties.Name="Quit VM" ToolTip.Tip="Gracefully quit this LDPlayer instance" IsVisible="{Binding VmRunning}" Margin="0,0,5,0" Command="{Binding QuitVmCommand}" />
+                <Button Classes="mini-btn" Content="Snap" AutomationProperties.Name="Capture snapshot" ToolTip.Tip="Capture a single screenshot frame" IsEnabled="{Binding VmRunning}" Margin="0,0,5,0" Command="{Binding SnapshotCommand}" />
+                <Button Classes="cta-battle" Content="1 Attack" AutomationProperties.Name="Run 1 attack" IsEnabled="{Binding !WorkerRunning}" ToolTip.Tip="{Binding RunOneAttackTooltip}" Margin="0,0,5,0" Command="{Binding RunOneAttackCommand}" />
+                <Button Classes="cta-primary" Padding="10,4" FontSize="11" Content="Start Bot" AutomationProperties.Name="Start bot" ToolTip.Tip="Start continuous farm worker for this account" IsVisible="{Binding !WorkerRunning}" Margin="0,0,5,0" Command="{Binding StartBotCommand}" />
+                <Button Classes="cta-danger" Content="Stop" AutomationProperties.Name="Stop bot" ToolTip.Tip="Stop the running worker for this account" IsVisible="{Binding WorkerRunning}" Margin="0,0,5,0" Command="{Binding StopBotCommand}" />
+                <Button Classes="mini-btn" Content="Logs" AutomationProperties.Name="View account logs" ToolTip.Tip="Open History &amp; Logs filtered to this account" Margin="0,0,5,0" Command="{Binding ViewLogsCommand}" />
+                <Button Classes="mini-btn" Content="Folder" AutomationProperties.Name="Open account folder" ToolTip.Tip="Open profile/instance folder in Explorer" Command="{Binding OpenFolderCommand}" />
               </WrapPanel>
             </StackPanel>
           </Border>

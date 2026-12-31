@@ -5,7 +5,10 @@
         x:DataType="vm:LiveAccountTileViewModel"
         Icon="avares://CocAutoplay.App/Assets/logo.png"
         Title="{Binding TitleLine, StringFormat='COC-AUTOPLAY — {0} (Fullscreen)'}"
-        WindowState="FullScreen"
+        Width="1280"
+        Height="720"
+        WindowStartupLocation="Manual"
+        WindowState="Normal"
         SystemDecorations="None"
         CanResize="False"
         ShowInTaskbar="True"
@@ -38,8 +41,8 @@
         <TextBlock Text="{Binding HeroesCompact}" FontSize="12" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#8C8277" HorizontalAlignment="Center" />
         <TextBlock Text="{Binding StreamMeta}" FontSize="11" Foreground="#6E655B" HorizontalAlignment="Center" />
         <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,10,0,0">
-          <Button Classes="cta-primary" Content="Launch VM" IsVisible="{Binding !VmRunning}" Command="{Binding LaunchVmCommand}" />
-          <Button Classes="glass-btn" Content="Exit Fullscreen (Esc)" Click="OnExitClicked" />
+          <Button Classes="cta-primary" Content="Launch VM" AutomationProperties.Name="Launch VM" ToolTip.Tip="Launch LDPlayer instance for this account" IsVisible="{Binding !VmRunning}" Command="{Binding LaunchVmCommand}" />
+          <Button Classes="glass-btn" Content="Exit Fullscreen (Esc)" AutomationProperties.Name="Exit fullscreen" ToolTip.Tip="Return to Live Video grid (Esc or F11)" Click="OnExitClicked" />
         </StackPanel>
       </StackPanel>
     </Panel>
@@ -82,16 +85,19 @@
           <Button x:Name="StretchToggleBtn"
                   Classes="fs-pill-btn"
                   Content="Fill (Stretched)"
+                  AutomationProperties.Name="Toggle stretch or aspect fit"
                   ToolTip.Tip="Toggle stretched Fill vs aspect-locked Fit (S)"
                   Click="OnToggleStretchClicked" />
           <Button Classes="fs-pill-btn"
                   Content="Hide HUD"
+                  AutomationProperties.Name="Toggle HUD overlay"
                   ToolTip.Tip="Hide or show this overlay bar (H)"
                   Click="OnToggleHudClicked" />
           <Button Classes="cta-danger"
                   Padding="9,4"
                   FontSize="10.5"
                   Content="Exit (Esc)"
+                  AutomationProperties.Name="Exit fullscreen"
                   ToolTip.Tip="Exit fullscreen (Esc, F11, or double-click)"
                   Click="OnExitClicked" />
         </StackPanel>

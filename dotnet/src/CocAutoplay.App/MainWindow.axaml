@@ -190,19 +190,26 @@
                       Content="↻"
                       FontSize="13"
                       Padding="8,3"
+                      AutomationProperties.Name="Refresh telemetry"
                       ToolTip.Tip="Refresh telemetry (Ctrl+R)"
                       Command="{Binding RefreshLiveCommand}" />
               <Rectangle Width="1" Height="16" Fill="#2A2622" Margin="2,0" />
               <Button Classes="cta-primary"
                       Content="{Binding StartButtonText}"
+                      AutomationProperties.Name="{Binding StartButtonText}"
+                      ToolTip.Tip="Start or resume engine (F5)"
                       IsEnabled="{Binding CanStartOrResume}"
                       Command="{Binding StartCommand}" />
               <Button Classes="glass-btn"
                       Content="Pause"
+                      AutomationProperties.Name="Pause engine"
+                      ToolTip.Tip="Pause running engine"
                       IsEnabled="{Binding CanPause}"
                       Command="{Binding PauseCommand}" />
               <Button Classes="glass-btn"
                       Content="Stop"
+                      AutomationProperties.Name="Stop engine"
+                      ToolTip.Tip="Stop running engine"
                       IsEnabled="{Binding CanStop}"
                       Command="{Binding StopCommand}" />
             </StackPanel>

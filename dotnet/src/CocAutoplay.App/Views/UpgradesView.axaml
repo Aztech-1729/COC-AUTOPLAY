@@ -16,11 +16,13 @@
           <Button Classes="seg-tab"
                   Classes.active="{Binding ShowUpgradeTimers}"
                   Content="{Binding UpgradeTimersTabLabel}"
+                  AutomationProperties.Name="{Binding UpgradeTimersTabLabel}"
                   Command="{Binding SetUpgradesTabCommand}"
                   CommandParameter="timers" />
           <Button Classes="seg-tab"
                   Classes.active="{Binding ShowUpgradeStrategy}"
                   Content="Priority &amp; Settings"
+                  AutomationProperties.Name="Priority and settings"
                   Command="{Binding SetUpgradesTabCommand}"
                   CommandParameter="strategy" />
         </StackPanel>
@@ -55,7 +57,7 @@
           <StackPanel Spacing="2">
             <TextBlock Classes="kpi-label" Text="NEXT COMPLETION" />
             <TextBlock Classes="kpi-value" FontSize="19.5" Text="{Binding SoonestUpgradeCountdown}" Foreground="#3FB968" />
-            <TextBlock Text="{Binding SoonestUpgradeTitle}" FontSize="10.5" Foreground="#B5ABA0" TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="{Binding SoonestUpgradeTitle}" FontSize="10.5" Foreground="#B5ABA0" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SoonestUpgradeTitle}" />
           </StackPanel>
         </Border>
       </Grid>
@@ -81,7 +83,7 @@
                       <TextBlock Text="{Binding ThBadge}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#E0AC3A" />
                     </Border>
                   </StackPanel>
-                  <TextBlock Text="{Binding ExportAgeLine}" FontSize="10" Foreground="#7D746A" />
+                  <TextBlock Text="{Binding ExportAgeLine}" FontSize="10" Foreground="#7D746A" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <Border Grid.Column="1" Classes="pill" Background="#1D1A16" BorderBrush="#332E29">
                   <TextBlock Text="{Binding TotalTimersBadge}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#B5ABA0" />
@@ -143,9 +145,9 @@
 
               <!-- Accurate Footer -->
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBlock Text="{Binding UpgradableSummary}" FontSize="10.5" Foreground="#B5ABA0" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding UpgradableSummary}" FontSize="10.5" Foreground="#B5ABA0" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding UpgradableSummary}" />
                 <TextBlock Grid.Column="1" Text="{Binding OverflowTimersNote}" IsVisible="{Binding HasOverflowTimers}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#E0AC3A" />
-                <TextBlock Grid.Column="1" Text="{Binding NextUpgradeLine}" IsVisible="{Binding !HasOverflowTimers}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#3FB968" />
+                <TextBlock Grid.Column="1" Text="{Binding NextUpgradeLine}" IsVisible="{Binding !HasOverflowTimers}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#3FB968" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding NextUpgradeLine}" />
               </Grid>
             </StackPanel>
           </Border>
@@ -166,7 +168,10 @@
             </StackPanel>
             <TextBlock Text="Reserve free builders strictly for Heroes while keeping search gold intact." FontSize="11.5" Foreground="#9B9186" />
           </StackPanel>
-          <ToggleSwitch Grid.Column="1" IsChecked="{Binding HeroOnlyMode, Mode=TwoWay}" OnContent="Hero-Only" OffContent="Mixed" VerticalAlignment="Center" />
+          <ToggleSwitch Grid.Column="1" IsChecked="{Binding HeroOnlyMode, Mode=TwoWay}"
+                        AutomationProperties.Name="Hero-Only discipline mode"
+                        ToolTip.Tip="Reserve free builders strictly for Heroes"
+                        OnContent="Hero-Only" OffContent="Mixed" VerticalAlignment="Center" />
         </Grid>
       </Border>
 
@@ -188,7 +193,9 @@
                         </StackPanel>
                         <TextBlock Text="{Binding Description}" FontSize="10.5" Foreground="#7D746A" TextWrapping="Wrap" />
                       </StackPanel>
-                      <ToggleSwitch Grid.Column="1" IsChecked="{Binding IsEnabled, Mode=TwoWay}" OnContent="On" OffContent="Off" VerticalAlignment="Center" />
+                      <ToggleSwitch Grid.Column="1" IsChecked="{Binding IsEnabled, Mode=TwoWay}"
+                                    AutomationProperties.Name="{Binding Title}"
+                                    OnContent="On" OffContent="Off" VerticalAlignment="Center" />
                     </Grid>
                   </Border>
                 </DataTemplate>
@@ -204,7 +211,10 @@
                 <TextBlock Classes="card-title" Text="Priority Order" />
                 <TextBlock Text="Top ranks claim free builders first." FontSize="10.5" Foreground="#7D746A" />
               </StackPanel>
-              <Button Grid.Column="1" Classes="mini-btn" Content="Reset Hero-Only" Command="{Binding ResetHeroOnlyCommand}" />
+              <Button Grid.Column="1" Classes="mini-btn" Content="Reset Hero-Only"
+                      AutomationProperties.Name="Reset priority order to Hero-Only"
+                      ToolTip.Tip="Restore default Hero-Only priority ranking"
+                      Command="{Binding ResetHeroOnlyCommand}" />
             </Grid>
 
             <ItemsControl ItemsSource="{Binding UpgradePriorities}">
@@ -220,8 +230,8 @@
                         <TextBlock Text="{Binding ResourceHint}" FontSize="10" Foreground="{Binding AccentBrush}" />
                       </StackPanel>
                       <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                        <Button Classes="mini-btn" Content="↑" IsEnabled="{Binding CanMoveUp}" Command="{Binding MoveUpCommand}" />
-                        <Button Classes="mini-btn" Content="↓" IsEnabled="{Binding CanMoveDown}" Command="{Binding MoveDownCommand}" />
+                        <Button Classes="mini-btn" Content="↑" AutomationProperties.Name="Move priority up" ToolTip.Tip="Move higher in priority order" IsEnabled="{Binding CanMoveUp}" Command="{Binding MoveUpCommand}" />
+                        <Button Classes="mini-btn" Content="↓" AutomationProperties.Name="Move priority down" ToolTip.Tip="Move lower in priority order" IsEnabled="{Binding CanMoveDown}" Command="{Binding MoveDownCommand}" />
                       </StackPanel>
                     </Grid>
                   </Border>
@@ -233,7 +243,10 @@
               <StackPanel Spacing="4">
                 <Grid ColumnDefinitions="*,Auto">
                   <TextBlock Classes="kpi-label" Text="CONFIG (TOML)" VerticalAlignment="Center" />
-                  <Button Grid.Column="1" Classes="mini-btn" Content="{Binding CopyTomlButtonText}" Command="{Binding CopyUpgradeOrderTomlCommand}" />
+                  <Button Grid.Column="1" Classes="mini-btn" Content="{Binding CopyTomlButtonText}"
+                          AutomationProperties.Name="Copy upgrade order TOML"
+                          ToolTip.Tip="Copy TOML priority snippet to clipboard"
+                          Command="{Binding CopyUpgradeOrderTomlCommand}" />
                 </Grid>
                 <SelectableTextBlock Text="{Binding PriorityOrderSummary}" FontSize="11" Foreground="#E0AC3A" FontFamily="Cascadia Mono, Consolas, monospace" TextWrapping="Wrap" />
               </StackPanel>
