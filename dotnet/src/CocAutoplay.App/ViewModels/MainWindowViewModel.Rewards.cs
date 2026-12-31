@@ -8,6 +8,7 @@ namespace CocAutoplay.App.ViewModels;
 public sealed partial class MainWindowViewModel
 {
     private readonly List<RewardItemModel> _allRewards = [];
+    private CancellationTokenSource? _rewardsCts;
     private RelayCommand? _refreshRewardsCommand;
     private RelayCommand? _setRewardsFilterCommand;
     private string _rewardsFilter = "all";
@@ -18,7 +19,7 @@ public sealed partial class MainWindowViewModel
 
     public ObservableCollection<RewardItemModel> FilteredRewards { get; } = [];
 
-    public RelayCommand RefreshRewardsCommand => _refreshRewardsCommand ??= new RelayCommand(() => _ = RefreshRewardsAsync(), () => !IsLoadingRewards);
+    public RelayCommand RefreshRewardsCommand => _refreshRewardsCommand ??= new RelayCommand(() => _ = RefreshRewardsAsync(), () => !IsLoadingRewards && !_disposed);
     public RelayCommand SetRewardsFilterCommand => _setRewardsFilterCommand ??= new RelayCommand(p =>
     {
         if (p is string mode && !string.IsNullOrWhiteSpace(mode))
@@ -104,22 +105,34 @@ public sealed partial class MainWindowViewModel
 
     private void EnsureRewardsLoadedIfLive()
     {
-        if (!_rewardsFetchedOnce && LivePollingEnabled && !IsLoadingRewards)
+        if (!_disposed && !_rewardsFetchedOnce && LivePollingEnabled && !IsLoadingRewards)
             _ = RefreshRewardsAsync();
     }
 
     public async Task RefreshRewardsAsync()
     {
-        if (IsLoadingRewards)
+        if (_disposed || IsLoadingRewards)
             return;
+
+        _rewardsCts?.Cancel();
+        _rewardsCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        var token = cts.Token;
+        _rewardsCts = cts;
+
         IsLoadingRewards = true;
         _rewardsFetchedOnce = true;
         RewardsStatusLine = "Fetching active free links from BilinP/coc-rewards...";
         try
         {
-            var (items, updatedAt, err) = await RewardsService.FetchAsync().ConfigureAwait(false);
+            var (items, updatedAt, err) = await RewardsService.FetchAsync(token).ConfigureAwait(false);
+            if (_disposed || token.IsCancellationRequested)
+                return;
+
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
+                if (_disposed || token.IsCancellationRequested)
+                    return;
                 if (err is not null && items.Count == 0)
                 {
                     RewardsStatusLine = err;
@@ -129,9 +142,42 @@ public sealed partial class MainWindowViewModel
                 RecordEvent("info", "rewards", $"Synced {items.Count.ToString(CultureInfo.InvariantCulture)} free reward link(s) from coc-rewards.");
             });
         }
+        catch (OperationCanceledException)
+        {
+            // Disposed or superseded by a newer refresh.
+        }
+        catch
+        {
+            if (!_disposed && !token.IsCancellationRequested)
+            {
+                PostToUi(() =>
+                {
+                    if (!_disposed)
+                        RewardsStatusLine = "Could not load coc-rewards feed right now. Try Refresh Feed again.";
+                });
+            }
+        }
         finally
         {
-            await Dispatcher.UIThread.InvokeAsync(() => IsLoadingRewards = false);
+            if (!_disposed)
+            {
+                PostToUi(() =>
+                {
+                    if (!_disposed)
+                        IsLoadingRewards = false;
+                });
+            }
+        }
+    }
+
+    private void DisposeRewards()
+    {
+        var cts = _rewardsCts;
+        _rewardsCts = null;
+        if (cts is not null)
+        {
+            cts.Cancel();
+            cts.Dispose();
         }
     }
 }

@@ -10,6 +10,13 @@ namespace CocAutoplay.App.Services;
 
 public sealed class RewardItemModel
 {
+    private static readonly IBrush VoucherBg = new SolidColorBrush(Color.Parse("#241E12"));
+    private static readonly IBrush VoucherBorder = new SolidColorBrush(Color.Parse("#4A3D22"));
+    private static readonly IBrush VoucherFg = new SolidColorBrush(Color.Parse("#E0AC3A"));
+    private static readonly IBrush StoreBg = new SolidColorBrush(Color.Parse("#122117"));
+    private static readonly IBrush StoreBorder = new SolidColorBrush(Color.Parse("#275336"));
+    private static readonly IBrush StoreFg = new SolidColorBrush(Color.Parse("#3FB968"));
+
     public required string Code { get; init; }
     public required string Kind { get; init; } // "voucher" | "store_gift"
     public required string Label { get; init; }
@@ -42,15 +49,9 @@ public sealed class RewardItemModel
             return string.Join(" · ", parts);
         }
     }
-    public IBrush KindBg => Kind == "voucher"
-        ? new SolidColorBrush(Color.Parse("#241E12"))
-        : new SolidColorBrush(Color.Parse("#122117"));
-    public IBrush KindBorder => Kind == "voucher"
-        ? new SolidColorBrush(Color.Parse("#4A3D22"))
-        : new SolidColorBrush(Color.Parse("#275336"));
-    public IBrush KindFg => Kind == "voucher"
-        ? new SolidColorBrush(Color.Parse("#E0AC3A"))
-        : new SolidColorBrush(Color.Parse("#3FB968"));
+    public IBrush KindBg => Kind == "voucher" ? VoucherBg : StoreBg;
+    public IBrush KindBorder => Kind == "voucher" ? VoucherBorder : StoreBorder;
+    public IBrush KindFg => Kind == "voucher" ? VoucherFg : StoreFg;
 
     public string DatesLine
     {
@@ -89,76 +90,86 @@ public static partial class RewardsService
         SharedHttp.DefaultRequestHeaders.UserAgent.ParseAdd("COC-AUTOPLAY");
     }
 
-    [GeneratedRegex(@"^https://link\.clashofclans\.com/(?:[a-z]{2}/)?\?action=voucher&code=[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")]
+    [GeneratedRegex(@"^https://link\.clashofclans\.com/(?:[a-z]{2}/)?\?action=voucher&code=[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\z", RegexOptions.CultureInvariant)]
     private static partial Regex VoucherRegex();
 
-    [GeneratedRegex(@"^https://store\.supercell\.com/clashofclans/product/[\w-]+/[\w-]+$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^https://store\.supercell\.com/clashofclans/product/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+\z", RegexOptions.CultureInvariant)]
     private static partial Regex StoreRegex();
+
+    private const RegexOptions RuleOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled;
 
     private static readonly (string Icon, Regex Pattern)[] ItemRules =
     [
-        ("rune_of_builder_gold", new(@"\brunes? of builder gold\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("rune_of_builder_elixir", new(@"\brunes? of builder elixir\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("rune_of_dark_elixir", new(@"\brunes? of dark elixir\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("rune_of_elixir", new(@"\brunes? of elixir\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("rune_of_gold", new(@"\brunes?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("book_of_building", new(@"\bbooks? of building\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("book_of_fighting", new(@"\bbooks? of fighting\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("book_of_heroes", new(@"\bbooks? of heroes\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("book_of_spells", new(@"\bbooks? of spells\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("book_of_everything", new(@"\bbooks?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("hammer_of_fighting", new(@"\bhammers? of fighting\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("hammer_of_heroes", new(@"\bhammers? of heroes\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("hammer_of_spells", new(@"\bhammers? of spells\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("treasure_chest_legendary", new(@"\blegendary (?:\w+ )?chests?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("treasure_chest_epic", new(@"\bepic (?:\w+ )?chests?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("treasure_chest_rare", new(@"\brare (?:\w+ )?chests?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("treasure_chest_common", new(@"\bchests?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("hammer_of_building", new(@"\bhammers?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("builder_potion", new(@"\bbuilder potions?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("clock_tower_potion", new(@"\bclock tower potions?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("hero_potion", new(@"\bhero potions?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("pet_potion", new(@"\bpet potions?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("power_potion", new(@"\bpower potions?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("research_potion", new(@"\bresearch potions?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("resource_potion", new(@"\bresource potions?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("super_potion", new(@"\bsuper potions?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("potion", new(@"\bpotions?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("builder_bite", new(@"\bbuilder bites?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("clan_castle_cake", new(@"\b(?:clan castle )?cakes?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("loot_cart_lolly", new(@"\bloll(?:y|ies)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("power_pancakes", new(@"\bpancakes?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("star_bonus_snack", new(@"\bstar bonus snacks?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("study_soup", new(@"\bsoups?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("training_treat", new(@"\btreats?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("battle_bake", new(@"\bbakes?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("mighty_morsel", new(@"\b(?:morsels?|snacks?)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("glowy_ore", new(@"\bglowy ores?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("starry_ore", new(@"\bstarry ores?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("shiny_ore", new(@"\bores?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("builder_star_jar", new(@"\bstar jars?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("shovel_of_obstacles", new(@"\bshovels?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("wall_ring", new(@"\brings?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("shield_banner", new(@"\bbanners?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("clashmas_sleigh", new(@"\bsleighs?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("scenery", new(@"\b(?:scener(?:y|ies)|decorations?|statues?)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("raid_medal", new(@"\braid medals?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("gem", new(@"\bgems?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("gift", new(@"\b(?:sweet|sour) elixir|medals?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("dark_elixir", new(@"\bdark elixir\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("elixir", new(@"\belixir\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("gold", new(@"\bgold\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
+        ("rune_of_builder_gold", new(@"\brunes? of builder gold\b", RuleOptions)),
+        ("rune_of_builder_elixir", new(@"\brunes? of builder elixir\b", RuleOptions)),
+        ("rune_of_dark_elixir", new(@"\brunes? of dark elixir\b", RuleOptions)),
+        ("rune_of_elixir", new(@"\brunes? of elixir\b", RuleOptions)),
+        ("rune_of_gold", new(@"\brunes?\b", RuleOptions)),
+        ("book_of_building", new(@"\bbooks? of building\b", RuleOptions)),
+        ("book_of_fighting", new(@"\bbooks? of fighting\b", RuleOptions)),
+        ("book_of_heroes", new(@"\bbooks? of heroes\b", RuleOptions)),
+        ("book_of_spells", new(@"\bbooks? of spells\b", RuleOptions)),
+        ("book_of_everything", new(@"\bbooks?\b", RuleOptions)),
+        ("hammer_of_fighting", new(@"\bhammers? of fighting\b", RuleOptions)),
+        ("hammer_of_heroes", new(@"\bhammers? of heroes\b", RuleOptions)),
+        ("hammer_of_spells", new(@"\bhammers? of spells\b", RuleOptions)),
+        ("treasure_chest_legendary", new(@"\blegendary (?:\w+ )?chests?\b", RuleOptions)),
+        ("treasure_chest_epic", new(@"\bepic (?:\w+ )?chests?\b", RuleOptions)),
+        ("treasure_chest_rare", new(@"\brare (?:\w+ )?chests?\b", RuleOptions)),
+        ("treasure_chest_common", new(@"\bchests?\b", RuleOptions)),
+        ("hammer_of_building", new(@"\bhammers?\b", RuleOptions)),
+        ("builder_potion", new(@"\bbuilder potions?\b", RuleOptions)),
+        ("clock_tower_potion", new(@"\bclock tower potions?\b", RuleOptions)),
+        ("hero_potion", new(@"\bhero potions?\b", RuleOptions)),
+        ("pet_potion", new(@"\bpet potions?\b", RuleOptions)),
+        ("power_potion", new(@"\bpower potions?\b", RuleOptions)),
+        ("research_potion", new(@"\bresearch potions?\b", RuleOptions)),
+        ("resource_potion", new(@"\bresource potions?\b", RuleOptions)),
+        ("super_potion", new(@"\bsuper potions?\b", RuleOptions)),
+        ("potion", new(@"\bpotions?\b", RuleOptions)),
+        ("builder_bite", new(@"\bbuilder bites?\b", RuleOptions)),
+        ("clan_castle_cake", new(@"\b(?:clan castle )?cakes?\b", RuleOptions)),
+        ("loot_cart_lolly", new(@"\bloll(?:y|ies)\b", RuleOptions)),
+        ("power_pancakes", new(@"\bpancakes?\b", RuleOptions)),
+        ("star_bonus_snack", new(@"\bstar bonus snacks?\b", RuleOptions)),
+        ("study_soup", new(@"\bsoups?\b", RuleOptions)),
+        ("training_treat", new(@"\btreats?\b", RuleOptions)),
+        ("battle_bake", new(@"\bbakes?\b", RuleOptions)),
+        ("mighty_morsel", new(@"\b(?:morsels?|snacks?)\b", RuleOptions)),
+        ("glowy_ore", new(@"\bglowy ores?\b", RuleOptions)),
+        ("starry_ore", new(@"\bstarry ores?\b", RuleOptions)),
+        ("shiny_ore", new(@"\bores?\b", RuleOptions)),
+        ("builder_star_jar", new(@"\bstar jars?\b", RuleOptions)),
+        ("shovel_of_obstacles", new(@"\bshovels?\b", RuleOptions)),
+        ("wall_ring", new(@"\brings?\b", RuleOptions)),
+        ("shield_banner", new(@"\bbanners?\b", RuleOptions)),
+        ("clashmas_sleigh", new(@"\bsleighs?\b", RuleOptions)),
+        ("scenery", new(@"\b(?:scener(?:y|ies)|decorations?|statues?)\b", RuleOptions)),
+        ("raid_medal", new(@"\braid medals?\b", RuleOptions)),
+        ("gem", new(@"\bgems?\b", RuleOptions)),
+        ("gift", new(@"\b(?:sweet|sour) elixir|medals?\b", RuleOptions)),
+        ("dark_elixir", new(@"\bdark elixir\b", RuleOptions)),
+        ("elixir", new(@"\belixir\b", RuleOptions)),
+        ("gold", new(@"\bgold\b", RuleOptions)),
     ];
 
-    public static bool IsSafeUrl(string kind, string url) => kind switch
+    public static bool IsSafeUrl(string? kind, string? url)
     {
-        "voucher" => VoucherRegex().IsMatch(url),
-        "store_gift" => StoreRegex().IsMatch(url),
-        _ => false,
-    };
+        if (string.IsNullOrEmpty(url))
+            return false;
 
-    public static string ClassifyIcon(string label)
+        return kind switch
+        {
+            "voucher" => VoucherRegex().IsMatch(url),
+            "store_gift" => StoreRegex().IsMatch(url),
+            _ => false,
+        };
+    }
+
+    public static string ClassifyIcon(string? label)
     {
+        if (string.IsNullOrWhiteSpace(label))
+            return "gift";
         foreach (var (icon, regex) in ItemRules)
         {
             if (regex.IsMatch(label))
@@ -167,11 +178,13 @@ public static partial class RewardsService
         return "gift";
     }
 
-    public static IReadOnlyList<string> ClassifyAllIcons(string label)
+    public static IReadOnlyList<string> ClassifyAllIcons(string? label)
     {
+        if (string.IsNullOrWhiteSpace(label))
+            return ["gift"];
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var result = new List<string>();
-        foreach (var part in Regex.Split(label, @"\+|\band\b|,(?!\d)", RegexOptions.IgnoreCase))
+        foreach (var part in Regex.Split(label, @"\+|\band\b|,(?!\d)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
         {
             if (string.IsNullOrWhiteSpace(part))
                 continue;
@@ -184,20 +197,21 @@ public static partial class RewardsService
         return result;
     }
 
-    public static Bitmap? LoadRewardIcon(string iconName)
+    public static Bitmap? LoadRewardIcon(string? iconName)
     {
+        var key = string.IsNullOrWhiteSpace(iconName) ? "gift" : iconName.Trim();
         lock (IconCache)
         {
-            if (IconCache.TryGetValue(iconName, out var cached))
+            if (IconCache.TryGetValue(key, out var cached))
                 return cached;
             try
             {
-                var uri = new Uri($"avares://CocAutoplay.App/Assets/rewards/{iconName}.png");
+                var uri = new Uri($"avares://CocAutoplay.App/Assets/rewards/{key}.png");
                 if (AssetLoader.Exists(uri))
                 {
                     using var stream = AssetLoader.Open(uri);
                     var bmp = new Bitmap(stream);
-                    IconCache[iconName] = bmp;
+                    IconCache[key] = bmp;
                     return bmp;
                 }
             }
@@ -205,13 +219,13 @@ public static partial class RewardsService
             {
                 // fall back to gift.png below
             }
-            if (!string.Equals(iconName, "gift", StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(key, "gift", StringComparison.OrdinalIgnoreCase))
             {
                 var fallback = LoadRewardIcon("gift");
-                IconCache[iconName] = fallback;
+                IconCache[key] = fallback;
                 return fallback;
             }
-            IconCache[iconName] = null;
+            IconCache[key] = null;
             return null;
         }
     }

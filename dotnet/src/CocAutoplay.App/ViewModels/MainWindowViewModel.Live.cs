@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using Avalonia.Media;
 using Avalonia.Threading;
 using CocAutoplay.App.Services;
@@ -55,7 +56,7 @@ public sealed partial class MainWindowViewModel
     private string _soonestUpgradeTitle = "—";
     private string _soonestUpgradeCountdown = "—";
 
-    private string _totalAccountsText = "4";
+    private string _totalAccountsText = "0";
     private string _onlineAccountsChipText = "0 ONLINE";
     private string _activeBotsHintText = "0 bot workers running";
     private string _todayRaidsBadgeText = "0 today";
@@ -63,7 +64,7 @@ public sealed partial class MainWindowViewModel
     private string _liveAvgDamageHint = "Avg damage: —";
     private string _openIssuesCountText = "0";
     private string _openIssuesHintText = "All systems nominal";
-    private string _headerSummaryBadgeText = "4 Accounts • 0 Online";
+    private string _headerSummaryBadgeText = "0 Accounts • 0 Online";
     private string _workerRuntimeStatusLine = "Python .venv check pending";
 
     public ObservableCollection<LiveAccountTileViewModel> LiveAccounts { get; } = [];
@@ -80,7 +81,7 @@ public sealed partial class MainWindowViewModel
     private string _diagnosticsBadgeText = "0 issues";
     private string _historyPageSubtitle = "All raids from attacks.csv and history.db";
     private string _recentRaidsCaption = "Last 16 raids";
-    private string _sidebarFooterSummary = "4 acc · 0 online";
+    private string _sidebarFooterSummary = "0 acc · 0 online";
     private bool _hasAnyAccountExtras;
     private string _dashboardAuditSummaryText = string.Empty;
     private string _dashboardAuditAlertsText = string.Empty;
@@ -552,8 +553,8 @@ public sealed partial class MainWindowViewModel
                     : d > 0 && g == 0 && e == 0
                         ? $"{FarmCardViewModel.FormatLootCompact(d)}D"
                         : $"{FarmCardViewModel.FormatLootCompact(g)}G / {FarmCardViewModel.FormatLootCompact(e)}E";
-                tile.LastRaidSummary = $"{lb.Stars}★ {lb.Damage:0}% · {lootText}";
-                tile.LastRaidTime = lb.Timestamp.LocalDateTime.ToString("MM-dd HH:mm");
+                tile.LastRaidSummary = string.Create(CultureInfo.InvariantCulture, $"{lb.Stars}★ {lb.Damage:0}% · {lootText}");
+                tile.LastRaidTime = lb.Timestamp.LocalDateTime.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
             }
             else
             {
@@ -614,8 +615,8 @@ public sealed partial class MainWindowViewModel
             var exportAge = acc.ExportUtc is { } eu
                 ? (DateTimeOffset.UtcNow - eu).TotalHours switch
                 {
-                    < 1.0 => $"Synced {(DateTimeOffset.UtcNow - eu).TotalMinutes:0}m ago",
-                    var hrs => $"Synced {hrs:0.0}h ago"
+                    < 1.0 => string.Create(CultureInfo.InvariantCulture, $"Synced {(DateTimeOffset.UtcNow - eu).TotalMinutes:0}m ago"),
+                    var hrs => string.Create(CultureInfo.InvariantCulture, $"Synced {hrs:0.0}h ago")
                 }
                 : "No village.json";
             tile.ExportAgeLine = exportAge;
@@ -733,26 +734,26 @@ public sealed partial class MainWindowViewModel
         RefreshVisibleDiagnostics();
 
         var runningBots = _workerManager.RunningWorkerCount;
-        TotalAccountsText = snap.TotalAccounts.ToString("N0");
-        OnlineAccountsChipText = $"{snap.OnlineVms} ONLINE";
-        ActiveBotsHintText = runningBots == 1 ? "1 active worker" : $"{runningBots} active workers";
-        TodayRaidsBadgeText = $"{snap.TotalAttacksToday} today";
+        TotalAccountsText = snap.TotalAccounts.ToString("N0", CultureInfo.InvariantCulture);
+        OnlineAccountsChipText = string.Create(CultureInfo.InvariantCulture, $"{snap.OnlineVms} ONLINE");
+        ActiveBotsHintText = runningBots == 1 ? "1 active worker" : string.Create(CultureInfo.InvariantCulture, $"{runningBots} active workers");
+        TodayRaidsBadgeText = string.Create(CultureInfo.InvariantCulture, $"{snap.TotalAttacksToday} today");
         LiveThreeStarRateText = snap.TotalLast20Sample > 0
-            ? $"{Math.Round(100.0 * snap.TotalThreeStarLast20 / snap.TotalLast20Sample):0}%"
+            ? string.Create(CultureInfo.InvariantCulture, $"{Math.Round(100.0 * snap.TotalThreeStarLast20 / snap.TotalLast20Sample):0}%")
             : "—";
         LiveAvgDamageHint = snap.TotalLast20Sample > 0
-            ? $"Avg damage: {snap.OverallAvgDamageLast20:0}% ({snap.TotalThreeStarLast20}/{snap.TotalLast20Sample} 3★)"
+            ? string.Create(CultureInfo.InvariantCulture, $"Avg damage: {snap.OverallAvgDamageLast20:0}% ({snap.TotalThreeStarLast20}/{snap.TotalLast20Sample} 3★)")
             : "Avg damage: —";
 
         var issueCount = snap.Issues.Count(i => i.Severity is "ERROR" or "WARN");
-        OpenIssuesCountText = issueCount.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
-        DiagnosticsBadgeText = issueCount == 1 ? "1 issue" : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{issueCount} issues");
+        OpenIssuesCountText = issueCount.ToString("N0", CultureInfo.InvariantCulture);
+        DiagnosticsBadgeText = issueCount == 1 ? "1 issue" : string.Create(CultureInfo.InvariantCulture, $"{issueCount} issues");
         OpenIssuesHintText = issueCount > 0
             ? snap.Issues.First(i => i.Severity is "ERROR" or "WARN").AccountName + " needs review"
-            : snap.Issues.Count > 0 ? $"{snap.Issues.Count} info note(s)" : "All systems healthy";
+            : snap.Issues.Count > 0 ? string.Create(CultureInfo.InvariantCulture, $"{snap.Issues.Count} info note(s)") : "All systems healthy";
 
-        HeaderSummaryBadgeText = $"{snap.TotalAccounts} accounts · {snap.OnlineVms} online · {snap.TotalAttacksAllTime.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} raids";
-        SidebarFooterSummary = $"{snap.TotalAccounts} acc · {snap.OnlineVms} live · {snap.TotalAttacksAllTime.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} raids";
+        HeaderSummaryBadgeText = string.Create(CultureInfo.InvariantCulture, $"{snap.TotalAccounts} accounts · {snap.OnlineVms} online · {snap.TotalAttacksAllTime:N0} raids");
+        SidebarFooterSummary = string.Create(CultureInfo.InvariantCulture, $"{snap.TotalAccounts} acc · {snap.OnlineVms} live · {snap.TotalAttacksAllTime:N0} raids");
         var onnxSuffix = string.IsNullOrWhiteSpace(snap.OnnxStatusText) ? string.Empty : $" • {snap.OnnxStatusText}";
         WorkerRuntimeStatusLine = snap.PythonVenvPath is not null
             ? $"Python .venv ready • ADB: {(snap.AdbPath is not null ? "OK" : "missing")}{onnxSuffix}"
@@ -1076,15 +1077,15 @@ public sealed partial class MainWindowViewModel
 
             tile.RecentRaidRows.Add(new BattleRowViewModel
             {
-                TimeDisplay = b.Timestamp.LocalDateTime.ToString("MM-dd HH:mm"),
+                TimeDisplay = b.Timestamp.LocalDateTime.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture),
                 Farm = b.SourceLabel,
                 Account = b.Account,
                 Gold = b.GoldGained,
                 Elixir = b.ElixirGained,
                 Dark = b.DarkGained,
-                StarsDisplay = $"{b.Stars}★",
-                DamageDisplay = $"{b.Damage:0}%",
-                DurationDisplay = $"{b.Searches}",
+                StarsDisplay = string.Create(CultureInfo.InvariantCulture, $"{b.Stars}★"),
+                DamageDisplay = string.Create(CultureInfo.InvariantCulture, $"{b.Damage:0}%"),
+                DurationDisplay = b.Searches.ToString(CultureInfo.InvariantCulture),
                 Result = note,
                 Notes = b.HasNegativeAnomaly ? "anomaly" : string.Empty,
                 HasAnomaly = b.HasNegativeAnomaly,
@@ -1108,12 +1109,12 @@ public sealed partial class MainWindowViewModel
                 Stars = b.Stars,
                 Damage = clampedDmg,
                 BarHeight = h,
-                TooltipText = $"{b.Stars}★ {clampedDmg:0}% · {b.Timestamp.LocalDateTime:MM-dd HH:mm} ({FarmCardViewModel.FormatLootCompact(Math.Max(0, b.GoldGained))}G / {FarmCardViewModel.FormatLootCompact(Math.Max(0, b.DarkGained))}D)"
+                TooltipText = string.Create(CultureInfo.InvariantCulture, $"{b.Stars}★ {clampedDmg:0}% · {b.Timestamp.LocalDateTime:MM-dd HH:mm} ({FarmCardViewModel.FormatLootCompact(Math.Max(0, b.GoldGained))}G / {FarmCardViewModel.FormatLootCompact(Math.Max(0, b.DarkGained))}D)")
             });
         }
 
         tile.RecentRaidsCaption = barCount > 0
-            ? $"Last {barCount} raids · {threeStars} 3★ · avg {dmgSum / barCount:0}%"
+            ? string.Create(CultureInfo.InvariantCulture, $"Last {barCount} raids · {threeStars} 3★ · avg {dmgSum / barCount:0}%")
             : "No raids recorded";
         tile.NotifyRecentRaidsChanged();
     }
@@ -1129,15 +1130,15 @@ public sealed partial class MainWindowViewModel
 
             _allBattles.Add(new BattleRowViewModel
             {
-                TimeDisplay = b.Timestamp.LocalDateTime.ToString("MM-dd HH:mm:ss"),
+                TimeDisplay = b.Timestamp.LocalDateTime.ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
                 Farm = b.SourceLabel,
                 Account = b.Account,
                 Gold = b.GoldGained,
                 Elixir = b.ElixirGained,
                 Dark = b.DarkGained,
-                StarsDisplay = $"{b.Stars}★",
-                DamageDisplay = $"{b.Damage:0}%",
-                DurationDisplay = $"{b.Searches}",
+                StarsDisplay = string.Create(CultureInfo.InvariantCulture, $"{b.Stars}★"),
+                DamageDisplay = string.Create(CultureInfo.InvariantCulture, $"{b.Damage:0}%"),
+                DurationDisplay = b.Searches.ToString(CultureInfo.InvariantCulture),
                 Result = note,
                 Notes = b.HasNegativeAnomaly ? "anomaly negative ocr" : string.Empty,
                 HasAnomaly = b.HasNegativeAnomaly,
@@ -1160,11 +1161,11 @@ public sealed partial class MainWindowViewModel
                 Stars = b.Stars,
                 Damage = clampedDmg,
                 BarHeight = h,
-                TooltipText = $"{b.Account} · {b.Stars}★ {clampedDmg:0}% · {b.Timestamp.LocalDateTime:MM-dd HH:mm} ({FarmCardViewModel.FormatLootCompact(Math.Max(0, b.GoldGained))}G / {FarmCardViewModel.FormatLootCompact(Math.Max(0, b.ElixirGained))}E)"
+                TooltipText = string.Create(CultureInfo.InvariantCulture, $"{b.Account} · {b.Stars}★ {clampedDmg:0}% · {b.Timestamp.LocalDateTime:MM-dd HH:mm} ({FarmCardViewModel.FormatLootCompact(Math.Max(0, b.GoldGained))}G / {FarmCardViewModel.FormatLootCompact(Math.Max(0, b.ElixirGained))}E)")
             });
         }
         RecentRaidsCaption = recent.Count > 0
-            ? $"Last {recent.Count} raids · {recent.Count(static r => r.Stars >= 3)} 3★ · avg {recent.Average(static r => r.Damage):0}%"
+            ? string.Create(CultureInfo.InvariantCulture, $"Last {recent.Count} raids · {recent.Count(static r => r.Stars >= 3)} 3★ · avg {recent.Average(static r => r.Damage):0}%")
             : "No raids yet";
 
         OnPropertyChanged(nameof(BattlesTabLabel));
@@ -1223,7 +1224,7 @@ public sealed partial class MainWindowViewModel
         {
             var latest = snap.AllBattles[0];
             LastAttackLabel = latest.HasNegativeAnomaly ? "LAST RAID ⚠" : "LAST RAID";
-            LastAttackSummary = $"{latest.Account} • {latest.Stars}★ {latest.Damage:0}% • {latest.Timestamp.LocalDateTime:MM-dd HH:mm}";
+            LastAttackSummary = string.Create(CultureInfo.InvariantCulture, $"{latest.Account} • {latest.Stars}★ {latest.Damage:0}% • {latest.Timestamp.LocalDateTime:MM-dd HH:mm}");
             LastAttackLoot = $"{FarmCardViewModel.FormatLootCompact(Math.Max(0, latest.GoldGained))}G / {FarmCardViewModel.FormatLootCompact(Math.Max(0, latest.ElixirGained))}E";
         }
 
@@ -1406,7 +1407,7 @@ public sealed partial class MainWindowViewModel
                                         if (!_disposed)
                                         {
                                             capturedTile.SetPooledLiveFrame(capturedWb);
-                                            capturedTile.StreamMeta = $"LIVE {shownFps:0} FPS • {capMs:0.0}ms";
+                                            capturedTile.StreamMeta = string.Create(CultureInfo.InvariantCulture, $"LIVE {shownFps:0} FPS • {capMs:0.0}ms");
                                         }
                                     }
                                     finally
@@ -1451,7 +1452,7 @@ public sealed partial class MainWindowViewModel
                         {
                             if (_disposed) { bmp.Dispose(); return; }
                             tile.LiveFrame = bmp;
-                            tile.StreamMeta = $"ADB {fps:0.0} FPS • {sw.ElapsedMilliseconds}ms";
+                            tile.StreamMeta = string.Create(CultureInfo.InvariantCulture, $"ADB {fps:0.0} FPS • {sw.ElapsedMilliseconds}ms");
                         });
                     }
                     catch (OperationCanceledException) { break; }
@@ -1522,7 +1523,7 @@ public sealed partial class MainWindowViewModel
                 return;
             }
             tile.LiveFrame = bmp;
-            tile.StreamMeta = $"SNAP • {sw.ElapsedMilliseconds}ms ({DateTime.Now:HH:mm:ss})";
+            tile.StreamMeta = string.Create(CultureInfo.InvariantCulture, $"SNAP • {sw.ElapsedMilliseconds}ms ({DateTime.Now:HH:mm:ss})");
         });
     }
 
@@ -1612,7 +1613,7 @@ public sealed partial class MainWindowViewModel
 
             var row = new ConsoleLogRowViewModel
             {
-                TimeDisplay = entry.Timestamp.LocalDateTime.ToString("HH:mm:ss"),
+                TimeDisplay = entry.Timestamp.LocalDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
                 Account = entry.AccountName,
                 Level = entry.Level,
                 Message = entry.Text
@@ -1716,9 +1717,9 @@ public sealed partial class MainWindowViewModel
                 SoonestUpgrades.Add(row);
         }
 
-        TotalActiveUpgradesText = totalActive.ToString("N0");
-        HeroesUpgradingCountText = heroActive.ToString("N0");
-        LabPetsUpgradingCountText = labPetActive.ToString("N0");
+        TotalActiveUpgradesText = totalActive.ToString("N0", CultureInfo.InvariantCulture);
+        HeroesUpgradingCountText = heroActive.ToString("N0", CultureInfo.InvariantCulture);
+        LabPetsUpgradingCountText = labPetActive.ToString("N0", CultureInfo.InvariantCulture);
         OnPropertyChanged(nameof(UpgradeTimersTabLabel));
 
         if (soonest is not null)
@@ -1748,7 +1749,7 @@ public sealed partial class MainWindowViewModel
     {
         var snap = SystemMemoryProbe.Instance.Capture();
         MemoryReadoutText = snap.IsKnown
-            ? $"{snap.AvailableGb:0.0} / {snap.TotalGb:0.0} GB free"
+            ? string.Create(CultureInfo.InvariantCulture, $"{snap.AvailableGb:0.0} / {snap.TotalGb:0.0} GB free")
             : "RAM n/a";
     }
 
@@ -1762,7 +1763,7 @@ public sealed partial class MainWindowViewModel
         {
             var mem = SystemMemoryProbe.Instance.Capture();
             MemoryReadoutText = mem.IsKnown
-                ? $"{mem.AvailableGb:0.0} / {mem.TotalGb:0.0} GB free"
+                ? string.Create(CultureInfo.InvariantCulture, $"{mem.AvailableGb:0.0} / {mem.TotalGb:0.0} GB free")
                 : "RAM n/a";
 
             var nowUtc = DateTimeOffset.UtcNow;

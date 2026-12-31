@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Text;
 using CocAutoplay.Adb;
 using CocAutoplay.Core;
@@ -52,9 +53,13 @@ public sealed class BattleCycleTests
     private sealed class FakeStreamProcess : IStreamProcess
     {
         private readonly MemoryStream _output;
-        public bool HasExited { get; private set; }
-        public bool Killed { get; private set; }
-        public bool Disposed { get; private set; }
+        private volatile bool _hasExited;
+        private volatile bool _killed;
+        private volatile bool _disposed;
+
+        public bool HasExited => _hasExited;
+        public bool Killed => _killed;
+        public bool Disposed => _disposed;
         public Stream StandardOutput => _output;
 
         public FakeStreamProcess(byte[] bytes)
@@ -64,13 +69,13 @@ public sealed class BattleCycleTests
 
         public void KillTree()
         {
-            Killed = true;
-            HasExited = true;
+            _killed = true;
+            _hasExited = true;
         }
 
         public void Dispose()
         {
-            Disposed = true;
+            _disposed = true;
             _output.Dispose();
         }
     }
@@ -103,22 +108,26 @@ public sealed class BattleCycleTests
 
     private sealed class BlockingStreamProcess : IStreamProcess
     {
+        private volatile bool _hasExited;
+        private int _killCount;
+        private volatile bool _disposed;
+
         public BlockingStream BlockingOutput { get; } = new();
         public Stream StandardOutput => BlockingOutput;
-        public bool HasExited { get; private set; }
-        public int KillCount { get; private set; }
-        public bool Disposed { get; private set; }
+        public bool HasExited => _hasExited;
+        public int KillCount => Volatile.Read(ref _killCount);
+        public bool Disposed => _disposed;
 
         public void KillTree()
         {
-            KillCount++;
-            HasExited = true;
+            Interlocked.Increment(ref _killCount);
+            _hasExited = true;
             BlockingOutput.Unblock();
         }
 
         public void Dispose()
         {
-            Disposed = true;
+            _disposed = true;
             BlockingOutput.Dispose();
         }
     }
@@ -313,15 +322,16 @@ public sealed class BattleCycleTests
         Assert.True(scrcpy.TryStartStream());
         Assert.Equal("scrcpy_h264", scrcpy.ProviderName);
 
-        // Allow pump to read all 5 frames rapidly into the capacity-2 DropOldest channel.
-        var deadline = DateTime.UtcNow.AddSeconds(2);
-        while (created is null || (!created.HasExited && !created.Killed && DateTime.UtcNow < deadline))
+        // Allow pump to read all 5 frames rapidly into the capacity-2 DropOldest channel, hit EOF,
+        // flip to fallback, and finish calling KillTree() + Dispose() on the producer process.
+        var startTicks = Stopwatch.GetTimestamp();
+        while (Stopwatch.GetElapsedTime(startTicks) < TimeSpan.FromSeconds(5))
         {
-            await Task.Delay(10);
-            if (scrcpy.IsUsingFallback)
+            if (created is not null && scrcpy.IsUsingFallback && created.Killed && created.Disposed)
             {
                 break;
             }
+            await Task.Delay(10);
         }
 
         Assert.Equal(2, scrcpy.BufferedFrameCount);

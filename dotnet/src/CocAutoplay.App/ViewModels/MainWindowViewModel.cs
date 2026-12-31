@@ -1618,6 +1618,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
         _benchmarkCts?.Dispose();
         _benchmarkCts = null;
 
+        DisposeRewards();
         DisposeLive();
         _dataService.Dispose();
     }
@@ -1628,6 +1629,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
             return;
         _disposed = true;
 
+        DisposeRewards();
         DisposeLive();
         _dataService.FrameWatcherInterrupt -= OnFrameWatcherInterrupt;
         _dataService.FarmStatusChanged -= OnFarmStatusChanged;
