@@ -333,32 +333,56 @@ public static class LiveTelemetryService
         var allBattles = new List<CsvBattleEntry>();
         var accountSnapshots = new List<AccountLiveSnapshot>();
 
-        // Order accounts cleanly by LDPlayer index (0, 1, 2, 3) -> Farm 1..4.
+        // Order accounts cleanly by LDPlayer index (0, 1, 2, 3, 4, ...) -> Farm 1..N.
         var orderedCards = farmCards
             .Select(card =>
             {
-                var idx = profileIndexMap.TryGetValue(card.Name, out var foundIdx)
+                var safeName = card.Name ?? string.Empty;
+                var idx = !string.IsNullOrWhiteSpace(safeName) && profileIndexMap.TryGetValue(safeName, out var foundIdx)
                     ? foundIdx
                     : ParseIndexFromLabel(card.EmulatorLabel);
-                return (Card: card, Index: idx);
+                return (Card: card, Name: safeName.Trim(), Index: Math.Max(0, idx));
             })
             .OrderBy(static x => x.Index)
             .ToList();
 
-        foreach (var (card, ldIdx) in orderedCards)
+        var seenFarmNumbers = new HashSet<int>();
+        var seenLdIndices = new HashSet<int>();
+        var accountInputs = new List<(int FarmNumber, int LdIndex, string AccountName)>(orderedCards.Count);
+        foreach (var item in orderedCards)
         {
-            var farmNum = ldIdx >= 0 ? ldIdx + 1 : 1;
+            var farmNum = item.Index + 1;
+            var accountName = !string.IsNullOrWhiteSpace(item.Name)
+                ? item.Name
+                : $"Farm {farmNum.ToString(CultureInfo.InvariantCulture)}";
+            seenFarmNumbers.Add(farmNum);
+            seenLdIndices.Add(item.Index);
+            accountInputs.Add((farmNum, item.Index, accountName));
+        }
+
+        // Include extra instance folders (e.g. instances/5/farmbot.toml with active = "") not yet listed in profiles/*.toml.
+        foreach (var extra in DiscoverUnmappedInstanceAccounts(workspaceRoot, seenFarmNumbers, seenLdIndices))
+        {
+            seenFarmNumbers.Add(extra.FarmNumber);
+            seenLdIndices.Add(extra.LdIndex);
+            accountInputs.Add(extra);
+        }
+
+        accountInputs.Sort(static (a, b) => a.LdIndex.CompareTo(b.LdIndex));
+
+        foreach (var (farmNum, ldIdx, accountName) in accountInputs)
+        {
             var instDir = ResolveInstanceDir(workspaceRoot, farmNum);
             var emu = instances.FirstOrDefault(i => i.Index == ldIdx);
             var serial = emu?.Serial ?? LdPlayerManager.SerialForIndex(Math.Max(0, ldIdx));
 
             var csvPath = Path.Combine(instDir, "attacks.csv");
-            var battles = ReadAttacksCsv(csvPath, farmNum, card.Name);
+            var battles = ReadAttacksCsv(csvPath, farmNum, accountName);
             allBattles.AddRange(battles);
 
-            var (th, tag, exportUtc, activeTimers, heroes, activeUpgrades) = ReadVillageJson(workspaceRoot, instDir, card.Name);
-            var (upTh, upDate, upNames) = ReadUpgradableJson(workspaceRoot, instDir, card.Name);
-            var (hasCfg, upgradeEnabled, heroOnlyCfg, minDark) = ReadAccountConfig(workspaceRoot, instDir, card.Name);
+            var (th, tag, exportUtc, activeTimers, heroes, activeUpgrades) = ReadVillageJson(workspaceRoot, instDir, accountName);
+            var (upTh, upDate, upNames) = ReadUpgradableJson(workspaceRoot, instDir, accountName);
+            var (hasCfg, upgradeEnabled, heroOnlyCfg, minDark) = ReadAccountConfig(workspaceRoot, instDir, accountName);
             var extras = ReadExtrasJson(instDir);
             if (th <= 0 && upTh > 0)
                 th = upTh;
@@ -391,7 +415,7 @@ public static class LiveTelemetryService
             accountSnapshots.Add(new AccountLiveSnapshot(
                 FarmNumber: farmNum,
                 LdPlayerIndex: Math.Max(0, ldIdx),
-                AccountName: card.Name,
+                AccountName: accountName,
                 InstanceDir: instDir,
                 Serial: serial,
                 VmRunning: emu?.IsRunning ?? false,
@@ -582,7 +606,7 @@ public static class LiveTelemetryService
         if (string.IsNullOrWhiteSpace(adbPath) || string.IsNullOrWhiteSpace(serial))
             return null;
 
-        // Limit concurrent adb screencap processes to 2 so 4 VMs never thrash CPU/RAM.
+        // Limit concurrent adb screencap processes to 2 so multiple VMs never thrash CPU/RAM.
         if (!await AdbCaptureGate.WaitAsync(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false))
             return null;
 
@@ -796,13 +820,78 @@ public static class LiveTelemetryService
             return map;
 
         foreach (var profile in ProfileLoader.LoadDirectory(profilesDir))
-            map[profile.DisplayName] = Math.Max(0, profile.LdPlayerIndex);
+        {
+            if (!string.IsNullOrWhiteSpace(profile.DisplayName))
+                map[profile.DisplayName] = Math.Max(0, profile.LdPlayerIndex);
+        }
 
         return map;
     }
 
-    private static int ParseIndexFromLabel(string label)
+    private static List<(int FarmNumber, int LdIndex, string AccountName)> DiscoverUnmappedInstanceAccounts(
+        string? workspaceRoot,
+        HashSet<int> seenFarmNumbers,
+        HashSet<int> seenLdIndices)
     {
+        var extras = new List<(int FarmNumber, int LdIndex, string AccountName)>();
+        if (string.IsNullOrWhiteSpace(workspaceRoot))
+            return extras;
+
+        var instancesDir = Path.Combine(workspaceRoot, "instances");
+        if (!Directory.Exists(instancesDir))
+            return extras;
+
+        try
+        {
+            foreach (var dir in Directory.EnumerateDirectories(instancesDir))
+            {
+                var folderName = Path.GetFileName(dir);
+                if (!int.TryParse(folderName, NumberStyles.None, CultureInfo.InvariantCulture, out var farmNum) || farmNum < 2)
+                    continue;
+                if (seenFarmNumbers.Contains(farmNum))
+                    continue;
+
+                var tomlPath = Path.Combine(dir, "farmbot.toml");
+                if (!File.Exists(tomlPath))
+                    continue;
+                if (!ProfileLoader.TryLoadFromFile(tomlPath, out var profile) || profile is null)
+                    continue;
+
+                var ldIdx = profile.LdPlayerIndex > 0 ? profile.LdPlayerIndex : farmNum - 1;
+                if (seenLdIndices.Contains(ldIdx))
+                    continue;
+
+                var accountName = !string.IsNullOrWhiteSpace(profile.Account)
+                    ? profile.Account.Trim()
+                    : IsDisplayableInstanceLabel(profile.LdPlayer)
+                        ? profile.LdPlayer.Trim()
+                        : $"Farm {farmNum.ToString(CultureInfo.InvariantCulture)}";
+
+                extras.Add((farmNum, ldIdx, accountName));
+            }
+        }
+        catch
+        {
+            // Skip unreadable instance directories gracefully.
+        }
+
+        return extras;
+    }
+
+    private static bool IsDisplayableInstanceLabel(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+        var trimmed = value.Trim();
+        return !trimmed.Contains('\\')
+            && !trimmed.Contains('/')
+            && !string.Equals(trimmed, "ldplayer", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static int ParseIndexFromLabel(string? label)
+    {
+        if (string.IsNullOrWhiteSpace(label))
+            return 0;
         var marker = "idx ";
         var pos = label.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
         if (pos < 0)
@@ -918,7 +1007,7 @@ public static class LiveTelemetryService
         var candidates = new List<string>();
         if (!string.IsNullOrWhiteSpace(instDir))
             candidates.Add(Path.Combine(instDir, "village.json"));
-        if (!string.IsNullOrWhiteSpace(workspaceRoot))
+        if (!string.IsNullOrWhiteSpace(workspaceRoot) && !string.IsNullOrWhiteSpace(accountName))
             candidates.Add(Path.Combine(workspaceRoot, "profiles", $"{accountName}.village.json"));
 
         foreach (var path in candidates)
@@ -1050,7 +1139,7 @@ public static class LiveTelemetryService
         var candidates = new List<string>();
         if (!string.IsNullOrWhiteSpace(instDir))
             candidates.Add(Path.Combine(instDir, "upgradable.json"));
-        if (!string.IsNullOrWhiteSpace(workspaceRoot))
+        if (!string.IsNullOrWhiteSpace(workspaceRoot) && !string.IsNullOrWhiteSpace(accountName))
             candidates.Add(Path.Combine(workspaceRoot, "profiles", $"{accountName}.upgradable.json"));
 
         foreach (var path in candidates)
@@ -1107,7 +1196,7 @@ public static class LiveTelemetryService
         var candidates = new List<string>(2);
         if (!string.IsNullOrWhiteSpace(instDir))
             candidates.Add(Path.Combine(instDir, "farmbot.toml"));
-        if (!string.IsNullOrWhiteSpace(workspaceRoot))
+        if (!string.IsNullOrWhiteSpace(workspaceRoot) && !string.IsNullOrWhiteSpace(accountName))
             candidates.Add(Path.Combine(workspaceRoot, "profiles", $"{accountName}.toml"));
 
         foreach (var path in candidates)

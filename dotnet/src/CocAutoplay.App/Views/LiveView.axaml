@@ -16,7 +16,7 @@
             </StackPanel>
           </Border>
         </StackPanel>
-        <TextBlock Classes="page-subtitle" Text="Native window mirror for all 4 emulators — monitor streams, run single attacks, and control workers." />
+        <TextBlock Classes="page-subtitle" Text="Native window mirror for all emulators — monitor streams, run single attacks, and control workers." />
       </StackPanel>
 
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">

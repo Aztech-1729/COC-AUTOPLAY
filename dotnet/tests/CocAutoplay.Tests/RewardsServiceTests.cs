@@ -12,8 +12,13 @@ public sealed class RewardsServiceTests
     [InlineData("voucher", "http://link.clashofclans.com/?action=voucher&code=11111111-2222-3333-4444-555555555555", false)]
     [InlineData("store_gift", "https://store.supercell.com/clashofclans/product/free-gift-/456cbf2f", true)]
     [InlineData("store_gift", "https://store.supercell.com.evil/clashofclans/product/free-gift-/456cbf2f", false)]
+    [InlineData("voucher", "https://link.clashofclans.com/?action=voucher&code=11111111-2222-3333-4444-555555555555\n", false)]
+    [InlineData("store_gift", "https://store.supercell.com/clashofclans/product/free-gift-/456cbf2f\n", false)]
+    [InlineData("voucher", "", false)]
+    [InlineData("voucher", null, false)]
+    [InlineData("store_gift", "https://store.supercell.com/clashofclans/product/café/456cbf2f", false)]
     [InlineData("other", "https://store.supercell.com/clashofclans/product/free-gift-/456cbf2f", false)]
-    public void IsSafeUrl_EnforcesStrictSupercellAllowlist(string kind, string url, bool expected)
+    public void IsSafeUrl_EnforcesStrictSupercellAllowlist(string kind, string? url, bool expected)
     {
         Assert.Equal(expected, RewardsService.IsSafeUrl(kind, url));
     }
@@ -25,6 +30,9 @@ public sealed class RewardsServiceTests
         Assert.Equal(["builder_bite"], RewardsService.ClassifyAllIcons("CLASHMAS 1x Builder Bite"));
         Assert.Equal(["book_of_heroes", "glowy_ore"], RewardsService.ClassifyAllIcons("Book of Heroes + 50 Glowy Ore"));
         Assert.Equal(["gift"], RewardsService.ClassifyAllIcons("Mystery Event Drop"));
+        Assert.Equal(["gift"], RewardsService.ClassifyAllIcons(null));
+        Assert.Equal(["gift"], RewardsService.ClassifyAllIcons("   "));
+        Assert.Equal("gift", RewardsService.ClassifyIcon(null));
     }
 
     [Fact]

@@ -523,4 +523,68 @@ public sealed class EngineHardeningTests
             CultureInfo.CurrentCulture = origCulture;
         }
     }
+
+    [Fact]
+    public async Task LiveTelemetryService_HandlesFiveInstancesIncludingEmptyActiveAndNoDataFiles()
+    {
+        var root = CreateTempDir("telemetry-five");
+        try
+        {
+            var inst5 = Path.Combine(root, "instances", "5");
+            Directory.CreateDirectory(inst5);
+            File.WriteAllText(Path.Combine(inst5, "farmbot.toml"),
+                """
+                [profiles]
+                active = ""
+
+                [device]
+                mode = "ldplayer"
+                ldplayer = "COCFARM-5"
+                ldplayer_index = 4
+                serial = "127.0.0.1:5563"
+                """,
+                new UTF8Encoding(false));
+
+            static FarmCardViewModel Card(string name, int idx) => new()
+            {
+                Name = name,
+                SourceBadge = "test.toml",
+                EmulatorLabel = $"LDPlayer (idx {idx.ToString(CultureInfo.InvariantCulture)})",
+                HeroOnly = false,
+                MinDark = 0,
+                MinElixir = 0,
+                MinGold = 0,
+                ActiveStrategy = "Test",
+                StatusText = "READY",
+                PauseWhenIdle = false
+            };
+
+            // 4 profiled accounts + 1 unprofiled instance 5 (active = "", no village.json/attacks.csv)
+            var fourCards = new[] { Card("Alpha", 0), Card("Beta", 1), Card("Gamma", 2), Card("Delta", 3) };
+            var telemetry = await LiveTelemetryService.CollectAsync(root, fourCards, queryLdPlayer: false);
+            Assert.Equal(5, telemetry.Accounts.Count);
+
+            var fifth = telemetry.Accounts[4];
+            Assert.Equal(5, fifth.FarmNumber);
+            Assert.Equal(4, fifth.LdPlayerIndex);
+            Assert.Equal("COCFARM-5", fifth.AccountName);
+            Assert.Equal("127.0.0.1:5563", fifth.Serial);
+            Assert.Equal(0, fifth.TotalAttacks);
+            Assert.Equal(0, fifth.TownHall);
+            Assert.Empty(fifth.Heroes);
+            Assert.Empty(fifth.UpgradableNames);
+            Assert.True(fifth.HasConfigSnapshot);
+
+            // Passing a 5th card with empty Name must not throw or duplicate instance 5.
+            var fiveCards = fourCards.Append(Card("", 4)).ToArray();
+            var deduped = await LiveTelemetryService.CollectAsync(root, fiveCards, queryLdPlayer: false);
+            Assert.Equal(5, deduped.Accounts.Count);
+            Assert.Equal("Farm 5", deduped.Accounts[4].AccountName);
+            Assert.Equal("127.0.0.1:5563", deduped.Accounts[4].Serial);
+        }
+        finally
+        {
+            DeleteTempDir(root);
+        }
+    }
 }
