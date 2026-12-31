@@ -468,6 +468,7 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
     private IReadOnlyList<HeroStatusInfo> _heroes = [];
     private IReadOnlyList<CsvBattleEntry> _recentBattles = [];
     private AccountExtras? _extras;
+    private CocApiPlayerSnapshot? _apiSnapshot;
     private Bitmap? _liveFrame;
     private string _streamMeta = "Standby";
     private string _instanceDir = string.Empty;
@@ -1407,6 +1408,57 @@ public sealed class LiveAccountTileViewModel : ViewModelBase, IDisposable
             _extras = value;
             RebuildExtrasCollections(value);
             RaiseExtrasProperties();
+        }
+    }
+
+    public CocApiPlayerSnapshot? ApiSnapshot
+    {
+        get => _apiSnapshot;
+        set
+        {
+            if (ReferenceEquals(_apiSnapshot, value))
+                return;
+            _apiSnapshot = value;
+            OnPropertyChanged(nameof(HasApiLive));
+            OnPropertyChanged(nameof(ApiLiveBadgeText));
+            OnPropertyChanged(nameof(ApiSyncAgeLine));
+            OnPropertyChanged(nameof(ApiLiveTooltip));
+            OnPropertyChanged(nameof(HasApiTrophies));
+            OnPropertyChanged(nameof(ApiTrophiesBadgeText));
+        }
+    }
+
+    public bool HasApiLive => _apiSnapshot is not null;
+    public string ApiLiveBadgeText => "API LIVE";
+    public string ApiSyncAgeLine => _apiSnapshot is not null
+        ? CocApiClient.FormatApiAge(_apiSnapshot.FetchedAtUtc, DateTimeOffset.UtcNow)
+        : string.Empty;
+    public bool HasApiTrophies => _apiSnapshot is { Trophies: > 0 };
+    public string ApiTrophiesBadgeText => _apiSnapshot is { Trophies: > 0 } snap
+        ? string.Create(CultureInfo.InvariantCulture, $"{snap.Trophies:N0} TR")
+        : string.Empty;
+
+    public string ApiLiveTooltip
+    {
+        get
+        {
+            if (_apiSnapshot is not { } snap)
+                return string.Empty;
+
+            var parts = new List<string>(6)
+            {
+                string.Create(CultureInfo.InvariantCulture, $"{snap.Name} ({snap.Tag}) · TH{snap.TownHallLevel}{(snap.TownHallWeaponLevel is > 0 ? $"★{snap.TownHallWeaponLevel}" : string.Empty)}"),
+                string.Create(CultureInfo.InvariantCulture, $"Trophies {snap.Trophies:N0} (best {snap.BestTrophies:N0}) · Atk {snap.AttackWins} / Def {snap.DefenseWins}")
+            };
+            if (snap.Clan is { } clan)
+            {
+                var roleSuffix = string.IsNullOrWhiteSpace(snap.Role) ? string.Empty : $" ({snap.Role})";
+                parts.Add(string.Create(CultureInfo.InvariantCulture, $"Clan: {clan.Name} Lv.{clan.Level}{roleSuffix}"));
+            }
+            if (snap.League is { } lg)
+                parts.Add($"League: {lg.Name}");
+            parts.Add($"Synced {CocApiClient.FormatApiAge(snap.FetchedAtUtc, DateTimeOffset.UtcNow)} (0 MB VM RAM; timers kept from village.json)");
+            return string.Join("\n", parts);
         }
     }
 
