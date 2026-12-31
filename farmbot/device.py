@@ -35,7 +35,7 @@ from farmbot.touch import (ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_PRESSURE
                            pinch_events, tap_events, touch_events)
 # The adb server's socket protocol lives in farmbot/adb_server.py; imported here for AdbDevice.
 from farmbot.adb_server import (SERVER_TIMEOUT, SYNC_CHUNK, _NoServer, _read_exact,  # noqa: F401
-                                _request, _server_call, _server_features, _server_push, ping_server)
+                                _request, _server_call, _server_features, _server_push, frozen, ping_server)
 
 log = logging.getLogger(__name__)
 
@@ -73,7 +73,9 @@ def _run(cmd: list[str]) -> bytes:
 SERVER_PORT = 15037
 _announced: set[str] = set()  # the serials "Using device" was logged for
 _ports: dict[str, int] = {}
+_left: set[int] = set()  # the ports of servers that froze: not used again
 _ports_lock = threading.Lock()
+NO_SERVER_ERRORS = (b"cannot connect to daemon", b"could not install *smartsocket*", b"cannot bind to")
 
 
 def switch_off_ad_apps(device: Device, packages: tuple[str, ...], emulator: str) -> None:
@@ -117,8 +119,40 @@ def server_port_for(adb_path: str) -> int:
     key = _adb_key(adb_path)
     with _ports_lock:
         if key not in _ports:
-            _ports[key] = SERVER_PORT + len(_ports)
+            port = SERVER_PORT
+            while port in _left or port in _ports.values():
+                port += 1
+            _ports[key] = port
         return _ports[key]
+
+
+def _port_free(port: int) -> bool:
+    with socket.socket() as sock:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows lets plain bind share an in-use port
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        try:
+            sock.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
+def leave_frozen_server(adb_path: str, port: int) -> int:
+    """Move ``adb_path`` off ``port`` after its private server froze (without killing it)."""
+    key = _adb_key(adb_path)
+    with _ports_lock:
+        if _ports.get(key, port) != port:  # another farm on this adb already moved
+            return _ports[key]
+        _left.add(port)
+        new = next(
+            (p for p in range(port + 1, port + 100)
+             if p not in _left and p not in _ports.values() and _port_free(p)),
+            port,
+        )
+        _ports[key] = new
+    if new != port:
+        log.warning("The adb server on port %d stopped answering: using a new one on port %d", port, new)
+    return new
 
 
 def rotate_server_port(adb_path: str, old_port: int | None = None) -> int:
@@ -175,6 +209,7 @@ class AdbDevice:
                  server_port: int | None = None):
         self.serial = serial
         self.adb_path = adb_path
+        self._own_server = server_port is None and bool(SERVER_PORT)  # may leave a frozen private server
         server_port = server_port_for(adb_path) if server_port is None else server_port  # 0: the usual shared one
         self._server = ["-P", str(server_port)] if server_port else []
         self._run = runner
@@ -374,7 +409,22 @@ class AdbDevice:
                 return self._via_server(args)
             except _NoServer:  # adb.exe starts the server; the next call finds it
                 log.debug("No adb server listening: %s through adb.exe", args[0])
-        return getattr(self, "_run", _run)(command)
+        return self._run_adb(command)
+
+    def _run_adb(self, command: list[str]) -> bytes:
+        """Run adb.exe; if COCFARM's private server froze on its port, move the next call to a fresh port."""
+        runner = getattr(self, "_run", _run)
+        try:
+            return runner(command)
+        except DeviceError as exc:
+            said = str(exc)
+            stuck = said.startswith("adb timed out") or any(s.decode() in said for s in NO_SERVER_ERRORS)
+            if (getattr(self, "_own_server", False) and stuck and getattr(self, "_port", 0)
+                    and not _port_free(self._port) and frozen(self._port)):
+                self._port = leave_frozen_server(self.adb_path, self._port)
+                self._server = ["-P", str(self._port)]
+                self._shell_v2 = None
+            raise
 
     def _via_server(self, args: tuple[str, ...]) -> bytes:
         """``adb shell``/``adb exec-out`` spoken straight to the adb server."""
@@ -407,12 +457,11 @@ class AdbDevice:
         serial = getattr(self, "serial", "")
         adb_path = getattr(self, "adb_path", "adb")
         server = getattr(self, "_server", [])
-        runner = getattr(self, "_run", _run)
         if ":" in serial:
             if afresh:
                 with contextlib.suppress(DeviceError):
-                    runner([adb_path, *server, "disconnect", serial])
-            out = runner([adb_path, *server, "connect", serial]).decode(errors="replace")
+                    self._run_adb([adb_path, *server, "disconnect", serial])
+            out = self._run_adb([adb_path, *server, "connect", serial]).decode(errors="replace")
             if "connected" not in out:
                 raise DeviceError(f"could not connect to {serial}: {out.strip()}")
         if serial not in _announced:  # not again on every try while an emulator starts

@@ -49,6 +49,33 @@ def _request(sock: socket.socket, message: str) -> None:
     raise DeviceError(f"adb failed: {reason}")
 
 
+PROBE_WAIT = 5.0  # s a working server is given to say its version (it takes milliseconds)
+
+
+def _local_connections_work() -> bool:
+    """Does a connection to a port opened just now get through?"""
+    try:
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            socket.create_connection(server.getsockname(), timeout=PROBE_WAIT).close()
+    except OSError:
+        return False
+    return True
+
+
+def frozen(port: int) -> bool:
+    """Is something holding ``port`` that never answers? Not when nothing listens there (adb.exe starts one), nor
+    while this PC holds back every local connection (another port wouldn't be answered either)."""
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=PROBE_WAIT) as sock:
+            sock.sendall(b"000chost:version")
+            sock.recv(4)
+    except TimeoutError:
+        return _local_connections_work()
+    except OSError:
+        return False
+    return False
+
+
 def ping_server(port: int, timeout: float = 2.0) -> bool:
     """Return True if an ADB server on ``port`` responds to ``host:version`` within ``timeout``."""
     if not port or port <= 0:
