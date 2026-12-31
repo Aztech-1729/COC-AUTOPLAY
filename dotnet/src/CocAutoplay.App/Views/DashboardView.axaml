@@ -16,7 +16,7 @@
               <TextBlock Classes="kpi-value" Text="{Binding TotalAccountsText}" />
               <TextBlock Text="{Binding OnlineAccountsChipText}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#3FB968" VerticalAlignment="Center" />
             </StackPanel>
-            <TextBlock Text="{Binding ActiveBotsHintText}" FontSize="10.5" Foreground="#7D746A" />
+            <TextBlock Text="{Binding ActiveBotsHintText}" FontSize="10.5" Foreground="#7D746A" TextTrimming="CharacterEllipsis" />
           </StackPanel>
         </Border>
 
@@ -27,7 +27,7 @@
               <TextBlock Classes="kpi-value" Text="{Binding TotalBattlesText}" Foreground="#E0AC3A" />
               <TextBlock Text="{Binding TodayRaidsBadgeText}" FontSize="10.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#3FB968" VerticalAlignment="Center" />
             </StackPanel>
-            <TextBlock Text="{Binding TotalStarsHint}" FontSize="10.5" Foreground="#7D746A" />
+            <TextBlock Text="{Binding TotalStarsHint}" FontSize="10.5" Foreground="#7D746A" TextTrimming="CharacterEllipsis" />
           </StackPanel>
         </Border>
 
@@ -35,7 +35,7 @@
           <StackPanel Spacing="3">
             <TextBlock Classes="kpi-label" Text="3★ RATE (LAST 20)" />
             <TextBlock Classes="kpi-value" Text="{Binding LiveThreeStarRateText}" />
-            <TextBlock Text="{Binding LiveAvgDamageHint}" FontSize="10.5" Foreground="#7D746A" />
+            <TextBlock Text="{Binding LiveAvgDamageHint}" FontSize="10.5" Foreground="#7D746A" TextTrimming="CharacterEllipsis" />
           </StackPanel>
         </Border>
 
@@ -47,6 +47,8 @@
               <TextBlock Text="{Binding OpenIssuesHintText}" FontSize="10.5" Foreground="#7D746A" TextTrimming="CharacterEllipsis" />
             </StackPanel>
             <Button Grid.Column="1" Classes="mini-btn" Content="Inspect" VerticalAlignment="Center"
+                    AutomationProperties.Name="Inspect open issues"
+                    ToolTip.Tip="Open Farms &amp; Diagnostics (Ctrl+3)"
                     Command="{Binding NavigateCommand}" CommandParameter="Farms" />
           </Grid>
         </Border>
@@ -72,11 +74,15 @@
                   <Button Classes="seg-tab" Padding="9,3" FontSize="11"
                           Classes.active="{Binding ShowAllTimeLoot}"
                           Content="All Time"
+                          AutomationProperties.Name="Show all-time loot"
+                          ToolTip.Tip="Aggregate loot across all recorded raids"
                           Command="{Binding SetLootScopeCommand}"
                           CommandParameter="all" />
                   <Button Classes="seg-tab" Padding="9,3" FontSize="11"
                           Classes.active="{Binding ShowTodayLoot}"
                           Content="Today"
+                          AutomationProperties.Name="Show today's loot"
+                          ToolTip.Tip="Aggregate loot recorded today only"
                           Command="{Binding SetLootScopeCommand}"
                           CommandParameter="today" />
                 </StackPanel>
@@ -123,7 +129,8 @@
                   <TextBlock Text="{Binding HeroHoldStatusText}" FontSize="11.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#E0AC3A" VerticalAlignment="Center" />
                 </StackPanel>
                 <Rectangle Grid.Column="3" Width="1" Height="12" Fill="#2A2622" HorizontalAlignment="Center" />
-                <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"
+                            ToolTip.Tip="Available host RAM (min 2.2 GB free guard)">
                   <TextBlock Text="RAM" FontSize="9.5" FontWeight="SemiBold" Foreground="#7D746A" VerticalAlignment="Center" />
                   <TextBlock Text="{Binding MemoryReadoutText}" FontSize="11" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#3FB968" VerticalAlignment="Center" />
                 </StackPanel>
@@ -158,31 +165,39 @@
 
             <!-- Bar Sparkline -->
             <Border Background="#110F0D" BorderBrush="#26231F" BorderThickness="1" CornerRadius="5" Padding="10,10,10,6" Height="74">
-              <ItemsControl ItemsSource="{Binding RecentRaidBars}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <UniformGrid Rows="1" />
-                  </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:RaidBarViewModel">
-                    <Grid VerticalAlignment="Stretch" Margin="2,0" ToolTip.Tip="{Binding TooltipText}">
-                      <Border Width="18"
-                              Height="{Binding BarHeight}"
-                              Background="{Binding BarBrush}"
-                              CornerRadius="2,2,0,0"
-                              VerticalAlignment="Bottom"
-                              HorizontalAlignment="Center" />
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
+              <Panel>
+                <TextBlock IsVisible="{Binding !RecentRaidBars.Count}"
+                           Text="No recorded raids yet"
+                           FontSize="10.5"
+                           Foreground="#5E564E"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center" />
+                <ItemsControl IsVisible="{Binding !!RecentRaidBars.Count}" ItemsSource="{Binding RecentRaidBars}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <UniformGrid Rows="1" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:RaidBarViewModel">
+                      <Grid VerticalAlignment="Stretch" Margin="2,0" ToolTip.Tip="{Binding TooltipText}">
+                        <Border Width="18"
+                                Height="{Binding BarHeight}"
+                                Background="{Binding BarBrush}"
+                                CornerRadius="2,2,0,0"
+                                VerticalAlignment="Bottom"
+                                HorizontalAlignment="Center" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Panel>
             </Border>
 
             <!-- Latest Raid Line -->
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
               <TextBlock Text="{Binding LastAttackLabel}" FontSize="9.5" FontWeight="SemiBold" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#7D746A" VerticalAlignment="Center" />
-              <TextBlock Grid.Column="1" Text="{Binding LastAttackSummary}" FontSize="11.5" Foreground="#D4C9BC" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1" Text="{Binding LastAttackSummary}" FontSize="11.5" Foreground="#D4C9BC" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding LastAttackSummary}" VerticalAlignment="Center" />
               <TextBlock Grid.Column="2" Text="{Binding LastAttackLoot}" FontSize="11" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#3FB968" VerticalAlignment="Center" />
             </Grid>
           </StackPanel>
@@ -197,7 +212,10 @@
           <StackPanel Spacing="9">
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Classes="card-title" Text="Next Completions" VerticalAlignment="Center" />
-              <Button Grid.Column="1" Classes="mini-btn" Content="All timers" Command="{Binding NavigateCommand}" CommandParameter="Upgrades" />
+              <Button Grid.Column="1" Classes="mini-btn" Content="All timers"
+                      AutomationProperties.Name="View all upgrade timers"
+                      ToolTip.Tip="Open Upgrades view (Ctrl+5)"
+                      Command="{Binding NavigateCommand}" CommandParameter="Upgrades" />
             </Grid>
 
             <ItemsControl ItemsSource="{Binding SoonestUpgrades}">
@@ -233,8 +251,14 @@
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Classes="card-title" Text="Event Log" VerticalAlignment="Center" />
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">
-                <Button Classes="mini-btn" Content="Console" Command="{Binding OpenConsoleCommand}" />
-                <Button Classes="mini-btn" Content="Clear" Command="{Binding ClearLogCommand}" />
+                <Button Classes="mini-btn" Content="Console"
+                        AutomationProperties.Name="Open live console"
+                        ToolTip.Tip="Open worker stdout/stderr console in History &amp; Logs"
+                        Command="{Binding OpenConsoleCommand}" />
+                <Button Classes="mini-btn" Content="Clear"
+                        AutomationProperties.Name="Clear event log"
+                        ToolTip.Tip="Clear recent events from this feed"
+                        Command="{Binding ClearLogCommand}" />
               </StackPanel>
             </Grid>
 
@@ -283,6 +307,8 @@
             <DataTemplate x:DataType="vm:StrategyPresetViewModel">
               <Button Classes="preset-btn"
                       Classes.selected="{Binding IsSelected}"
+                      AutomationProperties.Name="{Binding Title}"
+                      ToolTip.Tip="{Binding Subtitle}"
                       Margin="4,0"
                       Padding="10,7"
                       Command="{Binding ApplyCommand}">
@@ -302,14 +328,14 @@
             AutomationProperties.Name="Live audit summary"
             Classes="glass-card"
             Padding="12,7">
-      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
         <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
           <Ellipse Width="6" Height="6" Fill="#D4A34A" VerticalAlignment="Center" />
           <TextBlock Classes="kpi-label" FontSize="9" Text="LIVE AUDIT" VerticalAlignment="Center" />
-          <TextBlock Text="{Binding DashboardAuditSummaryText}" FontSize="10.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#EDE8E0" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding DashboardAuditSummaryText}" FontSize="10.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#EDE8E0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
         </StackPanel>
 
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
           <Border IsVisible="{Binding DashboardHasAuditAlerts}" Classes="pill" Background="#1FDC9A2E" BorderBrush="#4DDC9A2E" Padding="6,1">
             <TextBlock Text="{Binding DashboardAuditAlertsText}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="#E4B055" />
           </Border>

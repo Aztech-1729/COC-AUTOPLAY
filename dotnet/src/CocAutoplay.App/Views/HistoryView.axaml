@@ -13,13 +13,20 @@
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
         <ComboBox Classes="glass-combo"
                   Width="170"
+                  AutomationProperties.Name="History data source"
+                  ToolTip.Tip="Filter battles and events by source database or CSV"
                   ItemsSource="{Binding HistorySources}"
                   SelectedItem="{Binding SelectedHistorySource, Mode=TwoWay}" />
         <TextBox Classes="glass-input"
                  Width="200"
+                 AutomationProperties.Name="Search history and logs"
+                 ToolTip.Tip="Filter rows by account name, error text, or message"
                  Watermark="Filter account, error, text..."
                  Text="{Binding HistorySearchText, Mode=TwoWay}" />
-        <Button Classes="cta-primary" Content="Refresh" Command="{Binding RefreshHistoryCommand}" />
+        <Button Classes="cta-primary" Content="Refresh"
+                AutomationProperties.Name="Refresh history"
+                ToolTip.Tip="Reload battles and events from disk"
+                Command="{Binding RefreshHistoryCommand}" />
       </StackPanel>
     </Grid>
 
@@ -61,67 +68,69 @@
     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
       <Border Classes="glass-dock">
         <StackPanel Orientation="Horizontal" Spacing="2">
-          <Button Classes="seg-tab" Classes.active="{Binding ShowHistoryBattles}" Content="{Binding BattlesTabLabel}" Command="{Binding SetHistoryModeCommand}" CommandParameter="battles" />
-          <Button Classes="seg-tab" Classes.active="{Binding ShowHistoryEvents}" Content="{Binding EventsTabLabel}" Command="{Binding SetHistoryModeCommand}" CommandParameter="events" />
-          <Button Classes="seg-tab" Classes.active="{Binding ShowHistoryConsole}" Content="{Binding ConsoleTabLabel}" Command="{Binding SetHistoryModeCommand}" CommandParameter="console" />
+          <Button Classes="seg-tab" Classes.active="{Binding ShowHistoryBattles}" Content="{Binding BattlesTabLabel}" AutomationProperties.Name="{Binding BattlesTabLabel}" Command="{Binding SetHistoryModeCommand}" CommandParameter="battles" />
+          <Button Classes="seg-tab" Classes.active="{Binding ShowHistoryEvents}" Content="{Binding EventsTabLabel}" AutomationProperties.Name="{Binding EventsTabLabel}" Command="{Binding SetHistoryModeCommand}" CommandParameter="events" />
+          <Button Classes="seg-tab" Classes.active="{Binding ShowHistoryConsole}" Content="{Binding ConsoleTabLabel}" AutomationProperties.Name="{Binding ConsoleTabLabel}" Command="{Binding SetHistoryModeCommand}" CommandParameter="console" />
         </StackPanel>
       </Border>
 
       <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-        <Button Classes="seg-tab" Classes.active="{Binding FilterAllActive}" Content="All" Command="{Binding SetSeverityFilterCommand}" CommandParameter="all" />
-        <Button Classes="seg-tab" Classes.active="{Binding FilterIssuesActive}" Content="Issues" Command="{Binding SetSeverityFilterCommand}" CommandParameter="issues" />
-        <Button Classes="seg-tab" Classes.active="{Binding FilterThreeStarActive}" Content="3★ Only" Command="{Binding SetSeverityFilterCommand}" CommandParameter="3star" />
-        <Button IsVisible="{Binding ShowHistoryConsole}" Classes="mini-btn" Content="Clear Console" Command="{Binding ClearConsoleCommand}" />
+        <Button Classes="seg-tab" Classes.active="{Binding FilterAllActive}" Content="All" AutomationProperties.Name="Show all entries" Command="{Binding SetSeverityFilterCommand}" CommandParameter="all" />
+        <Button Classes="seg-tab" Classes.active="{Binding FilterIssuesActive}" Content="Issues" AutomationProperties.Name="Show issues only" Command="{Binding SetSeverityFilterCommand}" CommandParameter="issues" />
+        <Button Classes="seg-tab" Classes.active="{Binding FilterThreeStarActive}" Content="3★ Only" AutomationProperties.Name="Show 3-star battles only" Command="{Binding SetSeverityFilterCommand}" CommandParameter="3star" />
+        <Button IsVisible="{Binding ShowHistoryConsole}" Classes="mini-btn" Content="Clear Console" AutomationProperties.Name="Clear console output" ToolTip.Tip="Clear captured worker stdout/stderr rows" Command="{Binding ClearConsoleCommand}" />
       </StackPanel>
     </Grid>
 
     <!-- Battles Table -->
     <Border IsVisible="{Binding ShowHistoryBattles}" Classes="glass-card" Padding="0" ClipToBounds="True">
-      <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-        <StackPanel MinWidth="900">
-          <Border Background="#110F0D" BorderBrush="#26231F" BorderThickness="0,0,0,1" Padding="14,9">
-            <Grid ColumnDefinitions="130,96,92,94,94,82,52,54,*,64">
-              <TextBlock Grid.Column="0" Classes="kpi-label" Text="TIME" />
-              <TextBlock Grid.Column="1" Classes="kpi-label" Text="SOURCE" />
-              <TextBlock Grid.Column="2" Classes="kpi-label" Text="ACCOUNT" />
-              <TextBlock Grid.Column="3" Classes="kpi-label" Text="GOLD" Foreground="#E0AC3A" />
-              <TextBlock Grid.Column="4" Classes="kpi-label" Text="ELIXIR" Foreground="#C86AD4" />
-              <TextBlock Grid.Column="5" Classes="kpi-label" Text="DARK" Foreground="#8E6EE6" />
-              <TextBlock Grid.Column="6" Classes="kpi-label" Text="STARS" />
-              <TextBlock Grid.Column="7" Classes="kpi-label" Text="DMG" />
-              <TextBlock Grid.Column="8" Classes="kpi-label" Text="STATUS" />
-              <TextBlock Grid.Column="9" Classes="kpi-label" Text="NEXTS" HorizontalAlignment="Right" />
-            </Grid>
-          </Border>
+      <StackPanel>
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+          <StackPanel MinWidth="900">
+            <Border Background="#110F0D" BorderBrush="#26231F" BorderThickness="0,0,0,1" Padding="14,9">
+              <Grid ColumnDefinitions="130,96,92,94,94,82,52,54,*,64">
+                <TextBlock Grid.Column="0" Classes="kpi-label" Text="TIME" />
+                <TextBlock Grid.Column="1" Classes="kpi-label" Text="SOURCE" />
+                <TextBlock Grid.Column="2" Classes="kpi-label" Text="ACCOUNT" />
+                <TextBlock Grid.Column="3" Classes="kpi-label" Text="GOLD" Foreground="#E0AC3A" />
+                <TextBlock Grid.Column="4" Classes="kpi-label" Text="ELIXIR" Foreground="#C86AD4" />
+                <TextBlock Grid.Column="5" Classes="kpi-label" Text="DARK" Foreground="#8E6EE6" />
+                <TextBlock Grid.Column="6" Classes="kpi-label" Text="STARS" />
+                <TextBlock Grid.Column="7" Classes="kpi-label" Text="DMG" />
+                <TextBlock Grid.Column="8" Classes="kpi-label" Text="STATUS" />
+                <TextBlock Grid.Column="9" Classes="kpi-label" Text="NEXTS" HorizontalAlignment="Right" />
+              </Grid>
+            </Border>
 
-          <Border IsVisible="{Binding IsHistoryEmpty}" Padding="32">
-            <TextBlock Text="{Binding HistoryEmptyHint}" FontSize="12.5" Foreground="#7D746A" HorizontalAlignment="Center" />
-          </Border>
+            <ScrollViewer IsVisible="{Binding !IsHistoryEmpty}" MaxHeight="445" VerticalScrollBarVisibility="Auto">
+              <ItemsControl ItemsSource="{Binding FilteredBattles}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:BattleRowViewModel">
+                    <Border Classes="table-row">
+                      <Grid ColumnDefinitions="130,96,92,94,94,82,52,54,*,64">
+                        <TextBlock Grid.Column="0" Text="{Binding TimeDisplay}" FontSize="11" Foreground="#7D746A" FontFamily="Cascadia Mono, Consolas, monospace" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="{Binding Farm}" FontSize="11" Foreground="#9B9186" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2" Text="{Binding Account}" FontSize="11.5" FontWeight="Medium" Foreground="#EDE8E0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="3" Text="{Binding GoldDisplay}" FontSize="11" Foreground="{Binding GoldBrush}" FontFamily="Cascadia Mono, Consolas, monospace" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="4" Text="{Binding ElixirDisplay}" FontSize="11" Foreground="#DF9FE8" FontFamily="Cascadia Mono, Consolas, monospace" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="5" Text="{Binding DarkDisplay}" FontSize="11" Foreground="#B8A2F0" FontFamily="Cascadia Mono, Consolas, monospace" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="6" Text="{Binding StarsDisplay}" FontSize="11.5" FontWeight="SemiBold" Foreground="#E0AC3A" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="7" Text="{Binding DamageDisplay}" FontSize="11" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#D4C9BC" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="8" Text="{Binding Result}" FontSize="11" Foreground="{Binding ResultBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="9" Text="{Binding DurationDisplay}" FontSize="11" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#7D746A" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </StackPanel>
+        </ScrollViewer>
 
-          <ScrollViewer MaxHeight="445" VerticalScrollBarVisibility="Auto">
-            <ItemsControl ItemsSource="{Binding FilteredBattles}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:BattleRowViewModel">
-                  <Border Classes="table-row">
-                    <Grid ColumnDefinitions="130,96,92,94,94,82,52,54,*,64">
-                      <TextBlock Grid.Column="0" Text="{Binding TimeDisplay}" FontSize="11" Foreground="#7D746A" FontFamily="Cascadia Mono, Consolas, monospace" VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="1" Text="{Binding Farm}" FontSize="11" Foreground="#9B9186" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="2" Text="{Binding Account}" FontSize="11.5" FontWeight="Medium" Foreground="#EDE8E0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="3" Text="{Binding GoldDisplay}" FontSize="11" Foreground="{Binding GoldBrush}" FontFamily="Cascadia Mono, Consolas, monospace" VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="4" Text="{Binding ElixirDisplay}" FontSize="11" Foreground="#DF9FE8" FontFamily="Cascadia Mono, Consolas, monospace" VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="5" Text="{Binding DarkDisplay}" FontSize="11" Foreground="#B8A2F0" FontFamily="Cascadia Mono, Consolas, monospace" VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="6" Text="{Binding StarsDisplay}" FontSize="11.5" FontWeight="SemiBold" Foreground="#E0AC3A" VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="7" Text="{Binding DamageDisplay}" FontSize="11" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#D4C9BC" VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="8" Text="{Binding Result}" FontSize="11" Foreground="{Binding ResultBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="9" Text="{Binding DurationDisplay}" FontSize="11" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#7D746A" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                    </Grid>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
-        </StackPanel>
-      </ScrollViewer>
+        <Border IsVisible="{Binding IsHistoryEmpty}" Padding="28,32">
+          <TextBlock Text="{Binding HistoryEmptyHint}" FontSize="12" Foreground="#7D746A" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="760" />
+        </Border>
+      </StackPanel>
     </Border>
 
     <!-- Events Table -->
@@ -137,8 +146,8 @@
             <TextBlock Grid.Column="5" Classes="kpi-label" Text="MESSAGE" />
           </Grid>
         </Border>
-        <Border IsVisible="{Binding IsEventsEmpty}" Padding="32">
-          <TextBlock Text="{Binding HistoryEventsEmptyHint}" FontSize="12.5" Foreground="#7D746A" HorizontalAlignment="Center" />
+        <Border IsVisible="{Binding IsEventsEmpty}" Padding="28,32">
+          <TextBlock Text="{Binding HistoryEventsEmptyHint}" FontSize="12" Foreground="#7D746A" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="760" />
         </Border>
         <ScrollViewer MaxHeight="445" VerticalScrollBarVisibility="Auto">
           <ItemsControl ItemsSource="{Binding FilteredEvents}" Margin="0,0,8,0">

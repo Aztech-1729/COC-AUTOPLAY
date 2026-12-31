@@ -1,6 +1,8 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using CocAutoplay.App.ViewModels;
 
 namespace CocAutoplay.App.Views;
@@ -20,7 +22,7 @@ public partial class LiveView : UserControl
 
     private void OnViewportDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (e.Source is Button)
+        if ((e.Source as Visual)?.FindAncestorOfType<Button>(includeSelf: true) is not null)
             return;
         if (sender is Border { Tag: LiveAccountTileViewModel tile })
             FullscreenVideoWindow.ShowOrFocus(tile, TopLevel.GetTopLevel(this) as Window);

@@ -18,9 +18,14 @@
                 Padding="11,5"
                 FontSize="11"
                 Content="{Binding DiscoverLdPlayerButtonText}"
+                AutomationProperties.Name="{Binding DiscoverLdPlayerButtonText}"
+                ToolTip.Tip="Run a read-only ldconsole.exe list2 scan (never launches or modifies VMs)"
                 IsEnabled="{Binding CanDiscoverLdPlayer}"
                 Command="{Binding DiscoverLdPlayerCommand}" />
-        <Button Classes="glass-btn" Padding="10,5" FontSize="11" Content="Refresh" Command="{Binding RefreshLiveCommand}" />
+        <Button Classes="glass-btn" Padding="10,5" FontSize="11" Content="Refresh"
+                AutomationProperties.Name="Refresh farms and diagnostics"
+                ToolTip.Tip="Reload profiles, telemetry, and diagnostics (Ctrl+R)"
+                Command="{Binding RefreshLiveCommand}" />
       </StackPanel>
     </Grid>
 
@@ -45,7 +50,10 @@
 
         <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
           <TextBlock Text="Max VMs" FontSize="9.5" Foreground="#7D746A" VerticalAlignment="Center" />
-          <ComboBox Classes="glass-combo" Width="52" Padding="6,2" FontSize="10.5" ItemsSource="{Binding MaxVmOptions}" SelectedItem="{Binding SelectedMaxConcurrentVms, Mode=TwoWay}" />
+          <ComboBox Classes="glass-combo" Width="56" Padding="8,2,4,2" FontSize="10.5"
+                    AutomationProperties.Name="Max concurrent VMs"
+                    ToolTip.Tip="Maximum LDPlayer instances allowed to run simultaneously"
+                    ItemsSource="{Binding MaxVmOptions}" SelectedItem="{Binding SelectedMaxConcurrentVms, Mode=TwoWay}" />
         </StackPanel>
 
         <Border Grid.Column="4" Classes="pill" Background="#110F0D" BorderBrush="#26231F" Padding="7,2"
@@ -53,7 +61,10 @@
           <TextBlock Text="{Binding MemoryReadoutText}" FontSize="9.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#E0AC3A" />
         </Border>
 
-        <Button Grid.Column="5" Classes="mini-btn" Padding="7,2" FontSize="10.5" Content="Reset Breakers" Command="{Binding ResetBreakersCommand}" VerticalAlignment="Center" />
+        <Button Grid.Column="5" Classes="mini-btn" Padding="7,2" FontSize="10.5" Content="Reset Breakers"
+                AutomationProperties.Name="Reset circuit breakers"
+                ToolTip.Tip="Clear paused failure breakers so accounts re-enter rotation"
+                Command="{Binding ResetBreakersCommand}" VerticalAlignment="Center" />
       </Grid>
     </Border>
 
@@ -94,10 +105,13 @@
                     <TextBlock Text="{Binding Severity}" FontSize="7.5" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="{Binding BadgeFg}" HorizontalAlignment="Center" />
                   </Border>
                   <StackPanel Grid.Column="1" Spacing="0.5">
-                    <TextBlock Text="{Binding Title}" FontSize="10.5" FontWeight="Medium" Foreground="#EDE8E0" TextTrimming="CharacterEllipsis" MaxWidth="350" />
-                    <TextBlock Text="{Binding Detail}" FontSize="9" Foreground="#7D746A" TextTrimming="CharacterEllipsis" MaxWidth="350" />
+                    <TextBlock Text="{Binding Title}" FontSize="10.5" FontWeight="Medium" Foreground="#EDE8E0" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
+                    <TextBlock Text="{Binding Detail}" FontSize="9" Foreground="#7D746A" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Detail}" />
                   </StackPanel>
-                  <Button Grid.Column="2" Classes="mini-btn" Padding="6,1.5" FontSize="9" Content="Inspect" Command="{Binding InspectCommand}" />
+                  <Button Grid.Column="2" Classes="mini-btn" Padding="6,1.5" FontSize="9" Content="Inspect"
+                          AutomationProperties.Name="Inspect diagnostic issue"
+                          ToolTip.Tip="Jump to the related view or log for this issue"
+                          Command="{Binding InspectCommand}" />
                 </Grid>
               </Border>
             </DataTemplate>
@@ -159,18 +173,19 @@
               </Border>
 
               <StackPanel Spacing="2">
-                <TextBlock Text="{Binding HeroesCompact}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#B5ABA0" TextTrimming="CharacterEllipsis" />
-                <TextBlock Text="{Binding NextUpgradeLine}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#7D746A" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding HeroesCompact}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#B5ABA0" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding HeroesCompact}" />
+                <TextBlock Text="{Binding NextUpgradeLine}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#7D746A" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding NextUpgradeLine}" />
               </StackPanel>
 
               <WrapPanel Orientation="Horizontal" ItemHeight="24">
-                <Button Classes="mini-btn" Padding="7,2" FontSize="10.5" Content="Launch VM" Margin="0,0,4,0" Command="{Binding LaunchVmCommand}" IsVisible="{Binding !VmRunning}" />
-                <Button Classes="mini-btn" Padding="7,2" FontSize="10.5" Content="Snap" Margin="0,0,4,0" Command="{Binding SnapshotCommand}" IsEnabled="{Binding VmRunning}" />
-                <Button Classes="cta-battle" Padding="8,2" FontSize="10.5" Content="1 Attack" Margin="0,0,4,0" ToolTip.Tip="{Binding RunOneAttackTooltip}" Command="{Binding RunOneAttackCommand}" IsEnabled="{Binding !WorkerRunning}" />
-                <Button Classes="cta-primary" Padding="9,2" FontSize="10.5" Content="Start Bot" Margin="0,0,4,0" Command="{Binding StartBotCommand}" IsVisible="{Binding !WorkerRunning}" />
-                <Button Classes="cta-danger" Padding="8,2" FontSize="10.5" Content="Stop" Margin="0,0,4,0" Command="{Binding StopBotCommand}" IsVisible="{Binding WorkerRunning}" />
-                <Button Classes="mini-btn" Padding="7,2" FontSize="10.5" Content="Logs" Margin="0,0,4,0" Command="{Binding ViewLogsCommand}" />
-                <Button Classes="mini-btn" Padding="7,2" FontSize="10.5" Content="Folder" Command="{Binding OpenFolderCommand}" />
+                <Button Classes="mini-btn" Padding="7,2" FontSize="10.5" Content="Launch VM" AutomationProperties.Name="Launch VM" ToolTip.Tip="Launch LDPlayer instance for this account" Margin="0,0,4,0" Command="{Binding LaunchVmCommand}" IsVisible="{Binding !VmRunning}" />
+                <Button Classes="mini-btn" Padding="7,2" FontSize="10.5" Content="Quit VM" AutomationProperties.Name="Quit VM" ToolTip.Tip="Gracefully quit this LDPlayer instance" Margin="0,0,4,0" Command="{Binding QuitVmCommand}" IsVisible="{Binding VmRunning}" />
+                <Button Classes="mini-btn" Padding="7,2" FontSize="10.5" Content="Snap" AutomationProperties.Name="Capture snapshot" ToolTip.Tip="Capture a single screenshot frame" Margin="0,0,4,0" Command="{Binding SnapshotCommand}" IsEnabled="{Binding VmRunning}" />
+                <Button Classes="cta-battle" Padding="8,2" FontSize="10.5" Content="1 Attack" AutomationProperties.Name="Run 1 attack" Margin="0,0,4,0" ToolTip.Tip="{Binding RunOneAttackTooltip}" Command="{Binding RunOneAttackCommand}" IsEnabled="{Binding !WorkerRunning}" />
+                <Button Classes="cta-primary" Padding="9,2" FontSize="10.5" Content="Start Bot" AutomationProperties.Name="Start bot" ToolTip.Tip="Start continuous farm worker for this account" Margin="0,0,4,0" Command="{Binding StartBotCommand}" IsVisible="{Binding !WorkerRunning}" />
+                <Button Classes="cta-danger" Padding="8,2" FontSize="10.5" Content="Stop" AutomationProperties.Name="Stop bot" ToolTip.Tip="Stop the running worker for this account" Margin="0,0,4,0" Command="{Binding StopBotCommand}" IsVisible="{Binding WorkerRunning}" />
+                <Button Classes="mini-btn" Padding="7,2" FontSize="10.5" Content="Logs" AutomationProperties.Name="View account logs" ToolTip.Tip="Open History &amp; Logs filtered to this account" Margin="0,0,4,0" Command="{Binding ViewLogsCommand}" />
+                <Button Classes="mini-btn" Padding="7,2" FontSize="10.5" Content="Folder" AutomationProperties.Name="Open account folder" ToolTip.Tip="Open profile/instance folder in Explorer" Command="{Binding OpenFolderCommand}" />
               </WrapPanel>
             </StackPanel>
           </Border>
