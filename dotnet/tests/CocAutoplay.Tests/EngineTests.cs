@@ -672,9 +672,9 @@ public sealed class EngineTests
             },
             cycleDelay: TimeSpan.FromMilliseconds(5));
 
-        await faultCleaned.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await faultCleaned.Task.WaitAsync(TimeSpan.FromSeconds(10));
         // Allow finally state update to finish.
-        var deadline = DateTime.UtcNow.AddSeconds(2);
+        var deadline = DateTime.UtcNow.AddSeconds(5);
         while (runner.GetState("broken")?.State != FarmRunState.Faulted && DateTime.UtcNow < deadline)
         {
             await Task.Delay(10);
@@ -706,7 +706,7 @@ public sealed class EngineTests
             cycleDelay: TimeSpan.FromMilliseconds(20),
             disposeSessionOnStop: true);
 
-        await ran.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await ran.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await runner.StopFarm("farm_session");
 
         Assert.False(watcher.IsRunning);

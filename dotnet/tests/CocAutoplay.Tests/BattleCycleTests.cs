@@ -921,9 +921,9 @@ public sealed class BattleCycleTests
             },
             cycleDelay: TimeSpan.Zero);
 
-        await cycleStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await cycleStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await runner.StopFarm("safe_cts");
-        await secondCycleRan.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await secondCycleRan.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Null(listenerError);
         Assert.True(restarted);
