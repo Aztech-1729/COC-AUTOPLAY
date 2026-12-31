@@ -82,7 +82,8 @@ public sealed record AccountLiveSnapshot(
     bool UpgradeEnabled = false,
     bool HeroOnlyConfig = false,
     int SearchMinDark = 0,
-    AccountExtras? Extras = null);
+    AccountExtras? Extras = null,
+    CocApiPlayerSnapshot? ApiSnapshot = null);
 
 public sealed record DiagnosticIssueInfo(
     string Severity,
@@ -150,6 +151,7 @@ public static class LiveTelemetryService
     private static readonly ConcurrentDictionary<string, (long Len, DateTime Mtime, int Th, string Date, List<string> Names)> UpgradableCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, (long Len, DateTime Mtime, bool UpgradeEnabled, bool HeroOnly, int MinDark)> ConfigCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, (long Len, DateTime Mtime, AccountExtras? Data)> ExtrasCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (long Len, DateTime Mtime, CocApiPlayerSnapshot? Data)> ApiCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Lazy<Dictionary<int, string>> EntityNames = new(LoadEntityNames);
 
     private static Dictionary<int, string> LoadEntityNames()
@@ -352,10 +354,25 @@ public static class LiveTelemetryService
             var (upTh, upDate, upNames) = ReadUpgradableJson(workspaceRoot, instDir, card.Name);
             var (hasCfg, upgradeEnabled, heroOnlyCfg, minDark) = ReadAccountConfig(workspaceRoot, instDir, card.Name);
             var extras = ReadExtrasJson(instDir);
+            var apiSnap = ReadCocApiCache(instDir);
             if (th <= 0 && upTh > 0)
                 th = upTh;
             if (string.IsNullOrWhiteSpace(tag) && !string.IsNullOrWhiteSpace(extras?.PlayerTag))
                 tag = extras.PlayerTag!;
+            if (string.IsNullOrWhiteSpace(tag) && !string.IsNullOrWhiteSpace(apiSnap?.Tag))
+                tag = apiSnap.Tag;
+
+            // Hybrid zero-RAM merge: API overrides live TH/XP/Clan/WarStars/League/Hero levels,
+            // while NEVER overwriting village.json activeTimers/activeUpgrades or extras.json ores/gems/builders.
+            var mergedHeroes = heroes;
+            var mergedExtras = extras;
+            if (apiSnap is not null)
+            {
+                if (apiSnap.TownHallLevel > 0)
+                    th = apiSnap.TownHallLevel;
+                mergedHeroes = MergeApiHeroLevels(heroes, apiSnap);
+                mergedExtras = CocApiClient.MergeOntoExtras(extras, apiSnap);
+            }
 
             var latest = battles.Count > 0 ? battles[0] : null;
             var recentBattles = battles.Count > 12 ? battles.GetRange(0, 12) : battles;
@@ -395,7 +412,7 @@ public static class LiveTelemetryService
                 PlayerTag: tag,
                 ExportUtc: exportUtc,
                 ActiveUpgradesCount: activeTimers,
-                Heroes: heroes,
+                Heroes: mergedHeroes,
                 ActiveUpgrades: activeUpgrades,
                 UpgradableNames: upNames,
                 UpgradableDate: upDate,
@@ -422,7 +439,8 @@ public static class LiveTelemetryService
                 UpgradeEnabled: upgradeEnabled,
                 HeroOnlyConfig: heroOnlyCfg,
                 SearchMinDark: minDark,
-                Extras: extras));
+                Extras: mergedExtras,
+                ApiSnapshot: apiSnap));
         }
 
         var sortedBattles = allBattles.OrderByDescending(static b => b.Timestamp).ToList();
@@ -1085,6 +1103,95 @@ public static class LiveTelemetryService
         {
             return ExtrasCache.TryGetValue(path, out var stale) ? stale.Data : null;
         }
+    }
+
+    public static CocApiPlayerSnapshot? ReadCocApiCache(string? instDir)
+    {
+        if (string.IsNullOrWhiteSpace(instDir))
+            return null;
+
+        var path = Path.Combine(instDir, CocApiClient.CacheFileName);
+        if (!File.Exists(path))
+        {
+            ApiCache.TryRemove(path, out _);
+            return null;
+        }
+
+        try
+        {
+            var fi = new FileInfo(path);
+            if (ApiCache.TryGetValue(path, out var cached) &&
+                cached.Len == fi.Length && cached.Mtime == fi.LastWriteTimeUtc)
+            {
+                return cached.Data;
+            }
+
+            var loaded = CocApiClient.LoadCache(instDir);
+            ApiCache[path] = (fi.Length, fi.LastWriteTimeUtc, loaded);
+            return loaded;
+        }
+        catch
+        {
+            return ApiCache.TryGetValue(path, out var stale) ? stale.Data : null;
+        }
+    }
+
+    public static string ResolveApiCacheSignature(string? instDir)
+    {
+        if (string.IsNullOrWhiteSpace(instDir))
+            return string.Empty;
+
+        try
+        {
+            var path = Path.Combine(instDir, CocApiClient.CacheFileName);
+            var fi = new FileInfo(path);
+            if (!fi.Exists)
+                return string.Empty;
+            return string.Create(CultureInfo.InvariantCulture, $"{path}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}");
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    public static List<HeroStatusInfo> MergeApiHeroLevels(
+        IReadOnlyList<HeroStatusInfo> villageHeroes,
+        CocApiPlayerSnapshot? apiSnap)
+    {
+        var merged = new List<HeroStatusInfo>(villageHeroes);
+        if (apiSnap is null || apiSnap.EffectiveHeroes.Count == 0)
+            return merged;
+
+        foreach (var apiHero in apiSnap.EffectiveHeroes)
+        {
+            if (!string.Equals(apiHero.Village, "home", StringComparison.OrdinalIgnoreCase) || apiHero.Level <= 0)
+                continue;
+
+            var shortName = ShortHeroLabel(apiHero.Name);
+            var idx = -1;
+            for (var i = 0; i < merged.Count; i++)
+            {
+                if (string.Equals(merged[i].Name, shortName, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(merged[i].Name, apiHero.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    idx = i;
+                    break;
+                }
+            }
+
+            if (idx >= 0)
+            {
+                // Preserve TimerSeconds strictly from village.json!
+                merged[idx] = merged[idx] with { Level = apiHero.Level };
+            }
+            else if (IsHeroName(apiHero.Name))
+            {
+                merged.Add(new HeroStatusInfo(shortName, apiHero.Level, TimerSeconds: 0));
+            }
+        }
+
+        return merged;
     }
 
     private static long ParseLong(string raw) =>

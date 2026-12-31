@@ -265,6 +265,9 @@
                         <Border IsVisible="{Binding HasLeague}" Classes="pill" Background="#1B1815" BorderBrush="#2E2924" Padding="5,1">
                           <TextBlock Text="{Binding LeagueBadgeText}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#9B9186" MaxWidth="120" TextTrimming="CharacterEllipsis" />
                         </Border>
+                        <Border IsVisible="{Binding HasApiTrophies}" Classes="pill" Background="#1B1815" BorderBrush="#2E2924" Padding="5,1">
+                          <TextBlock Text="{Binding ApiTrophiesBadgeText}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#E0AC3A" />
+                        </Border>
                       </StackPanel>
                       <TextBlock Text="{Binding DetailMeta}"
                                  FontSize="10.5"
@@ -280,6 +283,12 @@
                                  Foreground="#7D746A"
                                  Margin="0,0,4,0"
                                  VerticalAlignment="Center" />
+                      <Border IsVisible="{Binding HasApiLive}" Classes="pill" Background="#193FB968" BorderBrush="#443FB968" ToolTip.Tip="{Binding ApiLiveTooltip}">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                          <TextBlock Text="{Binding ApiLiveBadgeText}" FontSize="9" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="#6ED290" />
+                          <TextBlock Text="{Binding ApiSyncAgeLine}" FontSize="8.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#9BD8AE" />
+                        </StackPanel>
+                      </Border>
                       <Border Classes="pill" Background="{Binding VmBadgeBg}" BorderBrush="{Binding VmBadgeBorder}">
                         <TextBlock Text="{Binding VmBadgeText}"
                                    FontSize="9"

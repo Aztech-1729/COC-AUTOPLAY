@@ -188,7 +188,12 @@ public sealed partial class MainWindowViewModel
     public void SelectAccount(LiveAccountTileViewModel tile)
     {
         if (!string.IsNullOrWhiteSpace(tile.InstanceDir))
-            tile.Extras = LiveTelemetryService.ReadExtrasJson(tile.InstanceDir);
+        {
+            var apiSnap = LiveTelemetryService.ReadCocApiCache(tile.InstanceDir);
+            tile.ApiSnapshot = apiSnap;
+            var rawExtras = LiveTelemetryService.ReadExtrasJson(tile.InstanceDir);
+            tile.Extras = apiSnap is not null ? CocApiClient.MergeOntoExtras(rawExtras, apiSnap) : rawExtras;
+        }
         RebuildRosterIfNeeded(tile, _dataService.WorkspaceRoot, tile.InstanceDir, tile.AccountName);
         RefreshUpgradeOptimizerIfNeeded(tile, _dataService.WorkspaceRoot, tile.InstanceDir, tile.AccountName);
         var cfgPath = ProfileConfigEditor.ResolveConfigPath(_dataService.WorkspaceRoot, tile.InstanceDir, tile.AccountName);
@@ -405,6 +410,7 @@ public sealed partial class MainWindowViewModel
 
         _workerManager.LogLineReceived += OnWorkerLogLine;
         _workerManager.FarmPhaseChanged += OnWorkerPhaseChanged;
+        InitializeCocApi(enableLivePolling);
 
         // Populate immediate account tiles so first frame is never blank.
         var initialRoot = _dataService.WorkspaceRoot;
@@ -535,6 +541,7 @@ public sealed partial class MainWindowViewModel
             tile.UpgradeEnabled = acc.UpgradeEnabled;
             tile.HeroOnlyConfig = acc.HeroOnlyConfig;
             tile.SearchMinDark = acc.SearchMinDark;
+            tile.ApiSnapshot = acc.ApiSnapshot;
             tile.Extras = acc.Extras;
             tile.BuildersBusyCount = acc.ActiveUpgrades.Count(static u =>
                 !u.IsHelperCooldown && u.Category is "Hero" or "Building" or "Trap");
@@ -822,11 +829,77 @@ public sealed partial class MainWindowViewModel
         if (FindHeroInfo(acc.Heroes, "Duke", "Dragon Duke") is not null)
             heroDefs.Add((28000007, "Duke", "Dragon Duke"));
 
+        var apiHeroMap = new Dictionary<string, CocApiHeroInfo>(StringComparer.OrdinalIgnoreCase);
+        if (acc.ApiSnapshot is { } apiSnap)
+        {
+            foreach (var h in apiSnap.EffectiveHeroes)
+            {
+                if (string.Equals(h.Village, "home", StringComparison.OrdinalIgnoreCase))
+                    apiHeroMap[h.Name] = h;
+            }
+        }
+
         var equipmentEntries = tile.EquipmentTiles
             .Select(static e => new RosterEntry(
                 e.DataId, e.Name, e.Category, e.SpriteCategory, e.Level, e.MaxLevel,
                 0, e.IsGoblinExtra, e.IsEpic, e.Monogram, e.SubGroup))
             .ToList();
+
+        var equipmentByName = new Dictionary<string, RosterEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in equipmentEntries)
+            equipmentByName[entry.Name] = entry;
+
+        IReadOnlyList<HeroGearChipViewModel> ResolveTopGear(int dataId, string fullName)
+        {
+            if (apiHeroMap.TryGetValue(fullName, out var apiHero) && apiHero.EffectiveEquipment.Count > 0)
+            {
+                var chips = new List<HeroGearChipViewModel>(2);
+                foreach (var eq in apiHero.EffectiveEquipment.Take(2))
+                {
+                    if (equipmentByName.TryGetValue(eq.Name, out var matched))
+                    {
+                        chips.Add(new HeroGearChipViewModel
+                        {
+                            DataId = matched.DataId,
+                            Name = matched.Name,
+                            Level = eq.Level > 0 ? eq.Level : matched.Level,
+                            MaxLevel = eq.MaxLevel > 0 ? eq.MaxLevel : matched.MaxLevel,
+                            IsEpic = matched.IsEpicEquipment,
+                            Monogram = matched.Monogram,
+                            PortraitImage = CharacterRosterService.TryGetPortraitBitmap("equipment", matched.DataId)
+                        });
+                    }
+                    else
+                    {
+                        chips.Add(new HeroGearChipViewModel
+                        {
+                            DataId = 0,
+                            Name = eq.Name,
+                            Level = eq.Level,
+                            MaxLevel = eq.MaxLevel,
+                            IsEpic = false,
+                            Monogram = CharacterRosterService.BuildMonogram(eq.Name),
+                            PortraitImage = null
+                        });
+                    }
+                }
+                if (chips.Count > 0)
+                    return chips;
+            }
+
+            return CharacterRosterService.GetTopEquipmentForHero(dataId, equipmentEntries, limit: 2)
+                .Select(static eq => new HeroGearChipViewModel
+                {
+                    DataId = eq.DataId,
+                    Name = eq.Name,
+                    Level = eq.Level,
+                    MaxLevel = eq.MaxLevel,
+                    IsEpic = eq.IsEpicEquipment,
+                    Monogram = eq.Monogram,
+                    PortraitImage = CharacterRosterService.TryGetPortraitBitmap("equipment", eq.DataId)
+                })
+                .ToList();
+        }
 
         var needsRebuild = tile.HeroCards.Count != heroDefs.Count;
         if (!needsRebuild)
@@ -837,10 +910,11 @@ public sealed partial class MainWindowViewModel
                 var existing = tile.HeroCards[i];
                 var src = FindHeroInfo(acc.Heroes, shortName, fullName);
                 var linked = FindMatchingHeroUpgrade(tile, shortName, fullName);
+                var apiHeroMax = apiHeroMap.TryGetValue(fullName, out var ah) && ah.MaxLevel > 0 ? ah.MaxLevel : (int?)null;
                 var expectedPresent = src is not null;
                 var expectedLevel = src?.Level ?? 0;
-                var expectedMax = CharacterRosterService.GetHeroMaxLevelForTownHall(acc.TownHall, dataId);
-                var expectedGear = CharacterRosterService.GetTopEquipmentForHero(dataId, equipmentEntries, limit: 2);
+                var expectedMax = apiHeroMax ?? CharacterRosterService.GetHeroMaxLevelForTownHall(acc.TownHall, dataId);
+                var expectedGear = ResolveTopGear(dataId, fullName);
                 var expectedLocked = src is null && acc.TownHall > 0 && acc.TownHall < 13 && shortName == "RC";
                 var expectedUpgrading = (src?.TimerSeconds ?? 0) > 0 || (linked is not null && !linked.IsDone);
                 var gearChanged = existing.TopGear.Count != expectedGear.Count;
@@ -848,7 +922,7 @@ public sealed partial class MainWindowViewModel
                 {
                     for (var g = 0; g < expectedGear.Count; g++)
                     {
-                        if (existing.TopGear[g].DataId != expectedGear[g].DataId ||
+                        if (!string.Equals(existing.TopGear[g].Name, expectedGear[g].Name, StringComparison.OrdinalIgnoreCase) ||
                             existing.TopGear[g].Level != expectedGear[g].Level)
                         {
                             gearChanged = true;
@@ -880,22 +954,12 @@ public sealed partial class MainWindowViewModel
         {
             var src = FindHeroInfo(acc.Heroes, shortName, fullName);
             var linked = FindMatchingHeroUpgrade(tile, shortName, fullName);
+            var apiHeroMax = apiHeroMap.TryGetValue(fullName, out var ah) && ah.MaxLevel > 0 ? ah.MaxLevel : (int?)null;
             var isPresent = src is not null;
             var isLocked = !isPresent && acc.TownHall > 0 && acc.TownHall < 13 && shortName == "RC";
             var timerSec = src?.TimerSeconds ?? 0;
             var isUpgrading = timerSec > 0 || linked is not null;
-            var topGear = CharacterRosterService.GetTopEquipmentForHero(dataId, equipmentEntries, limit: 2)
-                .Select(static eq => new HeroGearChipViewModel
-                {
-                    DataId = eq.DataId,
-                    Name = eq.Name,
-                    Level = eq.Level,
-                    MaxLevel = eq.MaxLevel,
-                    IsEpic = eq.IsEpicEquipment,
-                    Monogram = eq.Monogram,
-                    PortraitImage = CharacterRosterService.TryGetPortraitBitmap("equipment", eq.DataId)
-                })
-                .ToList();
+            var topGear = ResolveTopGear(dataId, fullName);
 
             var card = new HeroCardViewModel
             {
@@ -903,7 +967,7 @@ public sealed partial class MainWindowViewModel
                 ShortName = shortName,
                 FullName = fullName,
                 Level = src?.Level ?? 0,
-                MaxLevelForTh = CharacterRosterService.GetHeroMaxLevelForTownHall(acc.TownHall, dataId),
+                MaxLevelForTh = apiHeroMax ?? CharacterRosterService.GetHeroMaxLevelForTownHall(acc.TownHall, dataId),
                 IsPresent = isPresent,
                 IsLocked = isLocked,
                 IsUpgrading = isUpgrading,
@@ -966,24 +1030,95 @@ public sealed partial class MainWindowViewModel
         string accountName)
     {
         var fileSig = CharacterRosterService.BuildCacheSignature(workspaceRoot, instanceDir, accountName);
-        var fullSig = string.Concat(fileSig, "|", tile.ActiveUpgradeRows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var apiSig = LiveTelemetryService.ResolveApiCacheSignature(instanceDir);
+        var fullSig = string.Concat(fileSig, "|", apiSig, "|", tile.ActiveUpgradeRows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (string.Equals(tile.RosterCacheSignature, fullSig, StringComparison.Ordinal))
             return;
 
         tile.RosterCacheSignature = fullSig;
         var roster = CharacterRosterService.LoadFromInstance(workspaceRoot, instanceDir, accountName);
+        var api = tile.ApiSnapshot;
         var nowUtc = DateTimeOffset.UtcNow;
         var fallbackExportUtc = roster.ExportUtc ?? nowUtc;
 
-        tile.BuilderHallLevel = roster.BuilderHall;
-        PopulateRosterCollection(tile.HomeTroopTiles, roster.HomeTroops, tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
-        PopulateRosterCollection(tile.SpellTiles, roster.Spells, tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
-        PopulateRosterCollection(tile.SiegeTiles, roster.SiegeMachines, tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
-        PopulateRosterCollection(tile.PetTiles, roster.Pets, tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
-        PopulateRosterCollection(tile.EquipmentTiles, roster.Equipment, tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
-        PopulateRosterCollection(tile.BuilderHeroTiles, roster.BuilderHeroes, tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
-        PopulateRosterCollection(tile.BuilderTroopTiles, roster.BuilderTroops, tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
+        var bbHeroesFromApi = api?.EffectiveHeroes
+            .Where(static h => string.Equals(h.Village, "builderBase", StringComparison.OrdinalIgnoreCase))
+            .Select(static h => new CocApiItemLevel(h.Name, h.Level, h.MaxLevel, h.Village))
+            .ToList();
+
+        tile.BuilderHallLevel = api?.BuilderHallLevel is > 0 ? api.BuilderHallLevel.Value : roster.BuilderHall;
+        PopulateRosterCollection(tile.HomeTroopTiles, OverlayApiRoster(roster.HomeTroops, api?.EffectiveTroops, RosterCategory.HomeTroop, "units", "Elixir"), tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
+        PopulateRosterCollection(tile.SpellTiles, OverlayApiRoster(roster.Spells, api?.EffectiveSpells, RosterCategory.Spell, "spells", "Elixir"), tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
+        PopulateRosterCollection(tile.SiegeTiles, OverlayApiRoster(roster.SiegeMachines, api?.EffectiveSiegeMachines, RosterCategory.SiegeMachine, "sieges", "Siege"), tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
+        PopulateRosterCollection(tile.PetTiles, OverlayApiRoster(roster.Pets, api?.EffectivePets, RosterCategory.Pet, "pets", "Pet"), tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
+        PopulateRosterCollection(tile.EquipmentTiles, OverlayApiRoster(roster.Equipment, api?.EffectiveHeroEquipment, RosterCategory.Equipment, "equipment", "Common"), tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
+        PopulateRosterCollection(tile.BuilderHeroTiles, OverlayApiRoster(roster.BuilderHeroes, bbHeroesFromApi, RosterCategory.BuilderHero, "heroes", "BB Hero"), tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
+        PopulateRosterCollection(tile.BuilderTroopTiles, OverlayApiRoster(roster.BuilderTroops, api?.EffectiveBuilderTroops, RosterCategory.BuilderTroop, "units", "BB Troop"), tile.ActiveUpgradeRows, fallbackExportUtc, nowUtc);
         tile.NotifyRosterChanged();
+    }
+
+    private static IReadOnlyList<RosterEntry> OverlayApiRoster(
+        IReadOnlyList<RosterEntry> baseEntries,
+        IReadOnlyList<CocApiItemLevel>? apiItems,
+        RosterCategory category,
+        string spriteCategory,
+        string defaultSubGroup)
+    {
+        if (apiItems is null || apiItems.Count == 0)
+            return baseEntries;
+
+        var byName = new Dictionary<string, CocApiItemLevel>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in apiItems)
+        {
+            if (!string.IsNullOrWhiteSpace(item.Name))
+                byName[item.Name.Trim()] = item;
+        }
+
+        var result = new List<RosterEntry>(baseEntries.Count + apiItems.Count);
+        var matchedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var entry in baseEntries)
+        {
+            if (byName.TryGetValue(entry.Name, out var apiItem))
+            {
+                matchedNames.Add(apiItem.Name);
+                // Strictly preserve TimerSeconds / IsGoblinExtra from village.json!
+                result.Add(entry with
+                {
+                    Level = apiItem.Level > 0 ? apiItem.Level : entry.Level,
+                    MaxLevel = apiItem.MaxLevel > 0 ? apiItem.MaxLevel : entry.MaxLevel
+                });
+            }
+            else
+            {
+                result.Add(entry);
+            }
+        }
+
+        foreach (var apiItem in apiItems)
+        {
+            if (string.IsNullOrWhiteSpace(apiItem.Name) || matchedNames.Contains(apiItem.Name) || apiItem.Level <= 0)
+                continue;
+
+            var name = apiItem.Name.Trim();
+            matchedNames.Add(name);
+            result.Add(new RosterEntry(
+                DataId: 0,
+                Name: name,
+                Category: category,
+                SpriteCategory: spriteCategory,
+                Level: apiItem.Level,
+                MaxLevel: apiItem.MaxLevel,
+                TimerSeconds: 0,
+                IsGoblinExtra: false,
+                IsEpicEquipment: category == RosterCategory.Equipment && apiItem.MaxLevel >= 27,
+                Monogram: CharacterRosterService.BuildMonogram(name),
+                SubGroup: category == RosterCategory.Equipment
+                    ? (apiItem.MaxLevel >= 27 ? "Epic" : "Common")
+                    : defaultSubGroup));
+        }
+
+        return result;
     }
 
     private static void PopulateRosterCollection(
@@ -1887,6 +2022,7 @@ public sealed partial class MainWindowViewModel
 
     private void DisposeLive()
     {
+        DisposeCocApi();
         _schedulerTimer?.Stop();
         _schedulerTimer = null;
         _countdownTimer?.Stop();
