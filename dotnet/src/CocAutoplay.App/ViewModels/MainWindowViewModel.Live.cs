@@ -37,6 +37,7 @@ public sealed partial class MainWindowViewModel
     private string _selectedStreamSpeed = "60 FPS";
     private FullLiveTelemetry? _latestTelemetry;
     private int _lastBattleCount = -1;
+    private string _lastProfilesSignature = string.Empty;
     private LiveAccountTileViewModel[] _runningTileSnapshot = [];
     private LiveAccountTileViewModel? _selectedAccountTile;
     private readonly Dictionary<int, NativeWindowCapture> _nativeCaptures = [];
@@ -470,8 +471,24 @@ public sealed partial class MainWindowViewModel
         _isRefreshingLive = true;
         try
         {
+            var sig = ComputeProfilesSignature(_dataService.WorkspaceRoot);
+            if (!string.IsNullOrEmpty(_lastProfilesSignature) &&
+                !string.Equals(sig, _lastProfilesSignature, StringComparison.Ordinal))
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (!_disposed)
+                        LoadFarms();
+                });
+            }
+            _lastProfilesSignature = sig;
+
+            var cards = await Dispatcher.UIThread.InvokeAsync(() => _disposed ? [] : Farms.ToList());
+            if (_disposed)
+                return;
+
             var snap = await LiveTelemetryService
-                .CollectAsync(_dataService.WorkspaceRoot, Farms.ToList(), queryLdPlayer)
+                .CollectAsync(_dataService.WorkspaceRoot, cards, queryLdPlayer)
                 .ConfigureAwait(false);
 
             if (_disposed)
@@ -505,11 +522,35 @@ public sealed partial class MainWindowViewModel
         foreach (var acc in snap.Accounts)
         {
             seen.Add(acc.FarmNumber);
-            var tile = LiveAccounts.FirstOrDefault(t => t.FarmNumber == acc.FarmNumber);
+            var existingIdx = -1;
+            LiveAccountTileViewModel? tile = null;
+            for (var idx = 0; idx < LiveAccounts.Count; idx++)
+            {
+                if (LiveAccounts[idx].FarmNumber == acc.FarmNumber)
+                {
+                    existingIdx = idx;
+                    tile = LiveAccounts[idx];
+                    break;
+                }
+            }
+
             if (tile is null)
             {
                 tile = CreateLiveTile(acc);
                 LiveAccounts.Add(tile);
+            }
+            else if (!string.Equals(tile.AccountName, acc.AccountName, StringComparison.Ordinal) ||
+                     !string.Equals(tile.Serial, acc.Serial, StringComparison.Ordinal) ||
+                     tile.LdPlayerIndex != acc.LdPlayerIndex)
+            {
+                // AccountName/Serial/LdPlayerIndex are init-only; swap tile in place when a farm binds to a new profile (e.g. "LDPlayer 14" -> "Rocky").
+                var oldTile = tile;
+                var wasSelected = ReferenceEquals(oldTile, _selectedAccountTile);
+                tile = CreateLiveTile(acc);
+                LiveAccounts[existingIdx] = tile;
+                if (wasSelected)
+                    SelectedAccountTile = tile;
+                oldTile.Dispose();
             }
 
             tile.InstanceDir = acc.InstanceDir;
@@ -768,6 +809,32 @@ public sealed partial class MainWindowViewModel
             ApplyLiveBattleAggregation();
             RefreshLootGaugesFromTelemetry();
             ApplyHistoryFilter();
+        }
+    }
+
+    private static string ComputeProfilesSignature(string? workspaceRoot)
+    {
+        if (string.IsNullOrWhiteSpace(workspaceRoot))
+            return string.Empty;
+
+        var profilesDir = Path.Combine(workspaceRoot, "profiles");
+        if (!Directory.Exists(profilesDir))
+            return "missing";
+
+        try
+        {
+            var parts = Directory.EnumerateFiles(profilesDir, "*.toml", SearchOption.TopDirectoryOnly)
+                .Select(static p =>
+                {
+                    var fi = new FileInfo(p);
+                    return string.Create(CultureInfo.InvariantCulture, $"{fi.Name}:{fi.Length}:{fi.LastWriteTimeUtc.Ticks}");
+                })
+                .OrderBy(static s => s, StringComparer.OrdinalIgnoreCase);
+            return string.Join('|', parts);
+        }
+        catch
+        {
+            return string.Empty;
         }
     }
 
