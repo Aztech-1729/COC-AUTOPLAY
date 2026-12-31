@@ -17,7 +17,6 @@ from __future__ import annotations
 import logging
 import re
 from datetime import timedelta
-from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
@@ -25,17 +24,23 @@ import numpy as np
 from farmbot import wordbuttons
 from farmbot.game import Game, T
 from farmbot.geometry import Rect
-
-if TYPE_CHECKING:
-    from farmbot.vision import Match
+from farmbot.vision import Match, match_template
 
 log = logging.getLogger(__name__)
 
 LOOK_EVERY = timedelta(hours=4)
 
+REF_WIDTH = 1177
+REF_HEIGHT = 920
 TITLE_LIKENESS = 0.85
+# Unscaled 860x672 frames scored ~0.778-0.781 for trader/title at 0.75x; scores in
+# [TRADER_TITLE_LIKENESS, TITLE_LIKENESS) still require header OCR "weekly deals".
+TRADER_TITLE_LIKENESS = 0.74
 FREE_LIKENESS = 0.85
 CLOSE_LIKENESS = 0.80
+GEM_LIKENESS = 0.78
+TRADER_SCALES = (0.70, 0.73, 0.75, 0.80, 0.85, 0.90, 1.0)
+GEM_SCALES = (0.60, 0.70, 0.75, 0.85, 1.0, 1.15)
 # Bright neon-green glow of Trader's weekly FREE card (excludes beige/purple paid cards).
 FREE_GREEN_LOW = (35, 110, 140)
 FREE_GREEN_HIGH = (75, 255, 255)
@@ -48,6 +53,101 @@ SOLD_OUT_RE = re.compile(r"\bsold\s*out\b", re.IGNORECASE)
 DEALS_GRID = Rect(300, 195, 815, 595)
 
 
+def _scale_rect(screen: np.ndarray | None, rect: Rect) -> Rect:
+    """Scale a 1177x920 reference rectangle proportionally to ``screen``."""
+    if not isinstance(screen, np.ndarray) or screen.size == 0:
+        return rect
+    h, w = screen.shape[:2]
+    if w == REF_WIDTH and h == REF_HEIGHT:
+        return rect
+    sx, sy = w / float(REF_WIDTH), h / float(REF_HEIGHT)
+    x = max(0, round(rect.x * sx))
+    y = max(0, round(rect.y * sy))
+    rw = max(1, min(w - x, round(rect.w * sx)))
+    rh = max(1, min(h - y, round(rect.h * sy)))
+    return Rect(x, y, rw, rh)
+
+
+def _deals_grid(game: Game) -> Rect:
+    return game.region(_scale_rect(getattr(game, "screen", None), DEALS_GRID))
+
+
+def _buy_btn_region(game: Game, title: Match) -> Rect:
+    screen = getattr(game, "screen", None)
+    if isinstance(screen, np.ndarray) and screen.size > 0:
+        h, w = screen.shape[:2]
+        sx, sy = w / float(REF_WIDTH), h / float(REF_HEIGHT)
+    else:
+        sx, sy = 1.0, 1.0
+    return game.region(
+        Rect(
+            max(round(title.x - 260 * sx), 0),
+            round(title.y + 80 * sy),
+            max(1, round(520 * sx)),
+            max(1, round(260 * sy)),
+        )
+    )
+
+
+def _header_ocr_has_weekly_deals(screen: np.ndarray) -> bool:
+    h, w = screen.shape[:2]
+    band = screen[0 : max(1, int(h * 0.25)), 0:w]
+    try:
+        lines = wordbuttons.read(band)
+    except Exception:
+        return False
+    return any("weekly deals" in _norm(text) for _, text in lines)
+
+
+def _multiscale_matches(
+    game: Game,
+    name: str,
+    threshold: float,
+    region: Rect | None = None,
+    scales: tuple[float, ...] = TRADER_SCALES,
+) -> list[Match]:
+    """Multi-scale fallback for unscaled frames (e.g. 860x672 vs 920px templates)."""
+    screen = getattr(game, "screen", None)
+    vision = getattr(game, "vision", None)
+    library = getattr(vision, "library", None) if vision is not None else None
+    if not isinstance(screen, np.ndarray) or screen.size == 0 or library is None:
+        return []
+    try:
+        entries = library.get(name)
+    except Exception:
+        return []
+    if not isinstance(entries, list):
+        return []
+    found: list[Match] = []
+    for item in entries:
+        if not (isinstance(item, tuple) and len(item) == 2 and isinstance(item[1], np.ndarray)):
+            continue
+        tname, tmpl = item
+        if tmpl.size == 0:
+            continue
+        for scale in scales:
+            scaled = (
+                tmpl
+                if scale == 1.0
+                else cv2.resize(
+                    tmpl,
+                    None,
+                    fx=scale,
+                    fy=scale,
+                    interpolation=cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LINEAR,
+                )
+            )
+            if min(scaled.shape[:2]) < 4:
+                continue
+            found.extend(match_template(screen, scaled, threshold, region=region, name=tname))
+    found.sort(key=lambda m: -m.score)
+    kept: list[Match] = []
+    for m in found:
+        if all(not _same_slot(m, k, max(12, min(m.w, m.h) // 2)) for k in kept):
+            kept.append(m)
+    return kept
+
+
 def available(game: Game) -> bool:
     """True when all Trader FREE-only template assets (including ``T.GEM``) are loaded."""
     return all(game.has(name) for name in (T.TRADER_TITLE, T.TRADER_FREE, T.BUY_DEAL_TITLE, T.CLOSE, T.GEM))
@@ -55,7 +155,21 @@ def available(game: Game) -> bool:
 
 def is_open(game: Game) -> bool:
     """True when the Trader's ``Weekly Deals`` modal header is visible."""
-    return bool(game.has(T.TRADER_TITLE) and game.find(T.TRADER_TITLE, TITLE_LIKENESS) is not None)
+    if not game.has(T.TRADER_TITLE):
+        return False
+    if game.find(T.TRADER_TITLE, TITLE_LIKENESS) is not None:
+        return True
+    screen = getattr(game, "screen", None)
+    if not isinstance(screen, np.ndarray) or screen.size == 0:
+        return False
+    h, w = screen.shape[:2]
+    header = Rect(0, 0, w, max(1, int(h * 0.25)))
+    hits = _multiscale_matches(game, T.TRADER_TITLE, TRADER_TITLE_LIKENESS, region=header)
+    if not hits:
+        return False
+    if hits[0].score >= TITLE_LIKENESS:
+        return True
+    return _header_ocr_has_weekly_deals(screen)
 
 
 def _card_is_green(screen: np.ndarray, free_match: Match) -> bool:
@@ -63,10 +177,12 @@ def _card_is_green(screen: np.ndarray, free_match: Match) -> bool:
     if screen is None or screen.size == 0:
         return False
     h, w = screen.shape[:2]
-    x0 = max(free_match.x - 90, 0)
-    x1 = min(free_match.x + 90, w)
-    y0 = max(free_match.y - 220, 0)
-    y1 = min(free_match.y - 40, h)
+    sx = w / float(REF_WIDTH) if w < REF_WIDTH else 1.0
+    sy = h / float(REF_HEIGHT) if h < REF_HEIGHT else 1.0
+    x0 = max(round(free_match.x - 90 * sx), 0)
+    x1 = min(round(free_match.x + 90 * sx), w)
+    y0 = max(round(free_match.y - 220 * sy), 0)
+    y1 = min(round(free_match.y - 40 * sy), h)
     if x1 <= x0 or y1 <= y0:
         return False
     hsv = cv2.cvtColor(screen[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)
@@ -78,8 +194,11 @@ def find_free_deal(game: Game) -> Match | None:
     """Find a strictly FREE green deal card on the open ``Weekly Deals`` grid."""
     if not is_open(game) or not game.has(T.TRADER_FREE):
         return None
-    region = game.region(DEALS_GRID)
-    for hit in game.find_all(T.TRADER_FREE, FREE_LIKENESS, region=region):
+    region = _deals_grid(game)
+    hits = game.find_all(T.TRADER_FREE, FREE_LIKENESS, region=region)
+    if not hits:
+        hits = _multiscale_matches(game, T.TRADER_FREE, FREE_LIKENESS, region=region)
+    for hit in hits:
         if _card_is_green(game.screen, hit):
             return hit
     return None
@@ -89,23 +208,30 @@ def confirm_is_free(game: Game) -> Match | None:
     """On a ``Buy Deal?`` modal, return the ``FREE`` button match ONLY if safe.
 
     Returns ``None`` if a Gem icon is visible anywhere inside the modal button
-    zone or if ``trader/free_label`` does not match.
+    zone (native or scaled) or if ``trader/free_label`` does not match.
     """
     if not game.has(T.BUY_DEAL_TITLE):
         return None
     title = game.find(T.BUY_DEAL_TITLE, TITLE_LIKENESS)
     if title is None:
         return None
-    btn_region = game.region(Rect(max(title.x - 260, 0), title.y + 80, 520, 260))
+    btn_region = _buy_btn_region(game, title)
     if not game.has(T.GEM):
         log.warning("Trader: missing icons/gem template; refusing to confirm")
         return None
     if game.find(T.GEM, region=btn_region) is not None:
         log.warning("Trader: Buy Deal? shows a gem icon — refusing to confirm")
         return None
+    if _multiscale_matches(game, T.GEM, GEM_LIKENESS, region=btn_region, scales=GEM_SCALES):
+        log.warning("Trader: Buy Deal? shows a scaled gem icon — refusing to confirm")
+        return None
     if not game.has(T.TRADER_FREE):
         return None
-    return game.find(T.TRADER_FREE, FREE_LIKENESS, region=btn_region)
+    hit = game.find(T.TRADER_FREE, FREE_LIKENESS, region=btn_region)
+    if hit is not None:
+        return hit
+    hits = _multiscale_matches(game, T.TRADER_FREE, FREE_LIKENESS, region=btn_region)
+    return hits[0] if hits else None
 
 
 def _buy_deal_open(game: Game) -> bool:
@@ -137,11 +263,10 @@ def _deal_is_claimed(game: Game, deal: Match) -> bool:
     """True when ``Weekly Deals`` is open and the tapped green ``FREE`` card turned claimed/Sold Out."""
     if not is_open(game):
         return False
-    hits = (
-        game.find_all(T.TRADER_FREE, FREE_LIKENESS, region=game.region(DEALS_GRID))
-        if game.has(T.TRADER_FREE)
-        else []
-    )
+    region = _deals_grid(game)
+    hits = game.find_all(T.TRADER_FREE, FREE_LIKENESS, region=region) if game.has(T.TRADER_FREE) else []
+    if not hits and game.has(T.TRADER_FREE):
+        hits = _multiscale_matches(game, T.TRADER_FREE, FREE_LIKENESS, region=region)
     if any(_same_slot(hit, deal) and _card_is_green(game.screen, hit) for hit in hits):
         return False
     return not _card_is_green(game.screen, deal) or _has_sold_out_near(game.screen, deal)

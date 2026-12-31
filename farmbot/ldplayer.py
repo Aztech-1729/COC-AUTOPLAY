@@ -19,6 +19,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,6 +45,17 @@ ENV_FPS = "COCFARM_LD_FPS"
 ENV_CPUS = "COCFARM_LD_CPUS"
 ENV_DISABLE_PACKAGES = "COCFARM_LD_DISABLE_PACKAGES"
 ENV_DISABLE_BLOAT = "COCFARM_LD_DISABLE_BLOAT"
+BACKUP_DIR = "cocfarm_backups"
+HEALTHY_CONFIG_MIN_BYTES = 1500
+# Device-identity keys: preserved verbatim if already present (non-empty) during restore.
+IDENTITY_KEYS = frozenset({
+    "propertySettings.phoneIMEI",
+    "propertySettings.phoneIMSI",
+    "propertySettings.phoneSimSerial",
+    "propertySettings.phoneAndroidId",
+    "propertySettings.macAddress",
+    "propertySettings.phoneNumber",
+})
 # Safe non-core packages verified on LDPlayer 14 (~457 MB RSS idle via dumpsys meminfo).
 # Opt-in only via COCFARM_LD_DISABLE_BLOAT=1 so default behavior stays strictly AD_PACKAGES.
 OPTIONAL_BLOAT_PACKAGES = (
@@ -156,6 +168,9 @@ class Install:
     def config_file(self, index: int) -> Path:
         return self.path / "vms" / "config" / f"leidian{index}.config"
 
+    def backup_file(self, index: int) -> Path:
+        return self.path / "vms" / "config" / BACKUP_DIR / f"leidian{index}.config.bak"
+
 
 def _version(path: Path) -> int:
     match = re.search(r"(\d+)\s*$", path.name)
@@ -234,10 +249,182 @@ def instances(install: Install, run: Runner = _run) -> list[Instance]:
 
 def read_settings(install: Install, index: int) -> dict:
     """The instance's config file (empty if it can't be read)."""
+    data, _ = _read_config_json(install.config_file(index))
+    return data if data is not None else {}
+
+
+def _read_config_json(path: Path) -> tuple[dict | None, int]:
+    """Read ``path`` as a JSON object, returning ``(data_or_none, byte_size)``."""
     try:
-        return json.loads(install.config_file(index).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+        raw = path.read_bytes()
+    except OSError:
+        return None, 0
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None, len(raw)
+    return (data, len(raw)) if isinstance(data, dict) else (None, len(raw))
+
+
+def _atomic_write_bytes(path: Path, payload: bytes) -> None:
+    """Atomically write ``payload`` to ``path`` using a same-directory temp file + fsync."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    _atomic_write_bytes(path, text.encode("utf-8"))
+
+
+def _has_valid_resolution(data: Mapping[str, object]) -> bool:
+    res = data.get("advancedSettings.resolution")
+    if not isinstance(res, Mapping):
+        return False
+    w, h = res.get("width"), res.get("height")
+    if not (isinstance(w, int) and not isinstance(w, bool) and w > 0):
+        return False
+    if not (isinstance(h, int) and not isinstance(h, bool) and h > 0):
+        return False
+    dpi = data.get("advancedSettings.resolutionDpi")
+    return dpi is None or (isinstance(dpi, int) and not isinstance(dpi, bool) and dpi > 0)
+
+
+def _has_healthy_core_keys(data: Mapping[str, object]) -> bool:
+    has_adb = bool(data.get(ADB_KEY))
+    has_model = bool(str(data.get("propertySettings.phoneModel") or "").strip())
+    has_name = bool(str(data.get("statusSettings.playerName") or "").strip())
+    has_hw = (
+        "advancedSettings.cpuCount" in data
+        and "advancedSettings.memorySize" in data
+        and "basicSettings.fps" in data
+    )
+    return has_adb and has_hw and (has_model or has_name)
+
+
+def is_healthy_config(data: object, raw_size: int) -> bool:
+    """True when ``data`` looks like an intact LDPlayer instance config.
+
+    Rejects LDPlayer 14's wiped exit configs (e.g. 629 B missing ``adbDebug``,
+    ``cpuCount``, ``memorySize``, and ``fps`` even if a default ``phoneModel``
+    remains), while accepting intact smaller configs like default ``leidian0``
+    (~1.3 KB with valid resolution, ADB, hardware keys, and model) as well as
+    full configs (>= 1500 B with valid resolution and identity/ADB keys).
+    """
+    if not isinstance(data, dict) or not _has_valid_resolution(data):
+        return False
+    if _has_healthy_core_keys(data):
+        return True
+    return raw_size >= HEALTHY_CONFIG_MIN_BYTES and bool(
+        data.get("propertySettings.phoneModel")
+        or data.get("statusSettings.playerName")
+        or data.get(ADB_KEY)
+    )
+
+
+def backup_config(install: Install, index: int) -> bool:
+    """Atomically back up ``leidian{index}.config`` if it is valid and healthy.
+
+    Never overwrites a healthy backup with a corrupt, wiped, or drastically
+    shrunk config. Returns True when the backup file was written/updated.
+    """
+    cfg_path = install.config_file(index)
+    try:
+        raw = cfg_path.read_bytes()
+    except OSError:
+        return False
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return False
+    if not is_healthy_config(data, len(raw)):
+        return False
+    bak_path = install.backup_file(index)
+    bak_data, bak_size = _read_config_json(bak_path)
+    if bak_data is not None and is_healthy_config(bak_data, bak_size):
+        if len(raw) < int(bak_size * 0.6) and len(data) < int(len(bak_data) * 0.6):
+            log.warning(
+                "Refusing to overwrite healthy backup %s (%d B, %d keys) with smaller %s (%d B, %d keys)",
+                bak_path.name, bak_size, len(bak_data), cfg_path.name, len(raw), len(data),
+            )
+            return False
+        try:
+            if bak_path.read_bytes() == raw:
+                return False
+        except OSError:
+            pass
+    try:
+        _atomic_write_bytes(bak_path, raw)
+    except OSError as exc:
+        log.warning("Couldn't back up %s: %s", cfg_path.name, exc)
+        return False
+    log.debug("Backed up healthy LDPlayer config %s (%d B)", cfg_path.name, len(raw))
+    return True
+
+
+def _is_wiped_config(
+    data: dict | None,
+    raw_size: int,
+    bak_data: dict,
+    bak_size: int,
+) -> bool:
+    if data is None or not is_healthy_config(data, raw_size):
+        return True
+    return (
+        bak_size >= HEALTHY_CONFIG_MIN_BYTES
+        and raw_size < int(bak_size * 0.5)
+        and len(data) < int(len(bak_data) * 0.6)
+    )
+
+
+def _restore_if_wiped(install: Install, index: int) -> bool:
+    """Restore a wiped/corrupt stopped LDPlayer config from its healthy backup.
+
+    Restores missing or reset non-identity keys (``playerName``, resolution,
+    DPI, ``adbDebug``, ``phoneModel``, ``phoneManufacturer``, CPU/RAM/FPS/audio)
+    while preserving any non-empty device-identity keys (IMEI, IMSI, SimSerial,
+    Android ID, MAC, phoneNumber) already present in the current config.
+    Never overwrites a healthy config. Returns True if a restore was written.
+    """
+    cfg_path = install.config_file(index)
+    bak_path = install.backup_file(index)
+    bak_data, bak_size = _read_config_json(bak_path)
+    if bak_data is None or not is_healthy_config(bak_data, bak_size):
+        return False
+    cur_data, cur_size = _read_config_json(cfg_path)
+    if not _is_wiped_config(cur_data, cur_size, bak_data, bak_size):
+        return False
+    restored = dict(bak_data)
+    preserved = 0
+    if isinstance(cur_data, dict):
+        for key in IDENTITY_KEYS:
+            value = cur_data.get(key)
+            if value is not None and str(value).strip() != "":
+                restored[key] = value
+                preserved += 1
+    payload = json.dumps(restored, indent=4, ensure_ascii=False).encode("utf-8")
+    try:
+        _atomic_write_bytes(cfg_path, payload)
+    except OSError as exc:
+        log.warning("Couldn't restore wiped %s from backup: %s", cfg_path.name, exc)
+        return False
+    log.warning(
+        "Restored wiped %s (%d B -> %d B, %d keys, preserved %d existing identity keys) from %s",
+        cfg_path.name, cur_size, len(payload), len(restored), preserved, bak_path.name,
+    )
+    return True
 
 
 def _memory(mb: int) -> int:
@@ -422,19 +609,35 @@ def set_up(install: Install, inst: Instance, changes: dict[str, object], run: Ru
     :func:`setup_needed`). It is started again by :func:`open_device`.
     Read back after: what didn't take is written once more, then warned
     about (a DPI LDPlayer didn't keep draws the game at another size)."""
+    stopped = not inst.running
     if inst.running:
+        backup_config(install, inst.index)
         log.info("Closing %s to change its settings", install.name)
-        if not _quit(install, inst, run, sleep):
+        stopped = _quit(install, inst, run, sleep)
+        if not stopped:
             log.warning("%s (instance %d) didn't close; its settings may not take", install.name, inst.index + 1)
     left = changes
+    if stopped and _restore_if_wiped(install, inst.index):
+        now = next((i for i in instances(install, run) if i.index == inst.index), None)
+        if now is not None:
+            settings = read_settings(install, inst.index)
+            left = setup_needed(now, settings, cfg or DeviceConfig())
+            changes = left
+            if not left:
+                backup_config(install, inst.index)
+                return
     for _ in range(2):
         _write(install, inst, left, run)
         now = next((i for i in instances(install, run) if i.index == inst.index), None)
         if now is None:
+            if stopped:
+                backup_config(install, inst.index)
             return  # not listed: can't be read back
         settings = read_settings(install, inst.index)
         left = {k: v for k, v in setup_needed(now, settings, cfg or DeviceConfig()).items() if k in changes}
         if not left:
+            if stopped:
+                backup_config(install, inst.index)
             return
         log.info("%s didn't take: %s; writing them again", install.name, describe_changes(now, settings, left))
         sleep(2)
@@ -453,7 +656,7 @@ def _write(install: Install, inst: Instance, changes: dict[str, object], run: Ru
         path = install.config_file(inst.index)
         data = json.loads(path.read_text(encoding="utf-8"))
         data.update(keys)
-        path.write_text(json.dumps(data, indent=4, ensure_ascii=False), encoding="utf-8")
+        _atomic_write_text(path, json.dumps(data, indent=4, ensure_ascii=False))
 
 
 def _quit(install: Install, inst: Instance, run: Runner, sleep: Callable[[float], None]) -> bool:
@@ -887,6 +1090,15 @@ def open_device(cfg: DeviceConfig, run: Runner = _run, sleep: Callable[[float], 
             log.info("Restarting %s to get its connection", install.name)
             _quit(install, inst, run, sleep)
             inst.running = False
+    if not inst.running:
+        if _restore_if_wiped(install, inst.index):
+            refreshed = next((i for i in instances(install, run) if i.index == inst.index), None)
+            if refreshed is not None:
+                inst = refreshed
+        else:
+            backup_config(install, inst.index)
+    else:
+        backup_config(install, inst.index)
     settings = read_settings(install, inst.index)
     changes = setup_needed(inst, settings, cfg)
     if changes:
