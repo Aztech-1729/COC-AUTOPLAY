@@ -38,7 +38,12 @@ public sealed partial class MainWindowViewModel
     private FullLiveTelemetry? _latestTelemetry;
     private int _lastBattleCount = -1;
     private string _lastProfilesSignature = string.Empty;
+    private long _farmLogOffset = -1;
+    private int _lastLogFarmNumber;
     private LiveAccountTileViewModel[] _runningTileSnapshot = [];
+    private static readonly System.Text.RegularExpressions.Regex FarmLogLineRegex = new(
+        @"^\d{4}-\d{2}-\d{2}\s+(?<time>\d{2}:\d{2}:\d{2})(?:,\d+)?\s+(?<level>[A-Z]+)\s+(?:\[farm\s+(?<farm>\d+)\]\s+)?(?:[a-zA-Z0-9_.]+:\s+)?(?<msg>.*)$",
+        System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     private LiveAccountTileViewModel? _selectedAccountTile;
     private readonly Dictionary<int, NativeWindowCapture> _nativeCaptures = [];
 
@@ -378,6 +383,7 @@ public sealed partial class MainWindowViewModel
         ClearConsoleCommand = new RelayCommand(() =>
         {
             _workerManager.ClearLogs();
+            _farmLogOffset = GetCurrentFarmLogLength();
             _allConsoleLogs.Clear();
             FilteredConsoleLogs.Clear();
             OnPropertyChanged(nameof(ConsoleTabLabel));
@@ -724,6 +730,7 @@ public sealed partial class MainWindowViewModel
         }
 
         TickAllUpgradeCountdowns();
+        TailFarmbotLogFile();
 
         for (var i = LiveAccounts.Count - 1; i >= 0; i--)
         {
@@ -1693,32 +1700,158 @@ public sealed partial class MainWindowViewModel
             if (_disposed)
                 return;
 
-            var row = new ConsoleLogRowViewModel
+            AppendConsoleRow(new ConsoleLogRowViewModel
             {
                 TimeDisplay = entry.Timestamp.LocalDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
                 Account = entry.AccountName,
                 Level = entry.Level,
                 Message = entry.Text
-            };
-
-            _allConsoleLogs.Add(row);
-            while (_allConsoleLogs.Count > 400)
-                _allConsoleLogs.RemoveAt(0);
-
-            OnPropertyChanged(nameof(ConsoleTabLabel));
-            var query = (HistorySearchText ?? string.Empty).Trim().ToLowerInvariant();
-            if ((string.IsNullOrEmpty(query) || row.SearchBlob.Contains(query, StringComparison.Ordinal)) &&
-                (_severityFilter != "issues" || row.Level is "ERROR" or "WARN"))
-            {
-                FilteredConsoleLogs.Insert(0, row);
-                while (FilteredConsoleLogs.Count > 250)
-                    FilteredConsoleLogs.RemoveAt(FilteredConsoleLogs.Count - 1);
-            }
-            OnPropertyChanged(nameof(IsConsoleEmpty));
+            });
 
             if (entry.Level is "ERROR" or "ATTACK")
                 RecordEvent(entry.Level == "ERROR" ? "error" : "attack", entry.AccountName, entry.Text);
         });
+    }
+
+    private void AppendConsoleRow(ConsoleLogRowViewModel row)
+    {
+        _allConsoleLogs.Add(row);
+        while (_allConsoleLogs.Count > 400)
+            _allConsoleLogs.RemoveAt(0);
+
+        OnPropertyChanged(nameof(ConsoleTabLabel));
+        var query = (HistorySearchText ?? string.Empty).Trim().ToLowerInvariant();
+        var levelOk = _severityFilter != "issues" || row.Level is "ERROR" or "WARN";
+        var starOk = _severityFilter != "3star" || row.Message.Contains("3 star", StringComparison.OrdinalIgnoreCase);
+        if ((string.IsNullOrEmpty(query) || row.SearchBlob.Contains(query, StringComparison.Ordinal)) && levelOk && starOk)
+        {
+            FilteredConsoleLogs.Insert(0, row);
+            while (FilteredConsoleLogs.Count > 250)
+                FilteredConsoleLogs.RemoveAt(FilteredConsoleLogs.Count - 1);
+        }
+        OnPropertyChanged(nameof(IsConsoleEmpty));
+    }
+
+    private long GetCurrentFarmLogLength()
+    {
+        var root = _dataService.WorkspaceRoot;
+        if (string.IsNullOrWhiteSpace(root))
+            return 0;
+        var path = Path.Combine(root, "logs", "farmbot.log");
+        try
+        {
+            return File.Exists(path) ? new FileInfo(path).Length : 0;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private void TailFarmbotLogFile()
+    {
+        var root = _dataService.WorkspaceRoot;
+        if (_disposed || string.IsNullOrWhiteSpace(root))
+            return;
+
+        var path = Path.Combine(root, "logs", "farmbot.log");
+        if (!File.Exists(path))
+            return;
+
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var len = fs.Length;
+            if (_farmLogOffset < 0)
+            {
+                // Initial load: show the most recent ~32 KB of live bot logs immediately.
+                _farmLogOffset = Math.Max(0, len - 32_768);
+                fs.Seek(_farmLogOffset, SeekOrigin.Begin);
+                using var initReader = new StreamReader(fs, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+                if (_farmLogOffset > 0)
+                    _ = initReader.ReadLine(); // Discard partial leading line.
+                var initText = initReader.ReadToEnd();
+                _farmLogOffset = len;
+                IngestFarmLogChunk(initText);
+                return;
+            }
+
+            if (len < _farmLogOffset)
+                _farmLogOffset = 0; // Daily midnight log rotation.
+
+            if (len == _farmLogOffset)
+                return;
+
+            fs.Seek(_farmLogOffset, SeekOrigin.Begin);
+            using var reader = new StreamReader(fs, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            var chunk = reader.ReadToEnd();
+            _farmLogOffset = len;
+            IngestFarmLogChunk(chunk);
+        }
+        catch
+        {
+            // Ignore transient IO/rotation races; next telemetry tick retries cleanly.
+        }
+    }
+
+    private void IngestFarmLogChunk(string chunk)
+    {
+        if (string.IsNullOrWhiteSpace(chunk))
+            return;
+
+        var rawLines = chunk.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        var start = Math.Max(0, rawLines.Length - 200);
+        for (var i = start; i < rawLines.Length; i++)
+        {
+            var line = rawLines[i].Trim();
+            if (line.Length == 0)
+                continue;
+
+            var match = FarmLogLineRegex.Match(line);
+            if (!match.Success)
+                continue;
+
+            var farmNum = 0;
+            if (match.Groups["farm"].Success &&
+                int.TryParse(match.Groups["farm"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedFarm))
+            {
+                farmNum = parsedFarm;
+                _lastLogFarmNumber = parsedFarm;
+            }
+            else if (_lastLogFarmNumber > 0)
+            {
+                farmNum = _lastLogFarmNumber;
+            }
+
+            // Skip lines already streamed directly from an in-app BotWorkerManager child process.
+            if (farmNum > 0 && _workerManager.IsFarmWorkerRunning(farmNum))
+                continue;
+
+            var account = farmNum > 0
+                ? LiveAccounts.FirstOrDefault(t => t.FarmNumber == farmNum)?.AccountName
+                  ?? $"Farm {farmNum.ToString(CultureInfo.InvariantCulture)}"
+                : "farmbot";
+
+            var rawLevel = match.Groups["level"].Value;
+            var msg = match.Groups["msg"].Value;
+            var level = rawLevel switch
+            {
+                "ERROR" or "CRITICAL" => "ERROR",
+                "WARNING" or "WARN" => "WARN",
+                _ when msg.Contains("→ attack", StringComparison.OrdinalIgnoreCase)
+                       || msg.StartsWith("Result:", StringComparison.OrdinalIgnoreCase)
+                       || msg.StartsWith("Attack #", StringComparison.OrdinalIgnoreCase) => "ATTACK",
+                _ => "INFO"
+            };
+
+            AppendConsoleRow(new ConsoleLogRowViewModel
+            {
+                TimeDisplay = match.Groups["time"].Value,
+                Account = account,
+                Level = level,
+                Message = msg
+            });
+        }
     }
 
     private void OnWorkerPhaseChanged(int farmNumber, string phase)
