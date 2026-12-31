@@ -54,6 +54,9 @@ public partial class MainWindow : Window
                 case Key.D6:
                 case Key.NumPad6:
                     vm.ActivePage = AppPage.Settings; e.Handled = true; return;
+                case Key.D7:
+                case Key.NumPad7:
+                    vm.ActivePage = AppPage.Rewards; e.Handled = true; return;
                 case Key.R:
                     vm.RefreshLiveCommand.Execute(null);
                     e.Handled = true;

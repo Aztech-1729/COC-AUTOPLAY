@@ -120,6 +120,7 @@ internal static class Program
                 (AppPage.Farms, "farms.png"),
                 (AppPage.History, "history.png"),
                 (AppPage.Upgrades, "upgrades.png"),
+                (AppPage.Rewards, "rewards.png"),
                 (AppPage.Settings, "settings.png"),
                 (AppPage.AccountDetail, "account_detail.png")
             };
@@ -142,6 +143,12 @@ internal static class Program
                     }
                 }
                 vm.ActivePage = page;
+                if (page == AppPage.Rewards && string.Equals(Environment.GetEnvironmentVariable("COCAUTOPLAY_SHOTS_FETCH_REWARDS"), "1", StringComparison.Ordinal))
+                {
+                    var (rewardItems, updatedAt, _) = Services.RewardsService.FetchAsync().GetAwaiter().GetResult();
+                    if (rewardItems.Count > 0)
+                        vm.LoadRewardsItems(rewardItems, updatedAt);
+                }
                 Dispatcher.UIThread.RunJobs();
 
                 var mainScroll = rootVisual.GetVisualDescendants()

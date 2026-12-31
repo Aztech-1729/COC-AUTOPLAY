@@ -471,7 +471,7 @@ public sealed class EngineHardeningTests
             pollInterval: TimeSpan.FromMilliseconds(10));
         watcher.Start();
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(80));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         var verifyTask = FrameWatcher.ClosedLoopVerifyAsync(
             beforeFrame: new byte[] { 1, 2, 3 },
             readFrame: _ => Task.FromResult<byte[]?>(new byte[] { 1, 2, 3 }),

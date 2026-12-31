@@ -1,0 +1,172 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:imaging="using:Avalonia.Media.Imaging"
+             xmlns:vm="using:CocAutoplay.App.ViewModels"
+             xmlns:svc="using:CocAutoplay.App.Services"
+             x:Class="CocAutoplay.App.Views.RewardsView"
+             x:DataType="vm:MainWindowViewModel">
+  <StackPanel Spacing="12">
+    <!-- Header Bar -->
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <StackPanel Spacing="2">
+        <StackPanel Orientation="Horizontal" Spacing="9">
+          <TextBlock Classes="page-title" Text="Free Rewards" />
+          <Border Classes="pill" Background="#122117" BorderBrush="#275336" Padding="7,2">
+            <TextBlock Text="{Binding RewardsCountBadge}"
+                       FontSize="9.5"
+                       FontFamily="Cascadia Mono, Consolas, monospace"
+                       FontWeight="SemiBold"
+                       Foreground="#3FB968" />
+          </Border>
+        </StackPanel>
+        <TextBlock Classes="page-subtitle"
+                   Text="Active free Supercell voucher links &amp; Store gifts (coc-rewards feed · zero API keys · allowlisted URLs only)." />
+      </StackPanel>
+
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <Button Classes="seg-tab" Classes.active="{Binding IsRewardsFilterAll}"
+                AutomationProperties.Name="All free rewards"
+                Content="{Binding RewardsAllCountLabel}"
+                Command="{Binding SetRewardsFilterCommand}" CommandParameter="all" />
+        <Button Classes="seg-tab" Classes.active="{Binding IsRewardsFilterVoucher}"
+                AutomationProperties.Name="In-game vouchers only"
+                Content="{Binding RewardsVoucherCountLabel}"
+                Command="{Binding SetRewardsFilterCommand}" CommandParameter="voucher" />
+        <Button Classes="seg-tab" Classes.active="{Binding IsRewardsFilterStore}"
+                AutomationProperties.Name="Store gifts only"
+                Content="{Binding RewardsStoreCountLabel}"
+                Command="{Binding SetRewardsFilterCommand}" CommandParameter="store_gift" />
+        <Button Classes="cta-primary"
+                AutomationProperties.Name="Refresh free rewards feed"
+                ToolTip.Tip="Fetch active links from BilinP/coc-rewards"
+                Content="{Binding RewardsRefreshText}"
+                IsEnabled="{Binding !IsLoadingRewards}"
+                Command="{Binding RefreshRewardsCommand}" />
+      </StackPanel>
+    </Grid>
+
+    <!-- Status / Source Strip -->
+    <Border Classes="glass-card" Padding="12,8" IsVisible="{Binding HasRewardsStatusLine}">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+        <TextBlock Text="{Binding RewardsStatusLine}"
+                   FontSize="11.5"
+                   Foreground="#B5ABA0"
+                   TextTrimming="CharacterEllipsis"
+                   VerticalAlignment="Center" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <TextBlock Text="{Binding RewardsFeedUpdatedText}"
+                     FontSize="10"
+                     FontFamily="Cascadia Mono, Consolas, monospace"
+                     Foreground="#8C8277" />
+          <TextBlock Text="BilinP/coc-rewards"
+                     FontSize="10"
+                     FontFamily="Cascadia Mono, Consolas, monospace"
+                     Foreground="#6E655B" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Reward Cards Grid -->
+    <ItemsControl ItemsSource="{Binding FilteredRewards}" Margin="-5,0,-5,0">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <UniformGrid Columns="2" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="svc:RewardItemModel">
+          <Border Classes="glass-card" Margin="5,0,5,10" Padding="13,11">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+              <!-- Official Reward Icon(s) -->
+              <Border MinWidth="56"
+                      Height="56"
+                      CornerRadius="8"
+                      Background="#12100E"
+                      BorderBrush="#35302A"
+                      BorderThickness="1"
+                      Padding="5"
+                      VerticalAlignment="Top">
+                <ItemsControl ItemsSource="{Binding AllIcons}" VerticalAlignment="Center" HorizontalAlignment="Center">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" Spacing="3" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="imaging:Bitmap">
+                      <Image Source="{Binding}"
+                             Width="42"
+                             Height="42"
+                             Stretch="Uniform"
+                             RenderOptions.BitmapInterpolationMode="HighQuality" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Border>
+
+              <!-- Details + Actions -->
+              <StackPanel Grid.Column="1" Spacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Border Classes="pill" Background="{Binding KindBg}" BorderBrush="{Binding KindBorder}">
+                    <TextBlock Text="{Binding KindLabel}"
+                               FontSize="8.5"
+                               FontFamily="Cascadia Mono, Consolas, monospace"
+                               FontWeight="SemiBold"
+                               Foreground="{Binding KindFg}" />
+                  </Border>
+                  <TextBlock Text="{Binding ShortHost}"
+                             FontSize="9.5"
+                             FontFamily="Cascadia Mono, Consolas, monospace"
+                             Foreground="#6E655B"
+                             VerticalAlignment="Center" />
+                </StackPanel>
+
+                <TextBlock Text="{Binding Label}"
+                           FontSize="13.5"
+                           FontWeight="SemiBold"
+                           Foreground="#EDE8E0"
+                           TextWrapping="Wrap" />
+
+                <TextBlock Text="{Binding DatesLine}"
+                           FontSize="10.5"
+                           FontFamily="Cascadia Mono, Consolas, monospace"
+                           Foreground="#8C8277" />
+
+                <TextBlock IsVisible="{Binding HasExtraMeta}"
+                           Text="{Binding MetaLine}"
+                           FontSize="9.5"
+                           FontFamily="Cascadia Mono, Consolas, monospace"
+                           Foreground="#6E655B" />
+
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,4,0,0">
+                  <Button Classes="cta-primary"
+                          Padding="10,4"
+                          FontSize="11"
+                          Content="Open Official Link"
+                          ToolTip.Tip="{Binding Url}"
+                          Tag="{Binding}"
+                          Click="OnOpenRewardClicked" />
+                  <Button Classes="mini-btn"
+                          Padding="9,4"
+                          FontSize="10.5"
+                          Content="Copy URL"
+                          ToolTip.Tip="Copy link to clipboard"
+                          Tag="{Binding}"
+                          Click="OnCopyRewardClicked" />
+                </StackPanel>
+              </StackPanel>
+            </Grid>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <!-- Empty State -->
+    <Border Classes="glass-card" Padding="28" IsVisible="{Binding IsRewardsEmpty}">
+      <StackPanel Spacing="6" HorizontalAlignment="Center">
+        <TextBlock Text="No active free rewards loaded" FontSize="14" FontWeight="SemiBold" Foreground="#EDE8E0" HorizontalAlignment="Center" />
+        <TextBlock Text="Click Refresh Feed to fetch active Supercell voucher links and Store gifts." FontSize="11.5" Foreground="#8C8277" HorizontalAlignment="Center" />
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

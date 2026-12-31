@@ -117,7 +117,7 @@ Built on **C# `.NET 10` + `Avalonia 11`** under [`dotnet/`](dotnet/CocAutoplay.s
 | **`HistoryStore.RecordBattle` (`n=500`)** | `4,944 B/op` (`0.102 ms`) | **`3,168 B/op` (`0.099 ms`)** | **`-35.9%` alloc** · prepared WAL `INSERT` |
 | **`HistoryStore.RecallHistory` (`n=100`, 25 hits)** | `0.630 ms` (`16,823 B/op`) | **`0.539 ms` (`12,979 B/op`)** | **`-14.4%` faster** · `-22.8%` alloc |
 | **Runtime / Publish Footprint** | `1,139 MB` (`.venv`) | **`141.7 MB`** *(full publish)* | **`8×` smaller** |
-| **Automated Tests** | **`2,746+ passed, 0 failed`** *(`pytest`, +hardening/wave-2)* | **`432 passed, 0 failed`** *(`xUnit`, `net10.0`)* | **`0` warnings / `0` errors** |
+| **Automated Tests** | **`2,746+ passed, 0 failed`** *(`pytest`, +hardening/wave-2)* | **`441 passed, 0 failed`** *(`xUnit`, `net10.0`)* | **`0` warnings / `0` errors** |
 
 *(FP16 conversion on `1.40 MB` FP32 `v5_640.onnx` offers poor ROI under DirectML because small YOLO models are dispatch-bound rather than VRAM-bandwidth-bound. Use tight `region` ROIs for sub-millisecond `TemplateMatcher.Find` lookups.)*
 
@@ -220,7 +220,7 @@ farmbot mcp                  # Start the local MCP stdio server
 - **Home Village Farming:** Smart loot search (Town Hall defaults or custom Gold/Elixir/Dark ranges), red-line deployment, Siege Machine deployment, smart spell timing (Rage, Freeze, Haste, Heal, Poison, Ice Block), hero abilities, and optional super-troop activation.
 - **Upgrades & Auto-Claim:** Separate toggles for heroes, buildings, Town Hall, walls, lab, pets, and Season Pass / Gold Pass reward claiming (with unchanged-badge cooldown). Hero-only mode pauses automatically once all heroes are busy/maxed or storages are full.
 - **Builder Base & Clan Capital:** Plays both Builder Base stages (with `hero_waits()` guard), Clock Tower boost, gem mine/elixir cart, and Raid Weekend attacks.
-- **Free Reward Links (`coc-rewards`):** Zero-key `farmbot/rewards.py` + `farmbot/tasks/voucher.py` fetch and validate official free Supercell voucher/Store links (no API keys or logins required).
+- **Free Rewards Page (`coc-rewards`, `Ctrl+7`):** Built-in desktop workspace tab (`RewardsView.axaml`, `RewardsService.cs`, 51 bundled official reward PNG icons) showing all active free Supercell voucher links & Store gifts with live sidebar count badge, filter tabs (`All` / `Vouchers` / `Store Gifts`), multi-icon bundle support, expiry/source metadata, `Open Official Link`, and `Copy URL` (zero API keys, strict allowlist, redirects disabled). ![Free Rewards](readme/dotnet_rewards.png)
 - **Live Video & Fullscreen Monitor:** 2×2 Win32 `PrintWindow` mirror with per-tile borderless fullscreen window (`Stretch="Fill"` default, `S` Fill/Fit toggle, `H` HUD hide, `Esc`/`F11`/double-click exit) and keyboard focus rings across all views.
 - **LDPlayer Hardening:** Automatic healthy `.bak` backup & wipe self-healing (`vms/config/cocfarm_backups/leidian{N}.config.bak`), configurable `COCFARM_LD_{MEMORY,FPS,CPUS}`, opt-in bloat disabling (protects Chrome WebView, Lawnchair, GMS, Play Store), and multi-scale zero-gem Shop/Trader claim safety.
 - **Clan & Human Habits:** Fills/requests donations, configurable play hours, breaks, randomized tap habits, Telegram/Windows alerts, and self-recovery on stuck screens or crashes.
@@ -231,7 +231,7 @@ farmbot mcp                  # Start the local MCP stdio server
 ## Repository Hygiene & Testing
 
 ```powershell
-# C# .NET 10 (432 passed, 0 failed across Core, Adb, Vision, Engine, App)
+# C# .NET 10 (441 passed, 0 failed across Core, Adb, Vision, Engine, App)
 dotnet build dotnet\CocAutoplay.sln -c Release
 dotnet test dotnet\CocAutoplay.sln --no-build -c Release
 

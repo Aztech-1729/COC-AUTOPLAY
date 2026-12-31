@@ -9,6 +9,7 @@ public enum AppPage
     Farms,
     History,
     Upgrades,
+    Rewards,
     Settings,
     AccountDetail
 }

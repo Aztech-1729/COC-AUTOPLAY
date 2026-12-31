@@ -209,6 +209,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
         LoadFarms();
         LoadHistory();
         InitializeLiveCenter(enableLivePolling);
+        if (enableLivePolling)
+            EnsureRewardsLoadedIfLive();
 
         RecordEvent("ready", "system", "Desktop ready (.NET 10, Avalonia 11).");
         if (Farms.Count > 0)
@@ -228,9 +230,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
             OnPropertyChanged(nameof(IsFarmsActive));
             OnPropertyChanged(nameof(IsHistoryActive));
             OnPropertyChanged(nameof(IsUpgradesActive));
+            OnPropertyChanged(nameof(IsRewardsActive));
             OnPropertyChanged(nameof(IsSettingsActive));
             OnPropertyChanged(nameof(IsAccountDetailActive));
             OnPropertyChanged(nameof(ActivePageTitle));
+            if (value == AppPage.Rewards)
+                EnsureRewardsLoadedIfLive();
             UpdateSidebarAccountSelection();
         }
     }
@@ -242,6 +247,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
         AppPage.Farms => "Farms & Diagnostics",
         AppPage.History => "History & Logs",
         AppPage.Upgrades => "Upgrades",
+        AppPage.Rewards => "Free Rewards",
         AppPage.Settings => "Settings",
         AppPage.AccountDetail => SelectedAccountTile?.AccountName ?? "Account",
         _ => "Overview"
@@ -252,6 +258,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
     public bool IsFarmsActive => ActivePage == AppPage.Farms;
     public bool IsHistoryActive => ActivePage == AppPage.History;
     public bool IsUpgradesActive => ActivePage == AppPage.Upgrades;
+    public bool IsRewardsActive => ActivePage == AppPage.Rewards;
     public bool IsSettingsActive => ActivePage == AppPage.Settings;
     public bool IsAccountDetailActive => ActivePage == AppPage.AccountDetail;
 
