@@ -78,6 +78,9 @@ _ports_lock = threading.Lock()
 NO_SERVER_ERRORS = (b"cannot connect to daemon", b"could not install *smartsocket*", b"cannot bind to")
 
 
+_PROTECTED_PACKAGE_ERR = re.compile(r"SecurityException:\s*Cannot disable a protected package[^\r\n]*")
+
+
 def switch_off_ad_apps(device: Device, packages: tuple[str, ...], emulator: str) -> None:
     """Switch off the emulator's own apps that put ads over the game (each
     emulator's store). Done on every connect: the emulator's updates and new
@@ -96,7 +99,11 @@ def switch_off_ad_apps(device: Device, packages: tuple[str, ...], emulator: str)
             out = device.shell("pm", "disable-user", "--user", "0", package)
         except DeviceError as exc:
             out = str(exc)
-        if "disabled" in out:
+        protected = _PROTECTED_PACKAGE_ERR.search(out)
+        if protected:
+            log.info("Couldn't switch off %s's %s: %s", emulator, package, protected.group(0).strip(),
+                     extra={"file_only": True})
+        elif "disabled" in out:
             log.info("Switched off %s's %s, which puts ads over the game", emulator, package)
         else:
             log.info("Couldn't switch off %s's %s: %s", emulator, package, out.strip() or "no answer",
