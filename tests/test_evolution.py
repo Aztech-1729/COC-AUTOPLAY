@@ -347,3 +347,24 @@ def test_enabled_simulated_attack_uses_assignment_and_records_deployments(make_g
     categories = {row["category"] for row in rows(path, "SELECT category FROM decision_timeline")}
     assert {"tactics", "deployment", "result"} <= categories
     assert not learner.learner_path(cfg).exists()
+
+
+@pytest.mark.parametrize("objective", ["farming", "balanced"])
+def test_star_bonus_with_scout_loot_scores_without_end_loot(objective):
+    from farmbot.config import Config
+    from farmbot.tasks import attack
+
+    cfg = Config()
+    cfg.attack.objective = objective
+    target = attack.Loot(600000, 600000, 5000)
+    for stars_only in (True, False):
+        required = attack._requires_loot(cfg, target, stars_only)
+        assert required is not stars_only
+        quality, score = learner.evolution_outcome(
+            objective=objective, status="stable", stars=2, damage=89,
+            taken=None, loot_required=required,
+        )
+        if stars_only:
+            assert quality == "complete" and 0 < score < 1
+        else:
+            assert (quality, score) == ("missing_loot", None)

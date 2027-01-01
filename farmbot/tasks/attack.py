@@ -3469,6 +3469,11 @@ def _result_visible(game: Game) -> bool:
     return True
 
 
+def _requires_loot(cfg: Config, target: Loot | None, for_stars: bool) -> bool:
+    """Star runs clear target and room in finish_battle and never sample loot."""
+    return not for_stars and target is not None and loot_value(target, cfg.search) > 0
+
+
 def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
                   room: dict[str, int] | None = None, for_stars: bool = False,
                   league: bool = False) -> float | None:
@@ -4294,7 +4299,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         game._evolution_episode = None
         game._evolution_completion = None
         game._evolution_result_quality = "missing_result"
-        game._evolution_loot_required = bool(target and loot_value(target, cfg.search) > 0)
+        game._evolution_loot_required = _requires_loot(cfg, target, for_stars)
     game.combat_v2 = cfg.attack.objective != "farming"
     game.battlefield = None
     game.warden_id = None
