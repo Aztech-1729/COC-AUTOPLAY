@@ -482,21 +482,18 @@ public sealed class CoreTests : IDisposable
 
         // Instant abort wakeup during long poll delay.
         using var watcher = new FrameWatcher(package: CoreConstants.DefaultGamePackage);
-        var signalTask = Task.Run(async () =>
-        {
-            await Task.Delay(60);
-            watcher.TrySignalInterrupt(new InterruptEvent(FrameWatcher.InterruptForeground, "chrome took focus", "com.android.chrome"));
-        });
-
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        var aborted = await FrameWatcher.ClosedLoopVerifyAsync(
+        // The synchronous frame read enters the poll delay before the call returns.
+        var pending = FrameWatcher.ClosedLoopVerifyAsync(
             before,
             _ => Task.FromResult<byte[]?>(before),
             timeout: TimeSpan.FromSeconds(5),
             interval: TimeSpan.FromSeconds(4),
             watcher: watcher);
+        Assert.False(pending.IsCompleted);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        watcher.TrySignalInterrupt(new InterruptEvent(FrameWatcher.InterruptForeground, "chrome took focus", "com.android.chrome"));
+        var aborted = await pending;
         sw.Stop();
-        await signalTask;
 
         Assert.False(aborted.Verified);
         Assert.Equal(FrameWatcher.InterruptForeground, aborted.InterruptKind);

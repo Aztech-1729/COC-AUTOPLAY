@@ -70,7 +70,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
     private string _historySourceCaption = "No history.db found";
     private string _historyEmptyHint = "Start a farm session in Python or drop history.db in the workspace root to inspect live battles.";
     private string _historyEventsEmptyHint = "No event rows matching the current filter.";
-    private string _farmsSourcePill = "Demo fallback";
+    private string _farmsSourcePill = "No profiles configured";
     private string _dbConnectionLine = "history.db: standby";
     private string _lootSourceCaption = "Live summary from history.db";
     private string _visionModelStatusLine = "Checking local assets...";
