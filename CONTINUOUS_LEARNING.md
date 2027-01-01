@@ -1,4 +1,4 @@
-﻿# Continuous learning on Windows
+# Continuous learning on Windows
 
 Run Start-Learning.cmd from this source checkout with Python, the repo dependencies, .NET 10 and Orca Flow installed. It builds the console, starts a monitor, and enables evolution and local aggregate sharing only for workers started from this console. It does not initiate battles. Close the monitor terminal to stop it. Run one monitor per checkout. To keep accounts isolated remove COC_EVOLUTION_SHARE from the launcher. Bot automation can result in account bans.
 
@@ -19,3 +19,8 @@ Each farm stores evolution.sqlite3 beside its configured battle history. Valid r
 ## Offline verification
 
 Run python -m pytest -o addopts= -q tests/test_learning_loop.py tests/test_evolution.py and dotnet test dotnet/CocAutoplay.sln -m:1. Passing software checks does not establish better live results. Compare matched outcomes across comparable armies, goals, hero availability and base strength, including unread results and failures.
+
+
+## Offline V5.2 evaluation
+
+Run python -m scripts.vision_cycle --help for the separate V5.2 tool. It deduplicates captures and checks verified labels, split isolation and held-out detector metrics. Use only a trusted local trainer. Candidate generations and rollbacks are kept in an isolated store. The live watcher uses the existing training pipeline. It does not silently substitute this model family.
