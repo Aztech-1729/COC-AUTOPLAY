@@ -10,6 +10,7 @@ public enum AppPage
     History,
     Upgrades,
     Rewards,
+    Intelligence,
     Settings,
     AccountDetail
 }

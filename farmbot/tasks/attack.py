@@ -5,6 +5,7 @@ from __future__ import annotations
 import itertools
 import logging
 import math
+import sqlite3
 import time
 import weakref
 from dataclasses import dataclass, field, replace
@@ -695,6 +696,7 @@ def cast_quakes(game: Game, card: Card, spots: Iterator[Point], count: int | Non
         game.tap(*card.center)
         _wait(game, cfg, 0.1, SETTLE)
         game.tap_many([spot] * taps, jitter=3, pause=max(SPELL_GAP, QUAKE_GAP) if _rhythm(cfg) else QUAKE_GAP)
+        _evolution_drop(game, card, [spot], "quake_group", taps=taps)
         _wait(game, cfg, 0.3, SETTLE)
         if left is None:
             log.info("Earthquakes: %d on %s", taps, spot)
@@ -749,6 +751,7 @@ def _top_up_quakes(game: Game, card: Card, spot: Point, left: int, taps: int, cf
         game.tap(*card.center)
         _wait(game, cfg, 0.15, SETTLE)
         game.tap_many([spot] * missing, jitter=3, pause=QUAKE_GAP * 2)
+        _evolution_drop(game, card, [spot], "quake_retry", taps=missing)
         _wait(game, cfg, 0.3, SETTLE)
     log.warning("Earthquakes: %d of %d still didn't go down on %s", missing, taps, spot)
     return missing
@@ -916,6 +919,7 @@ def set_warden_mode(game: Game, cfg: Config, cards: list[Card], singles: list[Ca
         _wait(game, cfg, 0.4, SETTLE)
         return
     game.tap(*at)
+    _evolution_event(game, "tactics", "warden_mode", mode=want)
     _wait(game, cfg, 0.4, SETTLE)
     log.info("Grand Warden: set to %s, %s", "fly" if want == "air" else "walk",
              f"as the {want} army" if how == "auto" else "as the settings say",
@@ -1027,6 +1031,7 @@ def open_funnel(game: Game, cfg: Config, ends: tuple[Point, Point], troops: list
             n_end = min(n_end, max(1, avail // 3))
         log.info("Funnel: %d %s at each end of the way in, %s and %s",
                  n_end, roles.label(card, found or {}), ends[0], ends[1])
+        _evolution_event(game, "tactics", "funnel", per_end=n_end)
         used = deploy_taps(game, card, iter([ends[0]] * n_end + [ends[1]] * n_end), 2 * n_end, cfg)
         if used == 0:
             return []  # Both flanks refused. Keep the full stack for the push.
@@ -1153,6 +1158,7 @@ def cast_together(game: Game, card: Card, spot: Point, count: int | None, cfg: C
         pause = 0.0
         game.note("battle_rhythm", SPELL_GAP * (taps - 1) + human.pauses_extra(taps, SPELL_GAP))
     game.tap_many([spot] * taps, jitter=4, pause=pause)
+    _evolution_drop(game, card, [spot], "burst", taps=taps)
     _wait(game, cfg, 0.3, SETTLE)
     if not armybar.is_spent(game.refresh(), card, cfg.bar):
         deploy_card(game, card, itertools.repeat(spot), cfg)
@@ -1220,6 +1226,7 @@ def cast_round_rim(game: Game, card: Card, edges: dict[str, list[Point]], center
     _wait(game, cfg, 0.1, SETTLE)
     for i in range(0, len(spots), RIM_FINGERS):
         game.tap_many(spots[i:i + RIM_FINGERS], jitter=4, pause=RIM_GAP)
+        _evolution_drop(game, card, spots[i:i + RIM_FINGERS], "rim_cast")
         if i + RIM_FINGERS < len(spots):
             game.wait(game.rng.uniform(*RIM_PACE), exact=True)
     _wait(game, cfg, 0.3, SETTLE)
@@ -1264,6 +1271,7 @@ def cast_one(game: Game, card: Card, spot: Point, cfg: Config) -> None:
     game.tap(*card.center)
     _wait(game, cfg, 0.1, SETTLE)
     game.tap(*spot, jitter=4)
+    _evolution_drop(game, card, [spot], "single_cast")
     _wait(game, cfg, 0.2, SETTLE)
 
 
@@ -1415,6 +1423,8 @@ def _record_cast(game: Game, role: str, spot: Point) -> None:
         hist = {}
         game.cast_history = hist
     hist.setdefault(role, []).append(spot)
+    if getattr(game, "_evolution_episode", None) is not None:
+        _evolution_event(game, "spell", "target_selected", role=role, point=list(map(int, spot)))
 
 
 def _troop_search_mask(
@@ -1894,6 +1904,7 @@ def _cast_live(game, cfg, spells):
         message = f"{','.join(s.live_key for s in ready)} held ({reason})"
         if now - battle.message_at >= 5:
             _sample_training_frame(game, cfg, "held_spell")
+            _evolution_event(game, "spell", "held", reason=reason)
             log.info("%s, %d groups, frame %.0f ms", message, len(battle.packs), age * 1000)
             battle.message_at = now
     if battle.debug and (target or now - battle.debug_at >= .4):
@@ -1991,6 +2002,7 @@ def _cast_live(game, cfg, spells):
         if in_corner(point, width, game.screen.shape[0]):
             return
         game.tap(*point, jitter=1)
+        _evolution_drop(game, card, [point], "live_cast", role=key)
         cast_at = game.clock()
         battle.pending_until = cast_at + .35
         game.wait(.25, exact=True)
@@ -2013,11 +2025,13 @@ def _cast_live(game, cfg, spells):
                     and armybar.is_selected(game.screen, card) and _matches_live_spell(game, card, spell)
                     and _active_field(game)):
                 spell.due = game.clock() + 1.5
+                _evolution_event(game, "spell", "refused", role=key)
                 log.info("%s count still x%d after two reads, rechecking the target later", key, before)
                 return
         battle.reserve(key, point, radius, cast_at)
         spell.due = cast_at + battle.gap(key)
         if spent or (before and after == before - 1):
+            _evolution_event(game, "spell", "confirmed", role=key)
             log.info("%s confirmed at %s (%s)", key.capitalize(), point, reason)
             if spent or after == 0:
                 # The final charge exhausted this slot. Its lingering white
@@ -2027,6 +2041,7 @@ def _cast_live(game, cfg, spells):
             else:
                 spell.count = after
         else:
+            _evolution_event(game, "spell", "unconfirmed", role=key)
             log.info("%s tap at %s unconfirmed, holding retries", key.capitalize(), point)
     finally:
         # Result detection clears bar_top and must win over temporary raw-card coordinates.
@@ -2355,6 +2370,7 @@ def revive(game: Game, cfg: Config, spell: LaterSpell) -> None:
     log.info("Revive Spell: the %s has fallen; bringing them back by their card", HERO_TITLES[fallen],
              extra=diag.links(("Revive Spells bring back", "attack.revive_heroes")))
     game.tap(*hero.center)
+    _evolution_drop(game, card, [hero.center], "revive", hero=fallen)
     _wait(game, cfg, REVIVE_SETTLE, SETTLE)
     after = game.refresh()
     if armybar.hero_down(after, hero, cfg.bar):
@@ -2414,6 +2430,7 @@ def cast_zaps(game: Game, card: Card, targets: list[Point], count: int | None, c
         for _ in range(n):
             game.tap(*target, jitter=4)
             _wait(game, cfg, 0.08, SETTLE)
+        _evolution_drop(game, card, [target], "lightning_group", taps=n)
         left -= n
     _wait(game, cfg, 0.3, SETTLE)
 
@@ -2600,6 +2617,7 @@ def deploy_card(game: Game, card: Card, points: Iterator[Point], cfg: Config,
             side, batch = None, [next(points) for _ in range(taps)]
         stamp = getattr(game, "frame_at", 0.)
         game.tap_many(batch, jitter=3, pause=_burst(game, cfg, taps, acfg.tap_delay))
+        _evolution_drop(game, card, batch, "batch", side=side)
         _wait(game, cfg, 0.3, SETTLE)
         after = game.refresh()
         if took_reward(game, cfg):
@@ -2731,6 +2749,7 @@ def hold_out(game: Game, card: Card, points: DeployPoints, cfg: Config, left: in
                 game.hold_misses = HOLD_MISSES  # this device can't hold
                 return left
         took = time.monotonic() - began
+        _evolution_drop(game, card, path, "hold", side=side, duration_ms=ms)
         _wait(game, cfg, 0.3, SETTLE)
         after = game.refresh()
         v2 = getattr(game, "combat_v2", False)
@@ -2795,7 +2814,9 @@ def place_single(game: Game, card: Card, points: Iterator[Point], cfg: Config,
         source = fallback if fallback is not None and attempt >= SINGLE_TRIES // 2 else points
         if not _select_deployment(game, card, cfg):
             continue
-        game.tap(*next(source), jitter=3)
+        point = next(source)
+        game.tap(*point, jitter=3)
+        _evolution_drop(game, card, [point], "place_single")
         _wait(game, cfg, 0.6, SETTLE)
         after = game.refresh()
         if took_reward(game, cfg):
@@ -2938,6 +2959,7 @@ def recall_walk_hero(
     game.tap(*recall_card.center)
     _wait(game, cfg, 0.1, SETTLE)
     game.tap(*walk_pt, jitter=3)
+    _evolution_drop(game, recall_card, [walk_pt], "recall")
     _wait(game, cfg, 0.7, SETTLE)
 
     recalled_card: Card | None = None
@@ -3024,6 +3046,7 @@ def place_singles(game: Game, cards: list[Card], points: Iterator[Point], cfg: C
             # League bonus farming: every hero in one go, card then spot, card then spot.
             taps = [p for card in waiting for p in (card.center, spot(card, late))]
             game.tap_many(taps, jitter=3, pause=QUICK_HERO_GAP)
+            _evolution_drop(game, waiting[0], taps[1::2], "place_group")
             now = game.clock()
             for card in waiting:
                 if tapped is not None:
@@ -3031,7 +3054,9 @@ def place_singles(game: Game, cards: list[Card], points: Iterator[Point], cfg: C
         for card in ([] if quick else waiting):
             if not _select_deployment(game, card, cfg, .08):
                 continue
-            game.tap(*spot(card, late), jitter=3)
+            point = spot(card, late)
+            game.tap(*point, jitter=3)
+            _evolution_drop(game, card, [point], "place_single")
             if tapped is not None:
                 tapped[id(card)] = game.clock()
             _beat(game, cfg, HERO_GAP, plain=0.08)
@@ -3124,6 +3149,7 @@ def _verified_drop(game, card, batch, spent):
     if (card.kind != "troop" or not batch or not spent or spent != len(batch)
             or not hasattr(game, "verified_drops")):
         return
+    _evolution_drop(game, card, batch, "confirmed")
     game.verified_drops = list(dict.fromkeys([*game.verified_drops, *batch]))[-48:]
     battle = getattr(game, "live_battle", None)
     if battle:
@@ -3175,6 +3201,7 @@ def deploy_taps(game: Game, card: Card, points: Iterator[Point], taps: int, cfg:
     batch = points.round(taps) if isinstance(points, DeployPoints) else [next(points) for _ in range(taps)]
     stamp = getattr(game, "frame_at", 0.)
     game.tap_many(batch, jitter=3, pause=_burst(game, cfg, taps, cfg.attack.tap_delay))
+    _evolution_drop(game, card, batch, "wave")
     if not verify:
         _remember_entry(game, card, batch)
         return None
@@ -3281,6 +3308,60 @@ def _sample_training_frame(game, cfg, reason):
         samples[reason] = screen.copy()
 
 
+def _evolution_event(game: Game, category: str, action: str, **details) -> None:
+    episode = getattr(game, "_evolution_episode", None)
+    if episode is not None:
+        episode.event(category, action, **details)
+
+
+def _evolution_drop(game: Game, card: Card, points: list[Point], action: str, **details) -> None:
+    if getattr(game, "_evolution_episode", None) is not None:
+        _evolution_event(game, "spell" if card.kind == "spell" else "deployment", action,
+                         kind=card.kind, points=[[int(x), int(y)] for x, y in points], **details)
+
+
+def _checkpoint_evolution(game: Game) -> None:
+    episode = getattr(game, "_evolution_episode", None)
+    if episode is not None:
+        try:
+            episode.checkpoint()
+        except (sqlite3.Error, OSError, ValueError, TypeError) as exc:
+            log.warning("Evolution timeline checkpoint could not be persisted: %s", exc)
+
+
+def _persist_evolution(game: Game, cfg: Config, taken: float | None, status: str) -> None:
+    episode = getattr(game, "_evolution_episode", None)
+    if episode is None or episode.closed:
+        return
+    fought = getattr(game, "last_result", None)
+    stars, damage = getattr(fought, "stars", None), getattr(fought, "damage", None)
+    quality, reward = learner.evolution_outcome(
+        objective=cfg.attack.objective, status=status, stars=stars, damage=damage,
+        taken=taken, loot_required=game._evolution_loot_required,
+    )
+    failures = learner.diagnose_battle(game, taken=taken, stars=stars, damage=damage)
+    if any(action == "end_requested" and details.get("timeout") for _, _, action, details in episode.events):
+        failures.append("battle_timeout")
+    if any(category == "spell" and action == "refused" for _, category, action, _ in episode.events):
+        failures.append("spell_cast_refused")
+    if quality != "complete":
+        failures.append(quality)
+    game._evolution_completion = dict(
+        quality=quality, stars=stars, damage=damage, taken=taken, reward=reward, failures=failures,
+    )
+    _flush_evolution(game)
+
+
+def _flush_evolution(game: Game) -> None:
+    episode = getattr(game, "_evolution_episode", None)
+    if episode is not None and not episode.closed:
+        outcome = getattr(game, "_evolution_completion", None)
+        try:
+            episode.finish(**(outcome or {"quality": "interrupted", "failures": ["interrupted"]}))
+        except (sqlite3.Error, OSError, ValueError, TypeError) as exc:
+            log.warning("Evolution result could not be persisted: %s", exc)
+
+
 def _finalize_battle_learning(game: Game, cfg: Config, taken: float | None) -> None:
     """Record battle outcome into contextual UCB1 bandit and capture hard-example scans on anomalies."""
     try:
@@ -3290,7 +3371,7 @@ def _finalize_battle_learning(game: Game, cfg: Config, taken: float | None) -> N
         failures = learner.diagnose_battle(game, taken=taken, stars=stars, damage=damage)
         arch = getattr(game, "learner_arch", None)
         arm = getattr(game, "learner_choice", None)
-        if arch and arm:
+        if arch and arm and not getattr(game, "_evolution_enabled", False):
             bl = learner.BattleLearner(learner.learner_path(cfg))
             reward = bl.record_outcome(
                 arch,
@@ -3313,7 +3394,8 @@ def _finalize_battle_learning(game: Game, cfg: Config, taken: float | None) -> N
             return
         from farmbot import autotrain
         owner = learner.capture_owner(cfg)
-        battle_id = uuid4().hex
+        episode = getattr(game, "_evolution_episode", None)
+        battle_id = episode.battle_id if episode is not None else uuid4().hex
         folder = learner.HARD_EXAMPLES_DIR / owner
         capture_tags = [
             tag for tag in failures
@@ -3527,6 +3609,11 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
                 enough=enough, stalled=stalled, damage=damage, stars=stars, share=share, no_loot=no_loot,
                 league_damage=league and font is not None, elapsed=now - started)
             log.info("Ending battle: %s", why, extra=diag.links(*links))
+            _evolution_event(
+                game, "tactics", "end_requested", timeout=now - started >= acfg.battle_timeout,
+                damage_goal=at_end_damage >= LEAGUE_READS or bonus, stars_goal=at_stars >= LEAGUE_READS,
+                loot_stalled=stalled, loot_goal=enough, storage_full=full,
+            )
             if stalled:
                 game.note("end_spread", human.end_wait_extra(acfg.no_loot_seconds), no_loot - acfg.no_loot_seconds)
             if not can_return:
@@ -3534,6 +3621,7 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
                 # the way out: the attack ends with what it has already won,
                 # and the next round starts the game again at home.
                 log.info("Closing the game to leave the battle (add the Return Home and Okay pictures to skip this)")
+                _persist_evolution(game, cfg, None, "missing_result")
                 game.device.stop_app(cfg.device.package)
                 game.wait(3)
                 return
@@ -3564,6 +3652,7 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
             else:
                 _wait(game, cfg, sleep_for, note=False)
     game.unspent_spells_end = sum((getattr(s, "count", None) or 1) for s in (getattr(game, "later_spells", None) or ()))
+    _checkpoint_evolution(game)
     game.later_spells = []  # (the battle is over: any not cast yet stay in the bar)
     game.recharging = []  # (and no ability comes back)
     if for_stars and game.star_plan:
@@ -3579,9 +3668,11 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
         # (the game went home by itself, the result screen never shown: a reconnect reloads it in the village)
         log.warning("Back in the village without a result screen (the game reloaded, a reconnect?); "
                      "the battle counts as over")
+        _persist_evolution(game, cfg, taken, "missing_result")
         _finalize_battle_learning(game, cfg, taken)
         return taken
     if not found:
+        _persist_evolution(game, cfg, taken, "missing_result")
         _keep_result_screen(game)
         _keep_result_wait(game)
         raise ResultNotFound(f"result screen not detected: return-home button never appeared {RESULT_TIMEOUT}s "
@@ -3592,6 +3683,7 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
     game.wait(0.5, exact=True)
     game.refresh()
     read_result(game)
+    _persist_evolution(game, cfg, taken, getattr(game, "_evolution_result_quality", "missing_result"))
     look_at_result(game)
     if not return_home(game):
         # Tapped, and still showing: the next round's popup check tries again.
@@ -3740,6 +3832,7 @@ def _steady_result(game: Game, font, shift: result.Shift, fresh: bool) -> result
     """A reading of the stars and damage (``shift`` off their usual spots)
     once two in a row agree; the last one if they never do."""
     last = object()
+    evolution = getattr(game, "_evolution_episode", None) is not None
     for attempt in range(RESULT_READS):
         if attempt or not fresh:
             if attempt:
@@ -3748,6 +3841,13 @@ def _steady_result(game: Game, font, shift: result.Shift, fresh: bool) -> result
                 game.wait(0.6 if attempt == 1 else 0.3, exact=True)
             game.refresh()
         now = result.read(game.screen, font, shift)
+        if evolution:
+            if now is None:
+                game._evolution_result_quality = "missing_result"
+            elif now == last and (now.damage is not None or now.stars == 3):
+                game._evolution_result_quality = "stable"
+            else:
+                game._evolution_result_quality = "partial_result" if now.damage is None else "unstable_result"
         if now == last and (now is None or now.damage is not None):
             return now
         last = now
@@ -3768,11 +3868,14 @@ def read_result(game: Game) -> result.Result | None:
     if found is None or (font is not None and found.damage is None):
         shift = result.anchor(game.screen)
         if result.moved(shift):
+            quality = getattr(game, "_evolution_result_quality", "missing_result")
             again = _steady_result(game, font, shift, fresh=False)
             if again is not None and (found is None or again.damage is not None):
                 log.info("Result read %d px across, %d px down from its usual place (by its \"Total damage\" label)",
                          *shift)
                 found = again
+            elif getattr(game, "_evolution_episode", None) is not None:
+                game._evolution_result_quality = quality
     if found is not None and found.stars == 3 and found.damage is None:
         found = result.Result(stars=3, damage=100)
     game.last_result = found
@@ -4144,6 +4247,11 @@ def _with_stream_cleanup(fn):
         try:
             return fn(game, *args, **kwargs)
         finally:
+            _flush_evolution(game)
+            if getattr(game, "_evolution_enabled", False):
+                game._evolution_episode = None
+                game._evolution_enabled = False
+                game._evolution_completion = None
             game._scout_screen = None
             game._training_frames = None
             game.live_battle = None
@@ -4178,7 +4286,15 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     The bar goes troops, siege machines, heroes, spells. When it holds more
     than fits on the screen, it's deployed a screenful at a time, in that
     order, scrolling on until its end."""
+    location = cfg
     cfg, for_stars, push = combat.settings(cfg, for_stars, push)
+    evolve = learner.evolution_enabled()
+    if evolve:
+        game._evolution_enabled = True
+        game._evolution_episode = None
+        game._evolution_completion = None
+        game._evolution_result_quality = "missing_result"
+        game._evolution_loot_required = bool(target and loot_value(target, cfg.search) > 0)
     game.combat_v2 = cfg.attack.objective != "farming"
     game.battlefield = None
     game.warden_id = None
@@ -4306,6 +4422,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         # Infer enemy base Town Hall tier from scanned defenses (not our own village TH).
         town_hall=getattr(tact_scan, "townhall_level", None),
     )
+    archetype = game.learner_arch
     army_names = set()
     visible = []
     if game.combat_v2:
@@ -4317,7 +4434,34 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         matchup = combat.matchup(army_names, getattr(village, "town_hall", None),
                                  getattr(tact_scan, "townhall_level", None))
         game.learner_arch = f"{acfg.objective}|{game.learner_arch}|{matchup}"
-    arm_name, arm_params = learner.BattleLearner(learner.learner_path(cfg)).select_arm(game.learner_arch)
+    arm_name, arm_params = learner.BattleLearner(learner.learner_path(location if evolve else cfg)).select_arm(
+        game.learner_arch,
+    )
+    if evolve:
+        if known and not game.combat_v2:
+            cards = _bar_cards(game, cfg)
+            army_names = set(roles.identify(game.screen, [c for c in cards if c.kind == "troop"], known).values())
+        tunable = set()
+        if tact_scan and tact_scan.detections and not league:
+            if game.combat_v2 or pushed or acfg.placement in ("tactical", "loot", "layout"):
+                tunable.update(("th_weight_mult", "sweeper_mult"))
+            if game.live_battle:
+                tunable.update(("rage_lead", "rage_gap_mult", "freeze_bias"))
+            if game.combat_v2 and acfg.tactical_funnel:
+                tunable.add("funnel_extra")
+        match = (
+            combat.matchup(army_names, getattr(village, "town_hall", None),
+                           getattr(tact_scan, "townhall_level", None)),
+            for_stars, war_map, pushed, league, game._evolution_loot_required,
+            loot_value(target, cfg.search) // 250_000 if game._evolution_loot_required else None,
+            tuple(sorted(room or {})), getattr(tact_scan, "model_name", ""),
+        )
+        game._evolution_episode = episode = learner.begin_evolution(
+            cfg, location=location, archetype=archetype, match=match, seed_arm=arm_name,
+            seed_params=arm_params, tunable=tunable,
+        )
+        if episode is not None:
+            arm_name, arm_params = episode.seed_arm, episode.params
     game.learner_choice = arm_name
     game.learner_params = arm_params
     if game.live_battle:
@@ -4434,6 +4578,9 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     if walking:
         log.info("%s walk from the %s side; the army follows her in", hero_walk.NAMES[acfg.hero_walk], sides[0])
     game.tactical_sides = list(sides)
+    _evolution_event(game, "tactics", "entry", sides=list(sides), routed=route is not None,
+                     walk=bool(walking), quakes=bool(quakes_first), lure=read.lure is not None)
+    _checkpoint_evolution(game)
     heroes_lead = quakes_first and acfg.push_lead == "heroes"
     tactical_funnel = bool(
         getattr(acfg, "tactical_funnel", True)
@@ -5584,6 +5731,7 @@ def _recover_bar(game: Game, cfg: Config, *, claimed: Card | None = None) -> boo
                 game.tap(*batch[0], jitter=1)
             else:
                 game.tap_many(batch, jitter=1 if route else 3, pause=_burst(game, cfg, taps, cfg.attack.tap_delay))
+            _evolution_drop(game, card, batch, "recovery")
             game.wait(.2, exact=True)
             game.refresh()
             if game.frame_at <= stamp or not _active_field(game):
@@ -5852,6 +6000,7 @@ def ability_again(game: Game, cfg: Config) -> None:
             if again.art is not None and not armybar.card_is(screen, again.card, again.art):
                 continue
             game.tap(*again.card.center)
+            _evolution_event(game, "tactics", "hero_ability", trigger="recharged")
             again.uses += 1
             again.tapped_at = now
             log.info("Ability at x=%d again: ready again (use %d of %d at most)",
@@ -5898,6 +6047,7 @@ def fire_abilities_on_time(game: Game, cards: list[Card], cfg: Config, since: fl
             if game.clock() >= deadline:
                 break
         game.tap(*card.center)
+        _evolution_event(game, "tactics", "hero_ability", trigger="scheduled")
         watch_ability(game, card)
         game.wait(0.2)
     return False
@@ -6014,6 +6164,8 @@ def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: 
                         game.bar_shift = saved_shift
                 else:
                     game.tap(*tap_card.center)
+                _evolution_event(game, "tactics", "hero_ability",
+                                 trigger="pressure" if shield else "reactive")
                 watch_ability(game, tap_card, arts.get(id(card)))
                 game.wait(0.15)
                 waiting.remove(card)

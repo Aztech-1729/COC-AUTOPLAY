@@ -340,7 +340,7 @@ public sealed class WorkspaceDataService : IDisposable, IAsyncDisposable
             }
         }
 
-        return new FarmLoadResult(CreateDemoCards(), "Demo fallback");
+        return new FarmLoadResult(Array.Empty<FarmCardViewModel>(), "No profiles configured");
     }
 
     /// <summary>
@@ -893,38 +893,6 @@ public sealed class WorkspaceDataService : IDisposable, IAsyncDisposable
             IsEnabled = true
         };
     }
-
-    private static List<FarmCardViewModel> CreateDemoCards() =>
-    [
-        new FarmCardViewModel
-        {
-            Name = "Demo Village A",
-            SourceBadge = "demo fallback",
-            EmulatorLabel = "LDPlayer (idx 0) • preview",
-            HeroOnly = true,
-            MinDark = 10_000,
-            MinElixir = 0,
-            MinGold = 0,
-            ActiveStrategy = "Heroes only • reserve search gold",
-            StatusText = "READY",
-            PauseWhenIdle = true,
-            IsEnabled = true
-        },
-        new FarmCardViewModel
-        {
-            Name = "Demo Village B",
-            SourceBadge = "demo fallback",
-            EmulatorLabel = "LDPlayer (idx 1) • preview",
-            HeroOnly = false,
-            MinDark = 6_000,
-            MinElixir = 450_000,
-            MinGold = 450_000,
-            ActiveStrategy = "Order: hero → lab → walls",
-            StatusText = "READY",
-            PauseWhenIdle = false,
-            IsEnabled = true
-        }
-    ];
 
     private static HistorySnapshot EmptySnapshot(
         string sourceLabel,

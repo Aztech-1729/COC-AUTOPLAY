@@ -98,3 +98,12 @@ gpu-check.json
 history.db*
 upgradable.json
 *.upgradable.json
+
+# Local evolution and review data
+evolution*.sqlite3*
+evolution_dashboard.json*
+star_learner.json*
+intelligence.json*
+review-state.json*
+review-state.lock
+evolution-training.json*

@@ -1,0 +1,548 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CocAutoplay.App.ViewModels"
+             x:Class="CocAutoplay.App.Views.IntelligenceView"
+             x:DataType="vm:MainWindowViewModel">
+  <StackPanel Spacing="12">
+
+    <!-- Header Row: Title + Farm Selector + Refresh -->
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <StackPanel Spacing="2">
+        <StackPanel Orientation="Horizontal" Spacing="9">
+          <TextBlock Classes="page-title" Text="Intelligence" />
+          <Border Classes="pill"
+                  Background="{Binding IntelSourceBadgeBg}"
+                  BorderBrush="{Binding IntelSourceBadgeBorder}"
+                  Padding="7,2">
+            <TextBlock Text="{Binding IntelSourceBadgeText}"
+                       FontSize="9.5"
+                       FontFamily="Cascadia Mono, Consolas, monospace"
+                       FontWeight="SemiBold"
+                       Foreground="{Binding IntelSourceBadgeFg}" />
+          </Border>
+        </StackPanel>
+        <TextBlock Classes="page-subtitle"
+                   Text="{Binding IntelSubtitleText}"
+                   TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <ComboBox Classes="glass-combo"
+                  Width="220"
+                  AutomationProperties.Name="Select farm for intelligence"
+                  ToolTip.Tip="Choose which farm's star_learner.json and intelligence.json to inspect"
+                  ItemsSource="{Binding IntelligenceFarms}"
+                  SelectedItem="{Binding SelectedIntelligenceFarm, Mode=TwoWay}" />
+        <Button Classes="cta-primary"
+                Content="Refresh"
+                AutomationProperties.Name="Refresh intelligence"
+                ToolTip.Tip="Reload star_learner.json and intelligence.json from disk"
+                Command="{Binding RefreshIntelligenceCommand}" />
+      </StackPanel>
+    </Grid>
+
+    <!-- Warning Banner (parse errors only) -->
+    <Border IsVisible="{Binding IntelHasWarning}"
+            Background="#2B1717"
+            BorderBrush="#633232"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="12,7">
+      <TextBlock Text="{Binding IntelWarningLine}"
+                 FontSize="11"
+                 FontFamily="Cascadia Mono, Consolas, monospace"
+                 Foreground="#F0A5A5"
+                 TextWrapping="Wrap" />
+    </Border>
+
+    <!-- Unified 4-Up Hairline KPI Strip -->
+    <Border Classes="glass-card" Padding="0">
+      <Grid ColumnDefinitions="*,*,*,*">
+        <Border Grid.Column="0" BorderBrush="#26231F" BorderThickness="0,0,1,0" Padding="15,10">
+          <StackPanel Spacing="2">
+            <TextBlock Classes="kpi-label" Text="EPISODES" />
+            <TextBlock Classes="kpi-value" Text="{Binding IntelTotalEpisodesText}" Foreground="#E0AC3A" />
+            <TextBlock Text="{Binding IntelEpisodesHintText}" FontSize="10.5" Foreground="#7D746A" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="1" BorderBrush="#26231F" BorderThickness="0,0,1,0" Padding="15,10">
+          <StackPanel Spacing="2">
+            <TextBlock Classes="kpi-label" Text="ARCHETYPES" />
+            <TextBlock Classes="kpi-value" Text="{Binding IntelArchetypesCountText}" />
+            <TextBlock Text="{Binding IntelBestOverallArmText}" FontSize="10.5" Foreground="#3FB968" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="2" BorderBrush="#26231F" BorderThickness="0,0,1,0" Padding="15,10">
+          <StackPanel Spacing="2">
+            <TextBlock Classes="kpi-label" Text="AVG REWARD" />
+            <TextBlock Classes="kpi-value" Text="{Binding IntelAvgRewardText}" Foreground="#3FB968" />
+            <TextBlock Text="{Binding IntelTripleRateHintText}" FontSize="10.5" Foreground="#7D746A" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="3" Padding="15,10">
+          <StackPanel Spacing="2">
+            <TextBlock Classes="kpi-label" Text="ANOMALIES" />
+            <TextBlock Classes="kpi-value" Text="{Binding IntelAnomaliesText}" Foreground="#DB5B5B" />
+            <TextBlock Text="{Binding IntelFailureSourceHint}" FontSize="10.5" Foreground="#7D746A" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </Border>
+      </Grid>
+    </Border>
+
+    <!-- Row 1: History Trend + Failure Reasons -->
+    <Grid ColumnDefinitions="1.45*,1*" ColumnSpacing="12">
+
+      <!-- History Trend Card -->
+      <Border Grid.Column="0" Classes="glass-card" Padding="15,12">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="1">
+              <TextBlock Classes="card-title" Text="History Trend" />
+              <TextBlock Text="{Binding IntelTrendCaption}" FontSize="11" Foreground="#7D746A" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <Border Width="7" Height="7" CornerRadius="1" Background="#3FB968" VerticalAlignment="Center" />
+                <TextBlock Text="3★" FontSize="10" Foreground="#7D746A" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <Border Width="7" Height="7" CornerRadius="1" Background="#D9A434" VerticalAlignment="Center" />
+                <TextBlock Text="1–2★" FontSize="10" Foreground="#7D746A" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <Border Width="7" Height="7" CornerRadius="1" Background="#DB5B5B" VerticalAlignment="Center" />
+                <TextBlock Text="0★" FontSize="10" Foreground="#7D746A" />
+              </StackPanel>
+            </StackPanel>
+          </Grid>
+
+          <Border Background="#110F0D" BorderBrush="#26231F" BorderThickness="1" CornerRadius="5" Padding="10,10,10,6" Height="88">
+            <Panel>
+              <TextBlock IsVisible="{Binding !IntelHasTrendBars}"
+                         Text="No episode trend data available yet"
+                         FontSize="11"
+                         Foreground="#5E564E"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center" />
+              <ItemsControl IsVisible="{Binding IntelHasTrendBars}" ItemsSource="{Binding IntelligenceTrendBars}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <UniformGrid Rows="1" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:HistoryTrendBarViewModel">
+                    <Grid VerticalAlignment="Bottom" Margin="2,0" ToolTip.Tip="{Binding TooltipText}">
+                      <Border Height="{Binding BarHeight}"
+                              Background="{Binding BarBrush}"
+                              CornerRadius="2,2,0,0"
+                              VerticalAlignment="Bottom" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </Panel>
+          </Border>
+
+          <Border Background="#110F0D" BorderBrush="#26231F" BorderThickness="1" CornerRadius="5" Padding="11,7">
+            <Grid ColumnDefinitions="Auto,*,Auto,*,Auto">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <TextBlock Text="AVG DMG" FontSize="9.5" FontWeight="SemiBold" Foreground="#7D746A" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding IntelTrendAvgDamageText}" FontSize="11.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#EDE8E0" VerticalAlignment="Center" />
+              </StackPanel>
+              <Rectangle Grid.Column="1" Width="1" Height="12" Fill="#2A2622" HorizontalAlignment="Center" />
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <TextBlock Text="3★ RATE" FontSize="9.5" FontWeight="SemiBold" Foreground="#7D746A" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding IntelTrendTripleRateText}" FontSize="11.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#3FB968" VerticalAlignment="Center" />
+              </StackPanel>
+              <Rectangle Grid.Column="3" Width="1" Height="12" Fill="#2A2622" HorizontalAlignment="Center" />
+              <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <TextBlock Text="WINDOW" FontSize="9.5" FontWeight="SemiBold" Foreground="#7D746A" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding IntelTrendSpanText}" FontSize="10.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#B5ABA0" VerticalAlignment="Center" />
+              </StackPanel>
+            </Grid>
+          </Border>
+        </StackPanel>
+      </Border>
+
+      <!-- Failure Reasons Card -->
+      <Border Grid.Column="1" Classes="glass-card" Padding="15,12">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="1">
+              <TextBlock Classes="card-title" Text="Failure Reasons" />
+              <TextBlock Text="{Binding IntelFailureSourceHint}" FontSize="11" Foreground="#7D746A" />
+            </StackPanel>
+            <TextBlock Grid.Column="1" Text="TAGS" Classes="kpi-label" VerticalAlignment="Center" />
+          </Grid>
+
+          <Border IsVisible="{Binding !IntelHasFailures}"
+                  Background="#110F0D"
+                  BorderBrush="#26231F"
+                  BorderThickness="1"
+                  CornerRadius="5"
+                  Padding="14,22">
+            <TextBlock Text="{Binding IntelFailuresEmptyHint}"
+                       FontSize="11"
+                       Foreground="#6E655B"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       HorizontalAlignment="Center" />
+          </Border>
+
+          <ScrollViewer IsVisible="{Binding IntelHasFailures}" MaxHeight="132" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding IntelligenceFailures}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:FailureReasonRowViewModel">
+                  <StackPanel Spacing="3" Margin="0,0,6,8">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0"
+                                 Text="{Binding TagDisplay}"
+                                 FontSize="11"
+                                 FontFamily="Cascadia Mono, Consolas, monospace"
+                                 Foreground="#EDE8E0"
+                                 TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Column="1"
+                                 Text="{Binding ShareDisplay}"
+                                 FontSize="10"
+                                 FontFamily="Cascadia Mono, Consolas, monospace"
+                                 Foreground="#7D746A" />
+                      <TextBlock Grid.Column="2"
+                                 Text="{Binding CountDisplay}"
+                                 FontSize="10.5"
+                                 FontWeight="SemiBold"
+                                 FontFamily="Cascadia Mono, Consolas, monospace"
+                                 Foreground="#DB5B5B" />
+                    </Grid>
+                    <ProgressBar Minimum="0"
+                                 Maximum="1"
+                                 Value="{Binding BarFraction}"
+                                 Height="4"
+                                 CornerRadius="2"
+                                 Background="#1D1A16"
+                                 Foreground="#DB5B5B" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Row 2: Strategy Metrics + Evolution / Model / Agent Status -->
+    <Grid ColumnDefinitions="1.35*,1*" ColumnSpacing="12">
+
+      <!-- Strategy Metrics (Archetypes & Bandit Arms) -->
+      <Border Grid.Column="0" Classes="glass-card" Padding="15,12">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="1">
+              <TextBlock Classes="card-title" Text="Strategy Metrics" />
+              <TextBlock Text="Rewards by base type and strategy version." FontSize="11" Foreground="#7D746A" />
+            </StackPanel>
+            <Border Grid.Column="1" Classes="pill" Background="#1D1A16" BorderBrush="#332E29">
+              <TextBlock Text="{Binding IntelLearnerVersionText}"
+                         FontSize="9.5"
+                         FontFamily="Cascadia Mono, Consolas, monospace"
+                         Foreground="#B5ABA0" />
+            </Border>
+          </Grid>
+
+          <Border IsVisible="{Binding !IntelHasArchetypes}"
+                  Background="#110F0D"
+                  BorderBrush="#26231F"
+                  BorderThickness="1"
+                  CornerRadius="5"
+                  Padding="16,24">
+            <TextBlock Text="{Binding IntelStrategiesEmptyHint}"
+                       FontSize="11.5"
+                       Foreground="#6E655B"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       HorizontalAlignment="Center" />
+          </Border>
+
+          <ScrollViewer IsVisible="{Binding IntelHasArchetypes}" MaxHeight="340" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding IntelligenceArchetypes}" Margin="0,0,4,0">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:StrategyArchetypeCardViewModel">
+                  <Border Classes="glass-tile" Margin="0,0,0,8" Padding="11,9">
+                    <StackPanel Spacing="6">
+                      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding DisplayTitle}"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="#EDE8E0"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip.Tip="{Binding RawArchetype}" />
+                        <Border Grid.Column="1" Classes="pill" Background="#122117" BorderBrush="#275336" Padding="5,1">
+                          <TextBlock Text="{Binding BestArmDisplay}"
+                                     FontSize="9"
+                                     FontFamily="Cascadia Mono, Consolas, monospace"
+                                     FontWeight="SemiBold"
+                                     Foreground="#3FB968" />
+                        </Border>
+                        <TextBlock Grid.Column="2"
+                                   Text="{Binding EpisodesBadge}"
+                                   FontSize="10"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   Foreground="#8C8277"
+                                   VerticalAlignment="Center" />
+                      </Grid>
+
+                      <ItemsControl ItemsSource="{Binding Arms}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:StrategyArmRowViewModel">
+                            <Grid ColumnDefinitions="130,38,54,54,54,*" ColumnSpacing="6" Margin="0,2">
+                              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                <Border Classes="pill" Padding="4,0" Background="{Binding BadgeBg}" BorderBrush="{Binding BadgeBorder}">
+                                  <TextBlock Text="{Binding BadgeText}" FontSize="8" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="{Binding BadgeFg}" />
+                                </Border>
+                                <TextBlock Text="{Binding ArmDisplay}" FontSize="10.5" Foreground="#D4C9BC" TextTrimming="CharacterEllipsis" />
+                              </StackPanel>
+                              <TextBlock Grid.Column="1" Text="{Binding EpisodesDisplay}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#8C8277" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                              <TextBlock Grid.Column="2" Text="{Binding MeanRewardDisplay}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" FontWeight="SemiBold" Foreground="#E0AC3A" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                              <TextBlock Grid.Column="3" Text="{Binding LastRewardDisplay}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#B5ABA0" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                              <TextBlock Grid.Column="4" Text="{Binding AvgStarsDisplay}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#3FB968" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                              <TextBlock Grid.Column="5" Text="{Binding TopFailureSummary}" FontSize="9.5" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#8C8277" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            </Grid>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
+      </Border>
+
+      <!-- Evolution, Model & Agent Status Card (from intelligence.json) -->
+      <Border Grid.Column="1" Classes="glass-card" Padding="15,12">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="1">
+              <TextBlock Classes="card-title" Text="Evolution &amp; Model Status" />
+              <TextBlock Text="Verified outcomes, strategy changes and review status." FontSize="11" Foreground="#7D746A" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <Border Grid.Column="1" Classes="pill" Background="#1D1A16" BorderBrush="#332E29">
+              <TextBlock Text="{Binding IntelCompanionBadgeText}"
+                         FontSize="9"
+                         FontFamily="Cascadia Mono, Consolas, monospace"
+                         FontWeight="SemiBold"
+                         Foreground="#E0AC3A" />
+            </Border>
+          </Grid>
+
+          <!-- Evolution Status Tile -->
+          <Border Classes="glass-tile" Padding="11,9">
+            <StackPanel Spacing="4">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Classes="kpi-label" Text="EVOLUTION STATUS" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding IntelEvolutionBadgeText}"
+                           FontSize="9"
+                           FontFamily="Cascadia Mono, Consolas, monospace"
+                           FontWeight="SemiBold"
+                           Foreground="#E0AC3A" />
+              </Grid>
+              <TextBlock Text="{Binding IntelEvolutionStatusText}"
+                         FontSize="11.5"
+                         Foreground="#EDE8E0"
+                         TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+
+          <!-- Vision Model Tile -->
+          <Border Classes="glass-tile" Padding="11,9">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="kpi-label" Text="VISION MODEL" />
+              <TextBlock Text="{Binding IntelVisionStatusText}"
+                         FontSize="11.5"
+                         Foreground="#D4C9BC"
+                         TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+
+          <!-- Agents Tile -->
+          <Border Classes="glass-tile" Padding="11,9">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="kpi-label" Text="AGENTS" />
+              <TextBlock Text="{Binding IntelAgentsStatusText}"
+                         FontSize="11.5"
+                         Foreground="#D4C9BC"
+                         TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+
+          <!-- Exported Versions -->
+          <Border Classes="glass-tile" Padding="11,9">
+            <StackPanel Spacing="6">
+              <TextBlock Classes="kpi-label" Text="VERSIONS" />
+              <TextBlock IsVisible="{Binding !IntelHasVersions}"
+                         Text="{Binding IntelVersionsEmptyHint}"
+                         FontSize="11"
+                         Foreground="#6E655B"
+                         TextWrapping="Wrap" />
+              <ItemsControl IsVisible="{Binding IntelHasVersions}" ItemsSource="{Binding IntelligenceVersions}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel Orientation="Horizontal" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:EvolutionVersionRowViewModel">
+                    <Border Classes="pill" Background="#12100E" BorderBrush="#35302A" Margin="0,0,6,6" Padding="7,3">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="{Binding TagText}"
+                                   FontSize="8.5"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   FontWeight="SemiBold"
+                                   Foreground="#E0AC3A" />
+                        <TextBlock Text="{Binding VersionText}"
+                                   FontSize="10"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   Foreground="#EDE8E0" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Row 3: Battle Replay Event Timeline + Recent Learner Episodes -->
+    <Grid ColumnDefinitions="1*,1.35*" ColumnSpacing="12">
+
+      <!-- Battle Replay Event Timeline (from intelligence.json events) -->
+      <Border Grid.Column="0" Classes="glass-card" Padding="0" ClipToBounds="True">
+        <StackPanel>
+          <Border Background="#110F0D" BorderBrush="#26231F" BorderThickness="0,0,0,1" Padding="14,10">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Spacing="1">
+                <TextBlock Classes="card-title" Text="Battle Replay Event Timeline" />
+                <TextBlock Text="Ordered replay events from intelligence.json" FontSize="10.5" Foreground="#7D746A" />
+              </StackPanel>
+              <TextBlock Grid.Column="1" Text="REPLAY" Classes="kpi-label" VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+
+          <Border IsVisible="{Binding !IntelHasReplayEvents}" Padding="18,26">
+            <TextBlock Text="{Binding IntelReplayEmptyHint}"
+                       FontSize="11.5"
+                       Foreground="#6E655B"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       HorizontalAlignment="Center" />
+          </Border>
+
+          <ScrollViewer IsVisible="{Binding IntelHasReplayEvents}" MaxHeight="280" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding IntelligenceReplayEvents}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ReplayEventRowViewModel">
+                  <Border Classes="table-row" Padding="14,7">
+                    <Grid ColumnDefinitions="42,*" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0"
+                                 Text="{Binding StepDisplay}"
+                                 FontSize="10"
+                                 FontWeight="SemiBold"
+                                 FontFamily="Cascadia Mono, Consolas, monospace"
+                                 Foreground="#E0AC3A"
+                                 VerticalAlignment="Top" />
+                      <TextBlock Grid.Column="1"
+                                 Text="{Binding Text}"
+                                 FontSize="11"
+                                 Foreground="#D4C9BC"
+                                 TextWrapping="Wrap" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
+      </Border>
+
+      <!-- Recent Learner Episodes Table (from star_learner.json history) -->
+      <Border Grid.Column="1" Classes="glass-card" Padding="0" ClipToBounds="True">
+        <StackPanel>
+          <Border Background="#110F0D" BorderBrush="#26231F" BorderThickness="0,0,0,1" Padding="14,10">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Spacing="1">
+                <TextBlock Classes="card-title" Text="Recent Learner Episodes" />
+                <TextBlock Text="Latest recorded episodes from star_learner.json" FontSize="10.5" Foreground="#7D746A" />
+              </StackPanel>
+              <TextBlock Grid.Column="1" Text="HISTORY" Classes="kpi-label" VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+
+          <Border Background="#14120F" BorderBrush="#26231F" BorderThickness="0,0,0,1" Padding="14,6">
+            <Grid ColumnDefinitions="82,110,44,48,48,54,*" ColumnSpacing="6">
+              <TextBlock Grid.Column="0" Classes="kpi-label" FontSize="9" Text="TIME" />
+              <TextBlock Grid.Column="1" Classes="kpi-label" FontSize="9" Text="ARM" />
+              <TextBlock Grid.Column="2" Classes="kpi-label" FontSize="9" Text="STARS" />
+              <TextBlock Grid.Column="3" Classes="kpi-label" FontSize="9" Text="DMG" />
+              <TextBlock Grid.Column="4" Classes="kpi-label" FontSize="9" Text="LOOT" />
+              <TextBlock Grid.Column="5" Classes="kpi-label" FontSize="9" Text="REWARD" />
+              <TextBlock Grid.Column="6" Classes="kpi-label" FontSize="9" Text="FAILURES" />
+            </Grid>
+          </Border>
+
+          <Border IsVisible="{Binding !IntelHasRecentEpisodes}" Padding="18,26">
+            <TextBlock Text="{Binding IntelEpisodesEmptyHint}"
+                       FontSize="11.5"
+                       Foreground="#6E655B"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       HorizontalAlignment="Center" />
+          </Border>
+
+          <ScrollViewer IsVisible="{Binding IntelHasRecentEpisodes}" MaxHeight="250" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding IntelligenceRecentEpisodes}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:LearnerEpisodeRowViewModel">
+                  <Border Classes="table-row" Padding="14,6">
+                    <Grid ColumnDefinitions="82,110,44,48,48,54,*" ColumnSpacing="6">
+                      <TextBlock Grid.Column="0" Text="{Binding TimeDisplay}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#7D746A" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{Binding Arm}" FontSize="10.5" Foreground="#EDE8E0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Archetype}" />
+                      <TextBlock Grid.Column="2" Text="{Binding StarsDisplay}" FontSize="10.5" FontWeight="SemiBold" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="{Binding StarsBrush}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="3" Text="{Binding DamageDisplay}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#D4C9BC" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="4" Text="{Binding TakenDisplay}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#B5ABA0" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="5" Text="{Binding RewardDisplay}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="#E0AC3A" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="6" Text="{Binding FailuresSummary}" FontSize="10" FontFamily="Cascadia Mono, Consolas, monospace" Foreground="{Binding FailuresBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Data Source Paths Footer -->
+    <Border Background="#110F0D" BorderBrush="#26231F" BorderThickness="1" CornerRadius="5" Padding="12,7">
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+        <TextBlock Grid.Column="0"
+                   Text="{Binding IntelLearnerPathLine}"
+                   FontSize="10"
+                   FontFamily="Cascadia Mono, Consolas, monospace"
+                   Foreground="#6E655B"
+                   TextTrimming="CharacterEllipsis" />
+        <TextBlock Grid.Column="1"
+                   Text="{Binding IntelCompanionPathLine}"
+                   FontSize="10"
+                   FontFamily="Cascadia Mono, Consolas, monospace"
+                   Foreground="#6E655B"
+                   TextTrimming="CharacterEllipsis"
+                   HorizontalAlignment="Right" />
+      </Grid>
+    </Border>
+  </StackPanel>
+</UserControl>

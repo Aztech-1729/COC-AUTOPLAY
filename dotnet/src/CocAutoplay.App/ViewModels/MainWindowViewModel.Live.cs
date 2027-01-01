@@ -824,6 +824,7 @@ public sealed partial class MainWindowViewModel
 
         Volatile.Write(ref _runningTileSnapshot, LiveAccounts.Where(static t => t.VmRunning).ToArray());
         UpdateDashboardExtrasSummary();
+        SyncIntelligenceFarms(reloadSelected: ActivePage == AppPage.Intelligence);
 
         if (_csvBattles.Count != _lastBattleCount)
         {

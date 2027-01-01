@@ -9,7 +9,10 @@ import hashlib
 from uuid import uuid4
 import logging
 import math
+import os
+import sqlite3
 import threading
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -76,6 +79,58 @@ def learner_path(cfg: Config) -> Path | None:
     from farmbot import instances
 
     return instances.resolve(cfg, history).with_name(LEARNER_FILE)
+
+
+def evolution_enabled() -> bool:
+    return os.environ.get("COC_EVOLUTION") == "1"
+
+
+def begin_evolution(cfg: Config, *, location: Config, archetype, match, seed_arm, seed_params, tunable):
+    """Keep exact matching local and share only allowlisted aggregate proposal hints."""
+    from farmbot import evolution, instances
+
+    path = instances.resolve(location, location.bot.history or "attacks.csv").with_name("evolution.sqlite3")
+    shared = None
+    if os.environ.get("COC_EVOLUTION_SHARE") == "1":
+        shared = Path(os.environ.get("COC_EVOLUTION_SHARED_DB") or instances.ROOT / "evolution_shared.sqlite3")
+    try:
+        if shared is not None and shared.resolve() == path.resolve():
+            log.warning("Evolution shared hints require a separate database")
+            shared = None
+        behavior = [asdict(section) for section in (cfg.attack, cfg.search, cfg.redline, cfg.zone, cfg.human)]
+        key = (evolution.MATCH_REVISION, cfg.attack.objective, archetype, match, sorted(tunable), behavior)
+        match_key = hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()
+        return evolution.Store(path, shared).begin(
+            account=capture_owner(location), match_key=match_key, archetype=archetype,
+            objective=cfg.attack.objective, seed_arm=seed_arm, seed_params=seed_params, tunable=tunable,
+        )
+    except (sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        log.warning("Evolution assignment unavailable; using the legacy arm: %s", exc)
+        return None
+
+
+def evolution_outcome(*, objective, status, stars, damage, taken, loot_required):
+    """Score only a stable, consistent final result with every applicable input.
+
+    In loot matches `taken` is the last accepted loot counter, as used by the
+    attack's exit rules. Loot-free matches always use the same star/damage score.
+    """
+    if status != "stable":
+        return status, None
+    if stars is None or damage is None:
+        return "partial_result", None
+    if (not 0 <= stars <= 3 or not 0 <= damage <= 100 or (damage == 100) != (stars == 3)
+            or (stars >= 2 and damage < 50) or (stars == 0 and damage >= 50)):
+        return "invalid_result", None
+    if objective == "max_stars":
+        return "complete", compute_reward(stars=stars, damage=damage, taken=None, objective=objective)
+    if loot_required:
+        if taken is None or not 0 <= taken <= 1:
+            return "missing_loot", None
+        return "complete", compute_reward(stars=stars, damage=damage, taken=taken, objective=objective)
+    star_weight, damage_weight = (0.45, 0.25) if objective == "balanced" else (0.52, 0.30)
+    reward = (star_weight * stars / 3 + damage_weight * damage / 100) / (star_weight + damage_weight)
+    return "complete", round(reward, 4)
 
 
 def archetype_key(

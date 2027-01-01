@@ -121,6 +121,7 @@ internal static class Program
                 (AppPage.History, "history.png"),
                 (AppPage.Upgrades, "upgrades.png"),
                 (AppPage.Rewards, "rewards.png"),
+                (AppPage.Intelligence, "intelligence.png"),
                 (AppPage.Settings, "settings.png"),
                 (AppPage.AccountDetail, "account_detail.png")
             };

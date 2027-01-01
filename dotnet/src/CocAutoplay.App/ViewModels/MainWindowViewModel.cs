@@ -70,7 +70,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
     private string _historySourceCaption = "No history.db found";
     private string _historyEmptyHint = "Start a farm session in Python or drop history.db in the workspace root to inspect live battles.";
     private string _historyEventsEmptyHint = "No event rows matching the current filter.";
-    private string _farmsSourcePill = "Demo fallback";
+    private string _farmsSourcePill = "No profiles configured";
     private string _dbConnectionLine = "history.db: standby";
     private string _lootSourceCaption = "Live summary from history.db";
     private string _visionModelStatusLine = "Checking local assets...";
@@ -209,6 +209,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
         LoadFarms();
         LoadHistory();
         InitializeLiveCenter(enableLivePolling);
+        SyncIntelligenceFarms(reloadSelected: true);
         if (enableLivePolling)
             EnsureRewardsLoadedIfLive();
 
@@ -231,11 +232,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
             OnPropertyChanged(nameof(IsHistoryActive));
             OnPropertyChanged(nameof(IsUpgradesActive));
             OnPropertyChanged(nameof(IsRewardsActive));
+            OnPropertyChanged(nameof(IsIntelligenceActive));
             OnPropertyChanged(nameof(IsSettingsActive));
             OnPropertyChanged(nameof(IsAccountDetailActive));
             OnPropertyChanged(nameof(ActivePageTitle));
             if (value == AppPage.Rewards)
                 EnsureRewardsLoadedIfLive();
+            else if (value == AppPage.Intelligence)
+                EnsureIntelligenceLoaded();
             UpdateSidebarAccountSelection();
         }
     }
@@ -248,6 +252,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
         AppPage.History => "History & Logs",
         AppPage.Upgrades => "Upgrades",
         AppPage.Rewards => "Free Rewards",
+        AppPage.Intelligence => "Intelligence",
         AppPage.Settings => "Settings",
         AppPage.AccountDetail => SelectedAccountTile?.AccountName ?? "Account",
         _ => "Overview"
@@ -259,6 +264,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable, IA
     public bool IsHistoryActive => ActivePage == AppPage.History;
     public bool IsUpgradesActive => ActivePage == AppPage.Upgrades;
     public bool IsRewardsActive => ActivePage == AppPage.Rewards;
+    public bool IsIntelligenceActive => ActivePage == AppPage.Intelligence;
     public bool IsSettingsActive => ActivePage == AppPage.Settings;
     public bool IsAccountDetailActive => ActivePage == AppPage.AccountDetail;
 
