@@ -503,7 +503,7 @@ def test_late_physical_troop_after_both_sweeps(make_game, monkeypatch, event):
             assert not device.taps
 
 
-@pytest.mark.parametrize("fresh_tower", [True, False, "excluded", "paired", "hidden"])
+@pytest.mark.parametrize("fresh_tower", [True, False, "excluded", "paired", "hidden", "slow_twice"])
 def test_slow_freeze_scan_gets_one_new_frame_and_rechecks_tower(monkeypatch, fresh_tower):
     img = frame((300, 250, 3, 0))
     battle = live_spells.Battle({}, None, frame())
@@ -524,7 +524,7 @@ def test_slow_freeze_scan_gets_one_new_frame_and_rechecks_tower(monkeypatch, fre
 
     def scan(*args):
         scans.append(game.frame_at)
-        if len(scans) == 2:
+        if len(scans) == 2 or (len(scans) == 3 and fresh_tower == "slow_twice"):
             clock[0] += .34
         if len(scans) == 3 and not fresh_tower:
             return None
@@ -558,6 +558,11 @@ def test_slow_freeze_scan_gets_one_new_frame_and_rechecks_tower(monkeypatch, fre
         assert not taps and len(scans) == 1
         return
     assert len(scans) == 3 and scans[-1] > scans[-2]
+    if fresh_tower == "slow_twice":
+        assert taps == [card.center]
+        assert game.later_spells[0].due > clock[0]
+        assert battle.next_scan >= game.later_spells[0].due
+        return
     target = (351, 280) if fresh_tower == "paired" else (330, 280)
     assert taps == ([card.center, target] if fresh_tower else [card.center])
 
@@ -635,7 +640,8 @@ def test_result_while_waiting_for_reward_preserves_result_coordinates(make_game)
     assert not device.taps and not game.bar_shift and game.bar_top is None
 
 
-def test_clipped_spell_retargets_only_after_fresh_frame(monkeypatch):
+@pytest.mark.parametrize("preflight", [False, True])
+def test_clipped_spell_retargets_only_after_fresh_frame(monkeypatch, preflight):
     clock, taps, swipes = [10.], [], []
     monkeypatch.setattr(attack.time, "monotonic", lambda: clock[0])
     battle = live_spells.Battle({}, None, frame())
@@ -671,7 +677,10 @@ def test_clipped_spell_retargets_only_after_fresh_frame(monkeypatch):
     game.later_spells[0].due = 9.
     for t in (9.6, 9.8):
         observe(battle, img, t)
-    attack.cast_due(game, Config())
+    with monkeypatch.context() as patch:
+        if preflight:
+            patch.setattr(battle, "choose", lambda *a, **kw: None)
+        attack.cast_due(game, Config())
     assert swipes == [True] and not taps and game.later_spells
     clock[0] += .55
     refresh()
@@ -848,3 +857,13 @@ def test_stale_spell_flag_clears_only_when_no_spell_is_selected_on_bar(monkeypat
     assert ok is (not spell_active)
     assert battle.spell_selected is spell_active
     assert taps == [troop.center]
+
+
+def test_motion_window_alternates_with_expensive_scans():
+    battle = SimpleNamespace(choose=lambda *a, **kw: ((300, 250), 30, "motion"))
+    ready = [SimpleNamespace(live_key=k) for k in ("freeze", "rage", "haste")]
+    turns = [attack._fast_spell_turn(battle, ready, n, 860, ()) for n in range(4)]
+    assert turns == [True, False, True, False]
+    battle.choose = lambda *a, **kw: None
+    assert not attack._fast_spell_turn(battle, ready, 5, 860, ())
+    assert not attack._fast_spell_turn(battle, ready[:1], 6, 860, ())

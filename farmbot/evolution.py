@@ -34,7 +34,7 @@ from uuid import uuid4
 log = logging.getLogger(__name__)
 
 # Bump the matching revision when the tactical or scoring semantics change.
-MATCH_REVISION = 1
+MATCH_REVISION = 2
 SCHEMA_VERSION = 1
 LOCAL_APPLICATION_ID = 0x434F4345
 SHARED_APPLICATION_ID = 0x434F4353

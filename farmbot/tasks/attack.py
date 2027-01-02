@@ -1829,6 +1829,21 @@ def _cast_feedback(game, cfg, card, spell, previous_stamp):
     return False, read_count(game, card, cfg)
 
 
+def _fast_spell_turn(battle, ready, now, width, exclude):
+    """Alternate eligible motion casts with defense scans on mixed queues."""
+    if not any(s.live_key in ("freeze", "ice", "invisible", "heal") for s in ready):
+        return False
+    if getattr(battle, "_scan_turn", False):
+        battle._scan_turn = False
+        return False
+    for spell in ready:
+        if spell.live_key in ("rage", "haste") and battle.choose(
+                spell.live_key, now, width, None, exclude=exclude):
+            battle._scan_turn = True
+            return True
+    return False
+
+
 def _cast_live(game, cfg, spells):
     """Use one charge at most per frame. Never advance the queue on a hold."""
     battle = game.live_battle
@@ -1853,16 +1868,18 @@ def _cast_live(game, cfg, spells):
         return
     width = game.screen.shape[1]
     scan = None
+    quick = _fast_spell_turn(battle, ready, now, width, cfg.zone.exclude)
     # Refresh the defense map only when a nearby defense could actually be frozen.
     pressure_check = any(p.motion and p.seen >= 4 for p in battle.packs)
     if (any(s.live_key in ("freeze", "ice", "invisible") or (s.live_key == "heal" and pressure_check) for s in ready)
             and any(p.seen >= 3 and p.friendly for p in battle.packs)
-            and now >= battle.next_scan):
+            and now >= battle.next_scan and not quick):
         battle.next_scan = now + .5
         scan = _live_map(game, cfg)
     # A defense needs a fresh scan and can disappear before the next one.
     # Prefer these short windows over the order of icons in the troop bar.
-    ready.sort(key=lambda s: s.live_key not in ("freeze", "ice"))
+    priority = ("rage", "haste") if quick else ("freeze", "ice")
+    ready.sort(key=lambda s: (s.live_key not in priority, s.due))
     hidden = None
     for spell in ready:
         key = spell.live_key
@@ -1880,6 +1897,16 @@ def _cast_live(game, cfg, spells):
             hidden = spell
     else:
         target = None
+        if hidden is None and getattr(game, "can_scroll_live", False):
+            # Reveal clipped slots before the next target window. Never tap a guessed position.
+            for queued in ready:
+                if (queued.tries >= BAR_PAGES
+                        or game.bar_x(queued.card.right, queued.card.center[1]) <= width):
+                    continue
+                visible, raw_slot = _live_slot(game, cfg, queued)
+                if visible is None or (not raw_slot and game.bar_shift):
+                    hidden = queued
+                    break
         if hidden is not None:
             _reveal_live_spell(game, cfg, hidden)
             if now - battle.message_at >= 3:
@@ -1977,6 +2004,12 @@ def _cast_live(game, cfg, spells):
                 return
             if needs_scan:
                 scan = _live_map(game, cfg)
+        if needs_scan and time.monotonic() - battle.stamp > live_spells.MAX_AGE:
+            # Yield after two slow scans without relaxing the freshness limit.
+            spell.due = game.clock() + 1.0
+            battle.next_scan = max(battle.next_scan, spell.due)
+            _evolution_event(game, "spell", "held", role=key, reason="scan_budget")
+            return
         if key in ("freeze", "ice") and scan is not None:
             # Keep a nearby companion of a different type so a two-tower
             # Freeze stays centered between both live defenses.
@@ -4458,7 +4491,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
             combat.matchup(army_names, getattr(village, "town_hall", None),
                            getattr(tact_scan, "townhall_level", None)),
             for_stars, war_map, pushed, league, game._evolution_loot_required,
-            loot_value(target, cfg.search) // 250_000 if game._evolution_loot_required else None,
+            "fraction-v2",  # Reward uses the fraction taken. Keep loot eligibility and storage constraints.
             tuple(sorted(room or {})), getattr(tact_scan, "model_name", ""),
         )
         game._evolution_episode = episode = learner.begin_evolution(

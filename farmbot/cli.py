@@ -168,6 +168,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         # The farm's folder, as the window has it: the village data is kept there and read once a
         # day, not again every run (18 Nov: each run from the command line went to Data Export).
         cfg.home = Path(args.config or "farmbot.toml").resolve().parent  # type: ignore[attr-defined]
+    if getattr(args, "continue_when_full", False):
+        cfg.attack.end_when_full = False
     if args.max_attacks is not None:
         cfg.bot.max_attacks = args.max_attacks
     missing = [] if cfg.search.maintain_only else catalog.missing(TemplateLibrary(cfg.bot.templates), required_only=True)
@@ -294,6 +296,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_mcp)
 
     p = sub.add_parser("run", help="start farming without the GUI (Ctrl+C to stop)")
+    p.add_argument("--continue-when-full", action="store_true",
+                   help="Ignore the storage-full pause for this run only. Full storages cannot receive loot.")
     p.add_argument("--max-attacks", type=int, default=None)
     p.add_argument("--farm", type=int, default=1, help="which farm's settings (the GUI's Farms page adds them)")
     p.set_defaults(func=cmd_run)

@@ -368,3 +368,39 @@ def test_star_bonus_with_scout_loot_scores_without_end_loot(objective):
             assert quality == "complete" and 0 < score < 1
         else:
             assert (quality, score) == ("missing_loot", None)
+
+
+def test_normalized_farming_pairs_different_loot_offers(make_game, tmp_path, monkeypatch):
+    monkeypatch.setenv("COC_EVOLUTION", "1")
+    monkeypatch.delenv("COC_EVOLUTION_SHARE", raising=False)
+    scan = DefenseScan((Detection("townhall", .9, (980, 365, 1010, 395), (995, 380)),),
+                       10., "test", (2000, 920))
+    monkeypatch.setattr(attack.tactical_vision, "scan_base", lambda *a, **kw: scan)
+
+    def finish(game, cfg, *args):
+        game.last_result = result.Result(2, 80)
+        attack._persist_evolution(game, cfg, .75, "stable")
+
+    monkeypatch.setattr(attack, "finish_battle", finish)
+    for gold in (500_000, 1_500_000):
+        army = SimulatedBattle([("troop", 11), ("troop", 2)])
+
+        def screen(_device, army=army):
+            image = blank_screen()
+            draw_loot(image, 200, 300)
+            draw_button(image, "buttons/next", 1700, 620)
+            army.draw(image)
+            return image
+
+        game, _ = make_game(screen, on_tap=army.tap)
+        cfg = Config()
+        cfg.home = tmp_path
+        cfg.attack.objective = "farming"
+        cfg.attack.placement = "tactical"
+        cfg.attack.tactical_ai = True
+        cfg.attack.tactical_funnel = False
+        cfg.attack.training_capture = False
+        attack.attack(game, cfg, target=attack.Loot(gold, 500_000, 0))
+    path = tmp_path / "evolution.sqlite3"
+    assert rows(path, "SELECT complete_pairs FROM experiments") == [{"complete_pairs": 1}]
+    assert not rows(path, "SELECT * FROM policy_changes")
